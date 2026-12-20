@@ -1,4 +1,4 @@
-import type { MarketplaceListingView, Room } from '../types/domain';
+import type { MarketplaceListingView, Room, UserCostProfile } from '../types/domain';
 import { formatVND } from '../utils/format';
 
 export interface TrueCostInput {
@@ -6,22 +6,40 @@ export interface TrueCostInput {
   motorbikes: number;
   electricityKwh: number;
   waterM3: number;
+  hasAC?: boolean;
+  hasEV?: boolean;
+  leaseTermMonths?: number;
 }
+
+export const DEFAULT_USER_COST_PROFILE: UserCostProfile = {
+  occupants: 1,
+  motorbikes: 1,
+  vehicles: 1,
+  electricityKwh: 90,
+  waterM3: 3,
+  hasAC: true,
+  hasEV: false,
+  leaseTermMonths: 12,
+};
 
 export interface CostLineItem {
   key: string;
   label: string;
-  amount: number | null; // null = unknown ("Chưa rõ")
+  amount: number | null; // null = unknown ("Chưa rõ") — never treated as 0 for completeness!
   status: 'confirmed' | 'estimated' | 'unknown';
   note: string;
 }
 
 export interface TrueCostResult {
   lines: CostLineItem[];
+  baseRent: number;
   monthlyEstimatedTotal: number;
   costPerPerson: number;
   initialMoveInCost: number; // Deposit + first month rent (never double-counted)
+  refundableDeposit: number;
   unknownCount: number;
+  unknownFeeLabels: string[];
+  hasIncompleteInfo: boolean;
   sixMonthTotal: number;
   twelveMonthTotal: number;
 }
@@ -68,14 +86,19 @@ export function describeRoomFees(room: Room) {
   return { electricityFee, waterFee, internetFee, parkingFee };
 }
 
-export function calculateRoomTrueCost(room: Room, input: TrueCostInput): TrueCostResult {
+export function calculateRoomTrueCost(
+  room: Room,
+  input: TrueCostInput | UserCostProfile
+): TrueCostResult {
   const safeOccupants = Math.max(1, Math.floor(input.occupants || 1));
-  const safeBikes = Math.max(0, Math.floor(input.motorbikes || 0));
-  const safeKwh = Math.max(0, input.electricityKwh || 0);
+  const bikeCount = 'vehicles' in input && input.vehicles !== undefined ? input.vehicles : input.motorbikes;
+  const safeBikes = Math.max(0, Math.floor(bikeCount || 0));
+  const baseKwh = Math.max(0, input.electricityKwh || 0);
+  const safeKwh = input.hasAC ? baseKwh : Math.max(0, Math.round(baseKwh * 0.65));
   const safeWaterM3 = Math.max(0, input.waterM3 || safeOccupants * 3);
 
   const lines: CostLineItem[] = [];
-  let unknownCount = 0;
+  const unknownFeeLabels: string[] = [];
 
   // Base rent
   lines.push({
@@ -103,10 +126,10 @@ export function calculateRoomTrueCost(room: Room, input: TrueCostInput): TrueCos
       label: `Tiền điện (~${safeKwh} kWh)`,
       amount: Math.round(safeKwh * room.electricityRate),
       status: 'estimated',
-      note: `${formatVND(room.electricityRate)}/kWh`,
+      note: `${formatVND(room.electricityRate)}/kWh${input.hasEV ? ' (chưa gồm phụ phí sạc xe điện nếu có)' : ''}`,
     });
   } else {
-    unknownCount += 1;
+    unknownFeeLabels.push('Tiền điện');
     lines.push({ key: 'elec', label: 'Tiền điện', amount: null, status: 'unknown', note: 'Chưa rõ đơn giá — cần hỏi chủ nhà' });
   }
 
@@ -140,7 +163,7 @@ export function calculateRoomTrueCost(room: Room, input: TrueCostInput): TrueCos
   } else if (room.waterMode === 'FLAT' && room.waterRate > 0) {
     lines.push({ key: 'water', label: 'Tiền nước', amount: room.waterRate, status: 'confirmed', note: 'Khoán theo phòng' });
   } else {
-    unknownCount += 1;
+    unknownFeeLabels.push('Tiền nước');
     lines.push({ key: 'water', label: 'Tiền nước', amount: null, status: 'unknown', note: 'Chưa rõ đơn giá nước' });
   }
 
@@ -150,7 +173,7 @@ export function calculateRoomTrueCost(room: Room, input: TrueCostInput): TrueCos
   } else if (room.internetMode === 'FLAT' && room.internetFee > 0) {
     lines.push({ key: 'internet', label: 'Internet / Wifi', amount: room.internetFee, status: 'confirmed', note: 'Cố định/phòng' });
   } else {
-    unknownCount += 1;
+    unknownFeeLabels.push('Internet / Wifi');
     lines.push({ key: 'internet', label: 'Internet / Wifi', amount: null, status: 'unknown', note: 'Người thuê tự đăng ký hoặc thỏa thuận' });
   }
 
@@ -165,9 +188,16 @@ export function calculateRoomTrueCost(room: Room, input: TrueCostInput): TrueCos
       status: 'confirmed',
       note: `${formatVND(room.parkingFee)}/xe`,
     });
-  } else {
-    unknownCount += 1;
+  } else if (safeBikes > 0) {
+    unknownFeeLabels.push('Phí gửi xe');
     lines.push({ key: 'parking', label: `Giữ xe (${safeBikes} xe)`, amount: null, status: 'unknown', note: 'Chưa rõ phí gửi xe' });
+  } else {
+    lines.push({ key: 'parking', label: 'Giữ xe (0 xe)', amount: 0, status: 'confirmed', note: 'Không phát sinh' });
+  }
+
+  if (input.hasEV && !room.evCharging) {
+    unknownFeeLabels.push('Phí sạc xe điện');
+    lines.push({ key: 'ev', label: 'Sạc xe điện', amount: null, status: 'unknown', note: 'Chưa xác nhận hỗ trợ sạc xe điện' });
   }
 
   // Garbage / cleaning fee
@@ -182,14 +212,19 @@ export function calculateRoomTrueCost(room: Room, input: TrueCostInput): TrueCos
 
   const monthlyEstimatedTotal = lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
   const costPerPerson = Math.round(monthlyEstimatedTotal / safeOccupants);
-  const initialMoveInCost = room.depositAmount + room.baseRent;
+  const refundableDeposit = room.depositAmount;
+  const initialMoveInCost = refundableDeposit + room.baseRent;
 
   return {
     lines,
+    baseRent: room.baseRent,
     monthlyEstimatedTotal,
     costPerPerson,
     initialMoveInCost,
-    unknownCount,
+    refundableDeposit,
+    unknownCount: unknownFeeLabels.length,
+    unknownFeeLabels,
+    hasIncompleteInfo: unknownFeeLabels.length > 0,
     sixMonthTotal: monthlyEstimatedTotal * 6,
     twelveMonthTotal: monthlyEstimatedTotal * 12,
   };
@@ -197,7 +232,7 @@ export function calculateRoomTrueCost(room: Room, input: TrueCostInput): TrueCos
 
 export function calculateListingTrueCost(
   listing: MarketplaceListingView,
-  input: TrueCostInput
+  input: TrueCostInput | UserCostProfile
 ): TrueCostResult {
   return calculateRoomTrueCost(listing.room, input);
 }

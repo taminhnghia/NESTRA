@@ -11,11 +11,22 @@ import type { AutoSearchAlert } from '../types/rental';
 import type { BrandOverrides, FeatureFlags, RoomStatus, TicketStatus } from '../types/saas';
 import type {
   AppointmentStatus,
+  AvailabilityPolicy,
+  BookingPolicy,
+  ChecklistStatus,
   DemoUser,
+  HomepageSectionConfig,
+  Landmark,
   MaintenanceTicket,
   MarketplaceListingView,
   PaymentMethod,
+  RentalCollection,
+  ReviewRatings,
+  SeoConfig,
+  TourPlan,
   UnifiedDatabaseState,
+  UserCollection,
+  UserCostProfile,
 } from '../types/domain';
 import { buildMarketplaceListings, createUnifiedListing, deleteUnifiedListing, toggleListingVerification, type CreateUnifiedListingInput } from '../services/listingService';
 import { confirmRoomsBulk, updateRoomStatusSafe } from '../services/availabilityService';
@@ -28,12 +39,78 @@ import { recordInvoicePayment, refundPayment, type RecordPaymentInput } from '..
 import { createMaintenanceTicket, updateMaintenanceTicketStatus } from '../services/maintenanceService';
 import { markAllNotificationsReadForUser, markNotificationRead } from '../services/notificationService';
 import { claimContractByInviteCode } from '../services/tenantService';
+import { DEFAULT_LANDMARKS } from '../services/locationService';
+import { DEFAULT_RENTAL_COLLECTIONS } from '../services/collectionService';
+import {
+  DEFAULT_AVAILABILITY_POLICY,
+  DEFAULT_BOOKING_POLICY,
+  DEFAULT_COST_DEFAULTS,
+  DEFAULT_HOMEPAGE_CONFIG,
+  DEFAULT_SEO_CONFIG,
+} from '../services/homepageConfigService';
+import { DEFAULT_SEARCH_SYNONYMS } from '../services/searchService';
+import {
+  addOrUpdateItemInCollection,
+  createUserCollection,
+  deleteUserCollection,
+  ensureDefaultUserCollections,
+  getUserCollections,
+  moveItemBetweenCollections,
+  removeItemFromCollection,
+  renameUserCollection,
+} from '../services/favoritesService';
+import {
+  addOwnerResponseToReview,
+  createVerifiedReview,
+  moderateReview,
+  reportReview,
+} from '../services/reviewService';
+import {
+  createDefaultTourChecklist,
+  suggestStraightLineTourOrder,
+} from '../services/tourPlannerService';
+import { getVietnamDateString } from '../utils/vietnamTime';
 import { BRAND } from '../config/brand';
 
 export interface ToastNotice {
   id: number;
   message: string;
   tone: 'success' | 'info';
+}
+
+function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
+  const seed = createSeedDatabase();
+  const buildings = state.buildings.map((b) => {
+    if (typeof b.latitude === 'number' && typeof b.longitude === 'number') return b;
+    const match = seed.buildings.find((sb) => sb.id === b.id);
+    return match
+      ? {
+          ...b,
+          latitude: match.latitude,
+          longitude: match.longitude,
+          coordinatesVerified: match.coordinatesVerified,
+          coordinatesSource: match.coordinatesSource,
+        }
+      : b;
+  });
+  return {
+    ...state,
+    buildings,
+    landmarks: state.landmarks?.length ? state.landmarks : DEFAULT_LANDMARKS,
+    rentalCollections: state.rentalCollections?.length ? state.rentalCollections : DEFAULT_RENTAL_COLLECTIONS,
+    userCollections: state.userCollections || [],
+    tourPlans: state.tourPlans || [],
+    reviews: state.reviews || [],
+    qaItems: state.qaItems || [],
+    listingReports: state.listingReports || [],
+    homepageConfig: state.homepageConfig?.length ? state.homepageConfig : DEFAULT_HOMEPAGE_CONFIG,
+    searchSynonyms: state.searchSynonyms || DEFAULT_SEARCH_SYNONYMS,
+    bookingPolicy: state.bookingPolicy || DEFAULT_BOOKING_POLICY,
+    availabilityPolicy: state.availabilityPolicy || DEFAULT_AVAILABILITY_POLICY,
+    costDefaults: state.costDefaults || DEFAULT_COST_DEFAULTS,
+    seoConfig: state.seoConfig || DEFAULT_SEO_CONFIG,
+    recentSearches: state.recentSearches || [],
+  };
 }
 
 interface AppStoreContextValue {
@@ -43,6 +120,14 @@ interface AppStoreContextValue {
   currentUser: DemoUser;
   marketplaceListings: MarketplaceListingView[];
   allListingsIncludingStale: MarketplaceListingView[];
+  landmarks: Landmark[];
+  rentalCollections: RentalCollection[];
+  homepageConfig: HomepageSectionConfig[];
+  searchSynonyms: Record<string, string[]>;
+  costProfile: UserCostProfile;
+  setCostProfile: (profile: UserCostProfile) => void;
+  userCollections: UserCollection[];
+  currentUserTourPlan: TourPlan;
   toast: ToastNotice | null;
   dismissToast: () => void;
   showToast: (message: string, tone?: 'success' | 'info') => void;
@@ -50,14 +135,15 @@ interface AppStoreContextValue {
   toggleSaveListing: (listingId: string) => void;
   toggleCompareListing: (listingId: string) => void;
   clearCompareListings: () => void;
+  recordRecentSearch: (keyword: string) => void;
   createListing: (input: CreateUnifiedListingInput) => { ok: boolean; error?: string };
   deleteListing: (listingId: string) => void;
   toggleVerify: (listingId: string) => void;
   createAlert: (data: Omit<AutoSearchAlert, 'id' | 'createdAt' | 'active'>) => void;
   toggleAlert: (id: string) => void;
   deleteAlert: (id: string) => void;
-  bookViewing: (input: CreateAppointmentInput) => { ok: boolean; error?: string };
-  updateAppointmentStatus: (id: string, status: AppointmentStatus, hostNote?: string, newDate?: string, newTimeSlot?: string) => void;
+  bookViewing: (input: CreateAppointmentInput) => { ok: boolean; error?: string; warning?: string };
+  updateAppointmentStatus: (id: string, status: AppointmentStatus, hostNote?: string, newDate?: string, newTimeSlot?: string) => { ok: boolean; error?: string };
   addRoom: (input: CreateRoomInput) => { ok: boolean; error?: string };
   updateRoomPrice: (roomId: string, baseRent: number, deposit?: number) => { ok: boolean; error?: string };
   updateRoomStatus: (roomId: string, status: RoomStatus) => { ok: boolean; error?: string };
@@ -74,9 +160,39 @@ interface AppStoreContextValue {
   claimInviteCode: (code: string) => { ok: boolean; error?: string };
   readNotification: (id: string) => void;
   readAllNotifications: () => void;
+  // Favorites V2
+  createCollection: (name: string) => { ok: boolean; error?: string };
+  renameCollection: (collectionId: string, name: string) => { ok: boolean; error?: string };
+  deleteCollection: (collectionId: string) => { ok: boolean; error?: string };
+  saveListingToCollection: (collectionId: string, listingId: string, note?: string) => void;
+  moveListingCollection: (listingId: string, fromId: string, toId: string) => void;
+  removeListingFromCollection: (collectionId: string, listingId: string) => void;
+  // Tour Planner
+  addTourStop: (listingId: string, roomId: string, date?: string, timeSlot?: string) => void;
+  removeTourStop: (listingId: string) => void;
+  updateTourStop: (listingId: string, patch: { scheduledDate?: string; timeSlot?: string; durationMinutes?: number; note?: string }) => void;
+  optimizeTourOrderByDistance: () => void;
+  setTourChecklistStatus: (itemId: string, status: ChecklistStatus) => void;
+  // Reviews, Q&A & Reports
+  submitVerifiedReview: (input: { listingId: string; roomId: string; ratings: ReviewRatings; comment: string }) => { ok: boolean; error?: string };
+  replyToReview: (reviewId: string, text: string) => { ok: boolean; error?: string };
+  reportReviewById: (reviewId: string) => void;
+  moderateReviewById: (reviewId: string, status: 'PUBLISHED' | 'HIDDEN', note: string) => { ok: boolean; error?: string };
+  askQuestion: (listingId: string, question: string) => { ok: boolean; error?: string };
+  answerQuestion: (qaId: string, answer: string) => { ok: boolean; error?: string };
+  reportListing: (listingId: string, reason: string, detail: string) => { ok: boolean; error?: string };
+  // Admin V1.2 config
   toggleFeatureFlag: (flag: keyof FeatureFlags) => void;
   saveBrandSettings: (next: BrandOverrides) => void;
   resetBrandSettings: () => void;
+  saveHomepageConfig: (sections: HomepageSectionConfig[]) => void;
+  saveRentalCollection: (col: RentalCollection) => void;
+  deleteRentalCollection: (id: string) => void;
+  saveSearchSynonyms: (synonyms: Record<string, string[]>) => void;
+  saveBookingPolicy: (policy: BookingPolicy) => void;
+  saveAvailabilityPolicy: (policy: AvailabilityPolicy) => void;
+  saveCostDefaults: (defaults: UserCostProfile) => void;
+  saveSeoConfig: (config: SeoConfig) => void;
   exportBackupJson: () => void;
   importBackupJson: (jsonText: string) => { ok: boolean; error?: string };
   resetDemoData: () => Promise<void>;
@@ -89,6 +205,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [storageBackend, setStorageBackend] = useState<StorageBackend>('indexeddb');
   const [currentUserId, setCurrentUserId] = useState<string>(() => loadCurrentUserId('usr-landlord-1'));
+  const [costProfile, setCostProfile] = useState<UserCostProfile>(DEFAULT_COST_DEFAULTS);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -100,12 +217,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
 
-  // Boot & migrate from IndexedDB / legacy localStorage
+  // Boot & migrate from IndexedDB / legacy localStorage + hydrate V1.2 optional fields
   useEffect(() => {
     let active = true;
     bootDemoRepository().then(({ state, backend }) => {
       if (!active) return;
-      setDb(state);
+      const hydrated = hydrateV12Defaults(state);
+      setDb(hydrated);
+      if (hydrated.costDefaults) setCostProfile(hydrated.costDefaults);
       setStorageBackend(backend);
       setReady(true);
     });
@@ -123,11 +242,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [db, ready]);
 
-  // Keep document title synchronized with centralized brand config
-  useEffect(() => {
-    document.title = `${db.brandSettings.name} – ${BRAND.productNameVi}`;
-  }, [db.brandSettings.name]);
-
   const currentUser = useMemo<DemoUser>(
     () => db.users.find((u) => u.id === currentUserId) || db.users[0],
     [db.users, currentUserId]
@@ -142,6 +256,37 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     () => buildMarketplaceListings(db, { includeHiddenStale: true }),
     [db]
   );
+
+  const landmarks = useMemo(() => db.landmarks || DEFAULT_LANDMARKS, [db.landmarks]);
+  const rentalCollections = useMemo(
+    () => (db.rentalCollections || DEFAULT_RENTAL_COLLECTIONS).sort((a, b) => a.displayOrder - b.displayOrder),
+    [db.rentalCollections]
+  );
+  const homepageConfig = useMemo(
+    () => (db.homepageConfig || DEFAULT_HOMEPAGE_CONFIG).sort((a, b) => a.order - b.order),
+    [db.homepageConfig]
+  );
+  const searchSynonyms = useMemo(() => db.searchSynonyms || DEFAULT_SEARCH_SYNONYMS, [db.searchSynonyms]);
+
+  const userCollections = useMemo(() => {
+    const existing = getUserCollections(db, currentUser.id);
+    if (existing.length > 0) return existing;
+    return ensureDefaultUserCollections(db, currentUser.id).filter((c) => c.userId === currentUser.id);
+  }, [db, currentUser.id]);
+
+  const currentUserTourPlan = useMemo<TourPlan>(() => {
+    const found = (db.tourPlans || []).find((p) => p.userId === currentUser.id);
+    if (found) return found;
+    return {
+      id: `tour-${currentUser.id}`,
+      userId: currentUser.id,
+      title: 'Kế hoạch xem phòng của tôi',
+      stops: [],
+      checklist: createDefaultTourChecklist(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }, [db.tourPlans, currentUser.id]);
 
   const switchDemoUser = useCallback(
     (userId: string) => {
@@ -158,16 +303,49 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     (listingId: string) => {
       setDb((prev) => {
         const exists = prev.savedListingIds.includes(listingId);
-        showToast(exists ? 'Đã bỏ lưu tin khỏi yêu thích.' : 'Đã lưu tin vào danh sách yêu thích.', exists ? 'info' : 'success');
-        return {
-          ...prev,
-          savedListingIds: exists
-            ? prev.savedListingIds.filter((id) => id !== listingId)
-            : [listingId, ...prev.savedListingIds],
-        };
+        showToast(
+          exists ? 'Đã bỏ lưu tin khỏi yêu thích.' : 'Đã lưu tin vào danh sách yêu thích.',
+          exists ? 'info' : 'success'
+        );
+        const savedListingIds = exists
+          ? prev.savedListingIds.filter((id) => id !== listingId)
+          : [listingId, ...prev.savedListingIds];
+
+        // Mirror into user's default collection
+        const allCols = ensureDefaultUserCollections(prev, currentUser.id);
+        const defaultCol = allCols.find((c) => c.userId === currentUser.id && c.isDefault);
+        let nextCols = allCols;
+        if (defaultCol) {
+          if (exists) {
+            nextCols = allCols.map((c) =>
+              c.id === defaultCol.id ? { ...c, items: c.items.filter((i) => i.listingId !== listingId) } : c
+            );
+          } else {
+            const lu = prev.listingUnits.find((x) => x.listingId === listingId);
+            const r = lu ? prev.rooms.find((x) => x.id === lu.roomId) : undefined;
+            nextCols = allCols.map((c) =>
+              c.id === defaultCol.id && !c.items.some((i) => i.listingId === listingId)
+                ? {
+                    ...c,
+                    items: [
+                      {
+                        listingId,
+                        note: '',
+                        addedAt: new Date().toISOString(),
+                        savedPrice: r?.baseRent || 0,
+                        savedStatus: r?.status || 'AVAILABLE',
+                      },
+                      ...c.items,
+                    ],
+                  }
+                : c
+            );
+          }
+        }
+        return { ...prev, savedListingIds, userCollections: nextCols };
       });
     },
-    [showToast]
+    [currentUser.id, showToast]
   );
 
   const toggleCompareListing = useCallback(
@@ -189,6 +367,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const clearCompareListings = useCallback(() => {
     setDb((prev) => ({ ...prev, compareListingIds: [] }));
+  }, []);
+
+  const recordRecentSearch = useCallback((keyword: string) => {
+    const clean = keyword.trim();
+    if (clean.length < 2) return;
+    setDb((prev) => ({
+      ...prev,
+      recentSearches: [clean, ...(prev.recentSearches || []).filter((k) => k.toLowerCase() !== clean.toLowerCase())].slice(0, 8),
+    }));
   }, []);
 
   const createListing = useCallback(
@@ -258,8 +445,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       });
       if (!res.ok) return { ok: false, error: res.error };
       setDb(res.nextState);
-      showToast(`Đã đặt lịch xem phòng ngày ${input.date} (${input.timeSlot}).`);
-      return { ok: true };
+      showToast(
+        res.warning
+          ? `Đã đặt lịch xem (${input.date} ${input.timeSlot}). Lưu ý: ${res.warning}`
+          : `Đã đặt lịch xem phòng ngày ${input.date} (${input.timeSlot}).`
+      );
+      return { ok: true, warning: res.warning };
     },
     [db, currentUser, showToast]
   );
@@ -269,10 +460,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const res = transitionAppointmentStatus(db, id, status, currentUser, { hostNote, newDate, newTimeSlot });
       if (!res.ok) {
         showToast(res.error, 'info');
-        return;
+        return { ok: false, error: res.error };
       }
       setDb(res.nextState);
       showToast('Đã cập nhật trạng thái lịch xem phòng.');
+      return { ok: true };
     },
     [db, currentUser, showToast]
   );
@@ -411,14 +603,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createTicket = useCallback(
-    (
-      roomId: string,
-      title: string,
-      category: MaintenanceTicket['category'],
-      priority: MaintenanceTicket['priority'],
-      description: string,
-      contractId?: string
-    ) => {
+    (roomId: string, title: string, category: MaintenanceTicket['category'], priority: MaintenanceTicket['priority'], description: string, contractId?: string) => {
       const res = createMaintenanceTicket(db, { roomId, title, category, priority, description, contractId }, currentUser);
       if (!res.ok) return { ok: false, error: res.error };
       setDb(res.nextState);
@@ -455,6 +640,275 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setDb((prev) => markAllNotificationsReadForUser(prev, currentUser));
   }, [currentUser]);
 
+  // Favorites V2
+  const createCollection = useCallback(
+    (name: string) => {
+      const res = createUserCollection(db, currentUser.id, name);
+      if (!res.ok) return { ok: false, error: res.error };
+      setDb(res.nextState);
+      showToast(`Đã tạo danh sách "${name}".`);
+      return { ok: true };
+    },
+    [db, currentUser.id, showToast]
+  );
+
+  const renameCollection = useCallback(
+    (collectionId: string, name: string) => {
+      const res = renameUserCollection(db, currentUser.id, collectionId, name);
+      if (!res.ok) return { ok: false, error: res.error };
+      setDb(res.nextState);
+      showToast('Đã đổi tên danh sách.');
+      return { ok: true };
+    },
+    [db, currentUser.id, showToast]
+  );
+
+  const deleteCollection = useCallback(
+    (collectionId: string) => {
+      const res = deleteUserCollection(db, currentUser.id, collectionId);
+      if (!res.ok) return { ok: false, error: res.error };
+      setDb(res.nextState);
+      showToast('Đã xóa danh sách.', 'info');
+      return { ok: true };
+    },
+    [db, currentUser.id, showToast]
+  );
+
+  const saveListingToCollection = useCallback(
+    (collectionId: string, listingId: string, note = '') => {
+      const listing = allListingsIncludingStale.find((l) => l.id === listingId);
+      if (!listing) return;
+      setDb((prev) => addOrUpdateItemInCollection(prev, currentUser.id, collectionId, listing, note));
+      showToast('Đã cập nhật phòng trong danh sách.');
+    },
+    [allListingsIncludingStale, currentUser.id, showToast]
+  );
+
+  const moveListingCollection = useCallback(
+    (listingId: string, fromId: string, toId: string) => {
+      setDb((prev) => moveItemBetweenCollections(prev, currentUser.id, listingId, fromId, toId));
+      showToast('Đã di chuyển phòng sang danh sách mới.');
+    },
+    [currentUser.id, showToast]
+  );
+
+  const removeListingFromCollection = useCallback(
+    (collectionId: string, listingId: string) => {
+      setDb((prev) => removeItemFromCollection(prev, currentUser.id, collectionId, listingId));
+      showToast('Đã bỏ phòng khỏi danh sách.', 'info');
+    },
+    [currentUser.id, showToast]
+  );
+
+  // Tour Planner
+  const upsertTourPlan = useCallback(
+    (updater: (plan: TourPlan) => TourPlan) => {
+      setDb((prev) => {
+        const list = prev.tourPlans || [];
+        const existing = list.find((p) => p.userId === currentUser.id) || {
+          id: `tour-${currentUser.id}`,
+          userId: currentUser.id,
+          title: 'Kế hoạch xem phòng của tôi',
+          stops: [],
+          checklist: createDefaultTourChecklist(),
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        const updated = updater(existing);
+        const exists = list.some((p) => p.id === existing.id);
+        return {
+          ...prev,
+          tourPlans: exists ? list.map((p) => (p.id === existing.id ? updated : p)) : [updated, ...list],
+        };
+      });
+    },
+    [currentUser.id]
+  );
+
+  const addTourStop = useCallback(
+    (listingId: string, roomId: string, date?: string, timeSlot = '09:00 – 10:30') => {
+      const defaultDate = date || (() => {
+        const d = new Date(Date.now() + 86_400_000).toISOString();
+        return getVietnamDateString(d);
+      })();
+      upsertTourPlan((plan) => {
+        if (plan.stops.some((s) => s.listingId === listingId)) {
+          showToast('Phòng này đã có trong kế hoạch xem phòng.', 'info');
+          return plan;
+        }
+        showToast('Đã thêm vào Kế hoạch đi xem phòng.');
+        return {
+          ...plan,
+          stops: [
+            ...plan.stops,
+            {
+              listingId,
+              roomId,
+              order: plan.stops.length + 1,
+              scheduledDate: defaultDate,
+              timeSlot,
+              durationMinutes: 45,
+              note: '',
+            },
+          ],
+          updatedAt: new Date().toISOString(),
+        };
+      });
+    },
+    [upsertTourPlan, showToast]
+  );
+
+  const removeTourStop = useCallback(
+    (listingId: string) => {
+      upsertTourPlan((plan) => ({
+        ...plan,
+        stops: plan.stops.filter((s) => s.listingId !== listingId).map((s, i) => ({ ...s, order: i + 1 })),
+        updatedAt: new Date().toISOString(),
+      }));
+    },
+    [upsertTourPlan]
+  );
+
+  const updateTourStop = useCallback(
+    (listingId: string, patch: { scheduledDate?: string; timeSlot?: string; durationMinutes?: number; note?: string }) => {
+      upsertTourPlan((plan) => ({
+        ...plan,
+        stops: plan.stops.map((s) => (s.listingId === listingId ? { ...s, ...patch } : s)),
+        updatedAt: new Date().toISOString(),
+      }));
+    },
+    [upsertTourPlan]
+  );
+
+  const optimizeTourOrderByDistance = useCallback(() => {
+    upsertTourPlan((plan) => ({
+      ...plan,
+      stops: suggestStraightLineTourOrder(plan.stops, allListingsIncludingStale),
+      updatedAt: new Date().toISOString(),
+    }));
+    showToast('Đã gợi ý thứ tự theo khoảng cách đường chim bay (chưa dùng routing thực tế).', 'info');
+  }, [upsertTourPlan, allListingsIncludingStale, showToast]);
+
+  const setTourChecklistStatus = useCallback(
+    (itemId: string, status: ChecklistStatus) => {
+      upsertTourPlan((plan) => ({
+        ...plan,
+        checklist: plan.checklist.map((c) => (c.id === itemId ? { ...c, status } : c)),
+        updatedAt: new Date().toISOString(),
+      }));
+    },
+    [upsertTourPlan]
+  );
+
+  // Reviews, Q&A & Reports
+  const submitVerifiedReview = useCallback(
+    (input: { listingId: string; roomId: string; ratings: ReviewRatings; comment: string }) => {
+      const res = createVerifiedReview(db, currentUser, input);
+      if (!res.ok) return { ok: false, error: res.error };
+      setDb(res.nextState);
+      showToast('Đã đăng đánh giá xác thực!');
+      return { ok: true };
+    },
+    [db, currentUser, showToast]
+  );
+
+  const replyToReview = useCallback(
+    (reviewId: string, text: string) => {
+      const res = addOwnerResponseToReview(db, reviewId, currentUser, text);
+      if (!res.ok) return { ok: false, error: res.error };
+      setDb(res.nextState);
+      showToast('Đã gửi phản hồi đánh giá.');
+      return { ok: true };
+    },
+    [db, currentUser, showToast]
+  );
+
+  const reportReviewById = useCallback(
+    (reviewId: string) => {
+      setDb((prev) => reportReview(prev, reviewId));
+      showToast('Đã gửi báo cáo đánh giá để Admin kiểm duyệt.', 'info');
+    },
+    [showToast]
+  );
+
+  const moderateReviewById = useCallback(
+    (reviewId: string, status: 'PUBLISHED' | 'HIDDEN', note: string) => {
+      const res = moderateReview(db, reviewId, currentUser, status, note);
+      if (!res.ok) return { ok: false, error: res.error };
+      setDb(res.nextState);
+      showToast('Đã cập nhật trạng thái kiểm duyệt đánh giá.');
+      return { ok: true };
+    },
+    [db, currentUser, showToast]
+  );
+
+  const askQuestion = useCallback(
+    (listingId: string, question: string) => {
+      const clean = question.trim();
+      if (clean.length < 5) return { ok: false, error: 'Câu hỏi tối thiểu 5 ký tự.' };
+      setDb((prev) => ({
+        ...prev,
+        qaItems: [
+          {
+            id: `qa-${Date.now()}`,
+            listingId,
+            authorUserId: currentUser.id,
+            authorName: currentUser.fullName,
+            question: clean,
+            createdAt: new Date().toISOString(),
+          },
+          ...(prev.qaItems || []),
+        ],
+      }));
+      showToast('Đã gửi câu hỏi tới chủ nhà.');
+      return { ok: true };
+    },
+    [currentUser, showToast]
+  );
+
+  const answerQuestion = useCallback(
+    (qaId: string, answer: string) => {
+      const clean = answer.trim();
+      if (!clean) return { ok: false, error: 'Vui lòng nhập câu trả lời.' };
+      setDb((prev) => ({
+        ...prev,
+        qaItems: (prev.qaItems || []).map((q) =>
+          q.id === qaId
+            ? { ...q, answer: clean, answeredByName: currentUser.fullName, answeredAt: new Date().toISOString() }
+            : q
+        ),
+      }));
+      showToast('Đã đăng câu trả lời.');
+      return { ok: true };
+    },
+    [currentUser, showToast]
+  );
+
+  const reportListing = useCallback(
+    (listingId: string, reason: string, detail: string) => {
+      if (!reason.trim()) return { ok: false, error: 'Vui lòng chọn lý do báo cáo.' };
+      setDb((prev) => ({
+        ...prev,
+        listingReports: [
+          {
+            id: `rep-${Date.now()}`,
+            listingId,
+            reporterUserId: currentUser.id,
+            reason,
+            detail: detail.trim(),
+            status: 'OPEN',
+            createdAt: new Date().toISOString(),
+          },
+          ...(prev.listingReports || []),
+        ],
+      }));
+      showToast('Đã gửi báo cáo tin đăng tới đội kiểm duyệt NESTRA.', 'info');
+      return { ok: true };
+    },
+    [currentUser.id, showToast]
+  );
+
+  // Admin V1.2 configs
   const toggleFeatureFlag = useCallback((flag: keyof FeatureFlags) => {
     setDb((prev) => ({
       ...prev,
@@ -484,12 +938,87 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     showToast('Đã khôi phục thương hiệu NESTRA mặc định.', 'info');
   }, [showToast]);
 
+  const saveHomepageConfig = useCallback(
+    (sections: HomepageSectionConfig[]) => {
+      setDb((prev) => ({ ...prev, homepageConfig: sections }));
+      showToast('Đã cập nhật cấu hình trang chủ.');
+    },
+    [showToast]
+  );
+
+  const saveRentalCollection = useCallback(
+    (col: RentalCollection) => {
+      setDb((prev) => {
+        const list = prev.rentalCollections || DEFAULT_RENTAL_COLLECTIONS;
+        const exists = list.some((c) => c.id === col.id);
+        return {
+          ...prev,
+          rentalCollections: exists ? list.map((c) => (c.id === col.id ? col : c)) : [...list, col],
+        };
+      });
+      showToast('Đã lưu bộ sưu tập.');
+    },
+    [showToast]
+  );
+
+  const deleteRentalCollection = useCallback(
+    (id: string) => {
+      setDb((prev) => ({
+        ...prev,
+        rentalCollections: (prev.rentalCollections || []).filter((c) => c.id !== id),
+      }));
+      showToast('Đã xóa bộ sưu tập.', 'info');
+    },
+    [showToast]
+  );
+
+  const saveSearchSynonyms = useCallback(
+    (synonyms: Record<string, string[]>) => {
+      setDb((prev) => ({ ...prev, searchSynonyms: synonyms }));
+      showToast('Đã cập nhật từ điển đồng nghĩa tìm kiếm.');
+    },
+    [showToast]
+  );
+
+  const saveBookingPolicy = useCallback(
+    (policy: BookingPolicy) => {
+      setDb((prev) => ({ ...prev, bookingPolicy: policy }));
+      showToast('Đã cập nhật chính sách đặt lịch.');
+    },
+    [showToast]
+  );
+
+  const saveAvailabilityPolicy = useCallback(
+    (policy: AvailabilityPolicy) => {
+      setDb((prev) => ({ ...prev, availabilityPolicy: policy }));
+      showToast('Đã cập nhật chính sách độ tươi tin đăng.');
+    },
+    [showToast]
+  );
+
+  const saveCostDefaults = useCallback(
+    (defaults: UserCostProfile) => {
+      setDb((prev) => ({ ...prev, costDefaults: defaults }));
+      setCostProfile(defaults);
+      showToast('Đã cập nhật thông số mặc định tính chi phí thực tế.');
+    },
+    [showToast]
+  );
+
+  const saveSeoConfig = useCallback(
+    (config: SeoConfig) => {
+      setDb((prev) => ({ ...prev, seoConfig: config }));
+      showToast('Đã cập nhật cấu hình SEO.');
+    },
+    [showToast]
+  );
+
   const exportBackupJson = useCallback(() => {
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nestra-v1.1-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `nestra-v1.2-backup-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Đã xuất bản sao lưu JSON đầy đủ.');
@@ -501,7 +1030,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const parsed = JSON.parse(jsonText);
         const validated = validateBackupPayload(parsed);
         if (!validated.ok) return { ok: false, error: validated.error };
-        setDb(validated.state);
+        setDb(hydrateV12Defaults(validated.state));
         showToast('Đã khôi phục dữ liệu từ bản sao lưu JSON.');
         return { ok: true };
       } catch {
@@ -513,7 +1042,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = useCallback(async () => {
     const fresh = await resetDemoRepository();
-    setDb(fresh);
+    setDb(hydrateV12Defaults(fresh));
     showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
   }, [showToast]);
 
@@ -526,6 +1055,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         currentUser,
         marketplaceListings,
         allListingsIncludingStale,
+        landmarks,
+        rentalCollections,
+        homepageConfig,
+        searchSynonyms,
+        costProfile,
+        setCostProfile,
+        userCollections,
+        currentUserTourPlan,
         toast,
         dismissToast,
         showToast,
@@ -533,6 +1070,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         toggleSaveListing,
         toggleCompareListing,
         clearCompareListings,
+        recordRecentSearch,
         createListing,
         deleteListing,
         toggleVerify,
@@ -557,9 +1095,35 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         claimInviteCode,
         readNotification,
         readAllNotifications,
+        createCollection,
+        renameCollection,
+        deleteCollection,
+        saveListingToCollection,
+        moveListingCollection,
+        removeListingFromCollection,
+        addTourStop,
+        removeTourStop,
+        updateTourStop,
+        optimizeTourOrderByDistance,
+        setTourChecklistStatus,
+        submitVerifiedReview,
+        replyToReview,
+        reportReviewById,
+        moderateReviewById,
+        askQuestion,
+        answerQuestion,
+        reportListing,
         toggleFeatureFlag,
         saveBrandSettings,
         resetBrandSettings,
+        saveHomepageConfig,
+        saveRentalCollection,
+        deleteRentalCollection,
+        saveSearchSynonyms,
+        saveBookingPolicy,
+        saveAvailabilityPolicy,
+        saveCostDefaults,
+        saveSeoConfig,
         exportBackupJson,
         importBackupJson,
         resetDemoData,

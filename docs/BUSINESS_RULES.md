@@ -1,19 +1,19 @@
-# NESTRA — Business Rules (V1.1)
+# Business Rules — NESTRA V1.2.0
 
-Toàn bộ quy tắc nghiệp vụ nằm trong `src/services/` và được kiểm thử tự động bởi `tests/businessRules.test.ts`.
+## Quy tắc cốt lõi V1.1 (Giữ nguyên 100%)
+- Cập nhật giá trên `Room` đồng bộ sang Marketplace nhưng **đóng băng hóa đơn lịch sử**.
+- Quá 72 giờ cảnh báo cập nhật trạng thái; quá 7 ngày tự ẩn tin đăng khỏi tìm kiếm công khai cho đến khi xác nhận lại.
+- Không thể chuyển phòng đang ở (`OCCUPIED`) có hợp đồng active về `AVAILABLE` thủ công.
+- Hợp đồng không cho chồng lấn thời gian; chỉ số công tơ không giảm (trừ khi đánh dấu thay đồng hồ); hóa đơn chống trùng `(contractId, period)`.
+- Sổ cái thanh toán hỗ trợ trả một phần/đủ, idempotency, chặn trả dư, hoàn tiền hợp lệ.
+- True Cost Calculator không cộng đôi tiền cọc và đánh dấu rõ chi phí chưa xác định.
+- Phân quyền RBAC và cách ly dữ liệu theo `organizationId` / `tenantId`.
 
-| Mã | Quy tắc | Service phụ trách |
-| :--- | :--- | :--- |
-| BR-01 | **Single Source of Truth về giá**: Cập nhật `Room.baseRent` tự đồng bộ lên Marketplace; hóa đơn đã phát hành giữ snapshot `items` bất biến. | `propertyService.ts`, `listingService.ts` |
-| BR-02 | **Độ tươi tin đăng 72h / 7 ngày**: Quá 72 giờ chưa xác nhận sẽ đánh dấu `isAgeing` (hiển thị `"Cần xác nhận lại"`, xếp sau tin mới); quá 7 ngày sẽ tạm ẩn khỏi Marketplace (`isStaleHidden`). Xác nhận hàng loạt tại Host khôi phục ngay. | `availabilityService.ts` |
-| BR-03 | **Bảo vệ phòng đang thuê**: Chặn thao tác chuyển thủ công phòng có hợp đồng hoạt động về `AVAILABLE`. | `availabilityService.ts` |
-| BR-04 | **Đặt lịch xem phòng**: Chặn lịch trùng và kiểm tra sức chứa khung giờ (`ViewingSlot.capacity`), đồng thời gửi thông báo cho chủ nhà và người thuê khi đổi trạng thái. | `bookingService.ts` |
-| BR-05 | **Vòng đời hợp đồng**: Chặn hợp đồng chồng ngày trên cùng phòng; khi kích hoạt tự tạo `Occupancy`, chuyển phòng `OCCUPIED`, ghi `DepositLedgerEntry`, sinh mã mời (`inviteCode`) và `AuditLog`; hỗ trợ gia hạn và thanh lý. | `contractService.ts` |
-| BR-06 | **Cách ly dữ liệu người thuê**: Tenant Portal phân giải chặt theo `user → tenantProfile → activeOccupancy → contract → room`. Tài khoản chưa có hợp đồng thấy trạng thái trống và ô nhập mã mời nhận hợp đồng. | `tenantService.ts` |
-| BR-07 | **Chỉ số điện nước**: Từ chối chỉ số mới nhỏ hơn chỉ số cũ trừ khi bật cờ `isMeterReplacement` (thay đồng hồ). | `utilityService.ts` |
-| BR-08 | **Phát hành hóa đơn**: Không cho phép sinh trùng hóa đơn cho cùng cặp `(contractId, period)`. | `invoiceService.ts` |
-| BR-09 | **Sổ cái thanh toán**: Ghi nhận qua cặp `Payment` + `PaymentAllocation`; hỗ trợ trả một phần hoặc đủ; kiểm tra `idempotencyKey`; từ chối số tiền `<= 0`, `NaN` hoặc trả vượt dư; hỗ trợ hoàn tiền (`refundPayment`). | `paymentService.ts` |
-| BR-10 | **True Cost Calculator**: Tính tổng chi phí hàng tháng, chi phí mỗi người và tiền cọc ban đầu; gắn cờ khoản phí chưa rõ (`UNKNOWN`); không cộng trùng tiền cọc vào chi phí hàng tháng. | `costCalculatorService.ts` |
-| BR-11 | **RBAC & cô lập tổ chức**: 9 vai trò với ma trận quyền (`ROLE_PERMISSIONS`), giới hạn dữ liệu Host theo `organizationId`. | `authService.ts` |
-| BR-12 | **Migration không phá hủy**: Đọc 8 khóa `localStorage` cũ, bỏ qua trùng ID, xử lý JSON lỗi an toàn và **không xóa khóa gốc**. | `migration.ts` |
-| BR-13 | **Fail-loud production adapters**: Khi cấu hình sang adapter production chưa có backend/credentials, hệ thống ném `ExternalServiceNotConfiguredError` thay vì âm thầm dùng dữ liệu giả. | `productionRepository.ts` |
+## Quy tắc mới & 5 bản vá P0 V1.2
+1. **FIX 01 (Múi giờ VN)**: đặt/đổi lịch phải nằm trong tương lai theo múi giờ `Asia/Ho_Chi_Minh`.
+2. **FIX 02 (Tính khả dụng & multi-unit)**: chỉ đặt được tin `PUBLISHED`, phòng hợp lệ (không `MAINTENANCE`/`INACTIVE`/`OCCUPIED` nếu policy cấm, không stale >7 ngày), và bắt buộc truyền `roomId` rõ ràng với tin nhiều phòng.
+3. **FIX 03 (Sức chứa slot)**: `ViewingSlot.bookedCount` luôn được suy diễn atomic từ `appointments` active, kẹp `[0, capacity]`.
+4. **FIX 04 (State machine lịch hẹn)**: tuân thủ nghiêm `APPOINTMENT_ALLOWED_TRANSITIONS`; chuyển sai bị chặn và không gửi thông báo.
+5. **FIX 05 (Giá `AutoSearchAlert`)**: chuẩn hóa VND idempotent và lọc khoảng `[0, maxPriceVnd]`.
+6. **Verified Reviews**: chỉ user đã hoàn tất xem phòng hoặc có hợp đồng/đang thuê mới được gửi đánh giá; chủ nhà được phản hồi nhưng **không được ẩn** đánh giá tiêu cực (chỉ Admin có quyền kiểm duyệt).
+7. **Chất lượng dữ liệu vs Lỗi nghiêm trọng**: thiếu phí phụ/tọa độ nằm ở `runDataQualityWarnings(db)` (cảnh báo advisory), còn lỗi cấu trúc (trùng slug, giá âm, vỡ khóa ngoại) nằm ở `runDatabaseIntegrityCheck(db)`.

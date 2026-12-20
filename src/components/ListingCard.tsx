@@ -1,103 +1,100 @@
 import { useState } from 'react';
-import { Heart, Play, ShieldCheck, Home } from 'lucide-react';
+import { Heart, Play, ShieldCheck, Home, MapPin, Star, Scale, Calendar, AlertCircle } from 'lucide-react';
 import type { RentalListing } from '../types/rental';
-import { CATEGORY_LABELS, formatPricePerMonth } from '../utils/format';
+import type { MarketplaceListingView, UserCostProfile } from '../types/domain';
+import { AMENITY_LABELS, CATEGORY_LABELS, formatPricePerMonth, formatShortPrice } from '../utils/format';
+import { calculateListingTrueCost, DEFAULT_USER_COST_PROFILE } from '../services/costCalculatorService';
+import { formatStraightLineDistance } from '../services/locationService';
 
 interface ListingCardProps {
-  listing: RentalListing;
+  listing: MarketplaceListingView | RentalListing;
   isSaved: boolean;
   isCompared?: boolean;
+  costProfile?: UserCostProfile;
+  distanceKm?: number | null;
+  reviewAverage?: number;
+  reviewCount?: number;
+  aiMatchScore?: number;
   onToggleSave: (id: string) => void;
   onToggleCompare?: (id: string) => void;
-  onSelect: (listing: RentalListing) => void;
+  onSelect: (listing: MarketplaceListingView | RentalListing) => void;
+  onBook?: (listing: MarketplaceListingView | RentalListing) => void;
+  onHover?: (id: string | null) => void;
 }
 
 export function ListingCard({
   listing,
   isSaved,
   isCompared = false,
+  costProfile = DEFAULT_USER_COST_PROFILE,
+  distanceKm = null,
+  reviewAverage,
+  reviewCount,
+  aiMatchScore,
   onToggleSave,
   onToggleCompare,
   onSelect,
+  onBook,
+  onHover,
 }: ListingCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [activePhoto, setActivePhoto] = useState(0);
+
+  const mp = 'room' in listing ? (listing as MarketplaceListingView) : null;
+  const trueCost = mp ? calculateListingTrueCost(mp, costProfile) : null;
+  const distText = formatStraightLineDistance(distanceKm);
+  const isAgeing = Boolean(mp?.isAgeing);
+  const currentImg = listing.images[activePhoto] || listing.images[0];
+
+  const handleNextPhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (listing.images.length <= 1) return;
+    setActivePhoto((prev) => (prev + 1) % listing.images.length);
+  };
 
   return (
     <article
       onClick={() => onSelect(listing)}
-      className="group bg-white rounded-xl border border-[#E2E8F0] overflow-hidden flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-200/70 focus-within:ring-2 focus-within:ring-[#0057C2]"
+      onMouseEnter={() => onHover?.(listing.id)}
+      onMouseLeave={() => onHover?.(null)}
+      className="group bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-[#00A982]/50 hover:shadow-lg hover:shadow-[#102A43]/8 focus-within:ring-2 focus-within:ring-[#00A982]"
     >
-      {/* 4:3 Image frame */}
+      {/* 01. Photo gallery with swipe/cycle & badges */}
       <div className="relative aspect-[4/3] w-full bg-[#EDF2F7] overflow-hidden shrink-0">
-        {!imgFailed && listing.images[0] ? (
+        {!imgFailed && currentImg ? (
           <img
-            src={listing.images[0]}
+            src={currentImg}
             alt={listing.title}
+            loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#EEF4FC] to-[#E2E8F0] text-[#475569] px-4 text-center">
-            <Home className="w-8 h-8 mb-2 text-[#0057C2]/60" aria-hidden="true" />
+          <div className="w-full h-full flex flex-col items-center justify-center bg-[#E5F8F2] text-[#102A43] px-4 text-center">
+            <Home className="w-8 h-8 mb-2 text-[#007F64]/70" aria-hidden="true" />
             <span className="text-xs font-medium">{listing.district}</span>
           </div>
         )}
 
-        {/* Measured bottom scrim for subtle single indicator */}
-        {(listing.hasVideoReview || listing.verified) && (
-          <div
-            className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/65 to-transparent flex items-end px-3 pb-2.5"
-            aria-hidden="true"
-          >
-            {listing.hasVideoReview ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white">
-                <Play className="w-3.5 h-3.5 fill-white" />
-                NESTRA Reels · {listing.videoDuration}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                NESTRA Verify
-              </span>
-            )}
-          </div>
-        )}
+        {/* Top-left badges: Verification & Video */}
+        <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
+          {listing.verified && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#102A43]/90 text-white text-[11px] font-semibold">
+              <ShieldCheck className="w-3 h-3 text-[#00A982]" />
+              Đã xác thực
+            </span>
+          )}
+          {listing.hasVideoReview && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FF6846] text-white text-[11px] font-semibold">
+              <Play className="w-3 h-3 fill-white" />
+              {listing.videoDuration || 'Video'}
+            </span>
+          )}
+        </div>
 
-        {/* Save button */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleSave(listing.id);
-          }}
-          aria-label={isSaved ? 'Bỏ lưu tin này' : 'Lưu tin yêu thích'}
-          aria-pressed={isSaved}
-          className="absolute top-2.5 right-2.5 w-10 h-10 rounded-full bg-white/90 hover:bg-white flex items-center justify-center transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057C2]"
-        >
-          <Heart
-            className={`w-4 h-4 transition-colors ${
-              isSaved ? 'fill-[#F25C05] text-[#F25C05]' : 'text-[#334155]'
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* Card body — zero pill metadata discipline */}
-      <div className="p-4 flex flex-col flex-1">
-        <div className="flex items-center justify-between gap-2 text-xs text-[#64748B] mb-2">
-          <div className="flex items-center gap-1.5 truncate">
-            <span>{CATEGORY_LABELS[listing.category]}</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{listing.area} m²</span>
-            {listing.isUserPosted && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-[#0057C2] font-medium">Tin của bạn</span>
-              </>
-            )}
-          </div>
-
+        {/* 02 & 03. Favorite & Compare top-right */}
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
           {onToggleCompare && (
             <button
               type="button"
@@ -105,16 +102,86 @@ export function ListingCard({
                 e.stopPropagation();
                 onToggleCompare(listing.id);
               }}
-              className={`text-xs font-medium shrink-0 cursor-pointer transition-colors ${
-                isCompared ? 'text-[#0057C2] font-semibold' : 'text-[#64748B] hover:text-[#0057C2]'
+              aria-label={isCompared ? 'Bỏ so sánh' : 'Thêm vào so sánh'}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
+                isCompared ? 'bg-[#00A982] text-white' : 'bg-white/95 hover:bg-white text-[#102A43]'
               }`}
             >
-              {isCompared ? 'Đang so sánh' : '+ So sánh'}
+              <Scale className="w-3.5 h-3.5" />
             </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSave(listing.id);
+            }}
+            aria-label={isSaved ? 'Bỏ lưu tin này' : 'Lưu tin yêu thích'}
+            aria-pressed={isSaved}
+            className="w-8 h-8 rounded-full bg-white/95 hover:bg-white flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+          >
+            <Heart
+              className={`w-4 h-4 transition-colors ${
+                isSaved ? 'fill-[#FF6846] text-[#FF6846]' : 'text-[#102A43]'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* 04. Gallery indicator + AI Match score (only when real profile exists) */}
+        <div className="absolute inset-x-0 bottom-0 px-2.5 pb-2 pt-6 bg-gradient-to-t from-black/55 to-transparent flex items-center justify-between text-[11px] text-white">
+          <div className="flex items-center gap-1.5">
+            {isAgeing ? (
+              <span className="inline-flex items-center gap-1 font-medium text-amber-200">
+                <AlertCircle className="w-3 h-3" />
+                Cần xác nhận lại
+              </span>
+            ) : mp?.roomStatus === 'AVAILABLE' ? (
+              <span className="font-medium text-[#A7F3D0]">Còn trống</span>
+            ) : mp?.roomStatus === 'AVAILABLE_SOON' ? (
+              <span className="font-medium text-amber-200">Sắp trống</span>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {aiMatchScore !== undefined && (
+              <span className="px-1.5 py-0.5 rounded bg-[#00A982] font-bold tabular-nums">
+                {aiMatchScore}% phù hợp
+              </span>
+            )}
+            {listing.images.length > 1 && (
+              <button
+                type="button"
+                onClick={handleNextPhoto}
+                className="px-1.5 py-0.5 rounded bg-black/50 hover:bg-black/70 tabular-nums cursor-pointer"
+                aria-label="Xem ảnh tiếp theo"
+              >
+                {activePhoto + 1}/{listing.images.length}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Card body */}
+      <div className="p-4 flex flex-col flex-1 gap-2">
+        {/* 08 & 09. Base rent + True estimated monthly cost */}
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-[17px] font-extrabold text-[#102A43] tabular-nums">
+            {formatPricePerMonth(listing.price)}
+          </div>
+          {trueCost && (
+            <div className="text-[11px] text-[#64748B] text-right tabular-nums whitespace-nowrap">
+              {trueCost.hasIncompleteInfo ? (
+                <span className="text-amber-700 font-medium">Chưa đủ thông tin phí</span>
+              ) : (
+                <span>Tổng ~{formatShortPrice(trueCost.monthlyEstimatedTotal)}</span>
+              )}
+            </div>
           )}
         </div>
 
-        <h3 className="text-[15px] leading-snug font-semibold text-[#0F172A] group-hover:text-[#0057C2] transition-colors line-clamp-2 min-h-[2.6em]">
+        {/* 10. Title */}
+        <h3 className="text-[14.5px] leading-snug font-semibold text-[#0F172A] group-hover:text-[#007F64] transition-colors line-clamp-2 min-h-[2.5em]">
           <button
             type="button"
             onClick={(e) => {
@@ -127,22 +194,53 @@ export function ListingCard({
           </button>
         </h3>
 
-        <div className="mt-auto pt-3 flex flex-col gap-1">
-          <div className="text-[16px] font-bold text-[#0057C2] tabular-nums">
-            {formatPricePerMonth(listing.price)}
-          </div>
-          <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
-            <span className="truncate">
-              {listing.district}, {listing.city === 'TP. Hồ Chí Minh' ? 'TP. HCM' : listing.city === 'Thừa Thiên Huế' ? 'Huế' : listing.city}
+        {/* 11. Address & 15. Distance (real Haversine only) */}
+        <div className="flex items-center gap-1 text-xs text-[#64748B] truncate">
+          <MapPin className="w-3.5 h-3.5 text-[#00A982] shrink-0" />
+          <span className="truncate">
+            {listing.district}, {listing.city === 'TP. Hồ Chí Minh' ? 'TP. HCM' : listing.city === 'Thừa Thiên Huế' ? 'Huế' : listing.city}
+          </span>
+          {distText && <span className="text-[#007F64] font-medium shrink-0">· {distText}</span>}
+        </div>
+
+        {/* 12, 13, 14. Area, occupants & top amenities */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[#475569] tabular-nums">
+          <span>{CATEGORY_LABELS[listing.category]}</span>
+          <span aria-hidden="true">·</span>
+          <span>{listing.area} m²</span>
+          <span aria-hidden="true">·</span>
+          <span>Tối đa {listing.maxOccupants} người</span>
+          {listing.amenities.slice(0, 2).map((a) => (
+            <span key={a} className="text-[#64748B]">
+              · {AMENITY_LABELS[a]}
             </span>
-            <span className="shrink-0 whitespace-nowrap">
-              {(listing as { isAgeing?: boolean }).isAgeing ? (
-                <span className="text-amber-700 font-medium">Cần xác nhận lại</span>
-              ) : (
-                listing.postedLabel
-              )}
-            </span>
+          ))}
+        </div>
+
+        {/* 16, 17, 19. Verified review (if real), confirmation time & Book button */}
+        <div className="mt-auto pt-2.5 border-t border-[#F1F5F9] flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-[#64748B] min-w-0 truncate">
+            {reviewAverage !== undefined && reviewCount ? (
+              <span className="inline-flex items-center gap-0.5 font-semibold text-[#102A43] tabular-nums shrink-0">
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                {reviewAverage.toFixed(1)} ({reviewCount})
+              </span>
+            ) : null}
+            <span className="truncate">{listing.postedLabel}</span>
           </div>
+          {onBook && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onBook(listing);
+              }}
+              className="h-7 px-2.5 rounded-lg bg-[#E5F8F2] hover:bg-[#00A982] text-[#007F64] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+            >
+              <Calendar className="w-3 h-3" />
+              Đặt lịch
+            </button>
+          )}
         </div>
       </div>
     </article>

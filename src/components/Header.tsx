@@ -1,102 +1,134 @@
 import { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Heart, Menu, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { NotificationCenter } from './NotificationCenter';
 import { DemoAccountSwitcher } from './DemoAccountSwitcher';
 import { BRAND } from '../config/brand';
+import { useAppStore } from '../contexts/AppStoreContext';
+import { hasPermission } from '../services/authService';
 
-export type AppView = 'home' | 'ai' | 'host' | 'tenant' | 'guide' | 'admin' | 'bookings' | 'saved';
+export type AppView =
+  | 'home'
+  | 'map'
+  | 'ai'
+  | 'host'
+  | 'tenant'
+  | 'guide'
+  | 'admin'
+  | 'bookings'
+  | 'tour_planner'
+  | 'saved';
 
 interface HeaderProps {
   currentView: AppView;
   brandName?: string;
   onNavigate: (view: AppView) => void;
   onNavigatePath: (path: string) => void;
+  onQuickCategory?: (category: 'o-ghep' | 'video') => void;
   onOpenPostModal: () => void;
   onResetHome: () => void;
 }
-
-const NAV_ITEMS: { view: AppView; label: string }[] = [
-  { view: 'home', label: 'Tìm thuê' },
-  { view: 'ai', label: 'NESTRA AI' },
-  { view: 'host', label: 'Chủ nhà' },
-  { view: 'tenant', label: 'Người thuê' },
-  { view: 'guide', label: 'Hướng dẫn' },
-];
 
 export function Header({
   currentView,
   brandName = BRAND.name,
   onNavigate,
   onNavigatePath,
+  onQuickCategory,
   onOpenPostModal,
   onResetHome,
 }: HeaderProps) {
+  const { db, currentUser } = useAppStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const canAccessAdmin = hasPermission(currentUser, 'admin:access');
 
-  const handleNav = (view: AppView) => {
-    setMobileMenuOpen(false);
-    onNavigate(view);
-  };
+  const navBtn = (active: boolean) =>
+    `text-[14px] font-medium whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 transition-colors ${
+      active
+        ? 'text-[#007F64] border-[#00A982] font-semibold'
+        : 'text-[#334155] border-transparent hover:text-[#007F64] hover:border-[#00A982]'
+    }`;
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0]">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">
-        {/* Zone 1: Clean single flat geometric wordmark */}
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 lg:gap-6">
+        {/* Zone 1: Flat geometric logo */}
         <button
           type="button"
           onClick={() => {
             setMobileMenuOpen(false);
             onResetHome();
           }}
-          className="whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057C2] rounded-md px-1 -ml-1"
+          className="whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A982] rounded-md px-1 -ml-1"
           aria-label={`Trang chủ ${brandName}`}
         >
           <BrandLogo variant="light" label={brandName} />
         </button>
 
-        {/* Zone 2: 5 concise single-line navigation links */}
-        <nav
-          aria-label="Điều hướng chính"
-          className="hidden md:flex items-center gap-6 lg:gap-7 text-[15px] font-medium text-[#334155]"
-        >
-          {NAV_ITEMS.map((item) => {
-            const active = currentView === item.view;
-            return (
-              <button
-                key={item.view}
-                type="button"
-                onClick={() => handleNav(item.view)}
-                className={`hover:text-[#0057C2] transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 ${
-                  active
-                    ? 'text-[#0057C2] border-[#0057C2] font-semibold'
-                    : 'border-transparent hover:border-[#0057C2]'
-                }`}
-              >
-                {item.view === 'ai' ? `${brandName} AI` : item.label}
-              </button>
-            );
-          })}
+        {/* Zone 2: Clean public navigation (no unauthorized admin links) */}
+        <nav aria-label="Điều hướng chính" className="hidden lg:flex items-center gap-5">
+          <button type="button" onClick={() => onNavigate('home')} className={navBtn(currentView === 'home')}>
+            Tìm thuê
+          </button>
+          <button type="button" onClick={() => onNavigate('map')} className={navBtn(currentView === 'map')}>
+            Bản đồ
+          </button>
+          <button
+            type="button"
+            onClick={() => (onQuickCategory ? onQuickCategory('video') : onNavigatePath('/tim-kiem?video=1'))}
+            className={navBtn(false)}
+          >
+            Video
+          </button>
+          <button
+            type="button"
+            onClick={() => (onQuickCategory ? onQuickCategory('o-ghep') : onNavigatePath('/tim-kiem?cat=o-ghep'))}
+            className={navBtn(false)}
+          >
+            Ở ghép
+          </button>
+          <button type="button" onClick={() => onNavigate('guide')} className={navBtn(currentView === 'guide')}>
+            Cẩm nang
+          </button>
+          <button type="button" onClick={() => onNavigate('host')} className={navBtn(currentView === 'host')}>
+            Dành cho chủ nhà
+          </button>
         </nav>
 
-        {/* Zone 3: Notification bell + Account switcher + 1 primary CTA */}
+        {/* Zone 3: Saved, Notifications, Account & CTA */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('saved')}
+            aria-label="Phòng yêu thích"
+            className="hidden sm:inline-flex relative items-center justify-center w-9 h-9 rounded-lg text-[#334155] hover:bg-[#E5F8F2] hover:text-[#007F64] transition-colors cursor-pointer"
+          >
+            <Heart className={`w-4 h-4 ${currentView === 'saved' ? 'fill-[#FF6846] text-[#FF6846]' : ''}`} />
+            {db.savedListingIds.length > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF6846] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {db.savedListingIds.length}
+              </span>
+            )}
+          </button>
+
           <NotificationCenter onNavigatePath={onNavigatePath} />
-          <div className="hidden sm:block">
+
+          <div className="hidden md:block">
             <DemoAccountSwitcher />
           </div>
+
           <button
             type="button"
             onClick={onOpenPostModal}
-            className="hidden sm:inline-flex px-4 py-2 text-sm font-semibold text-white bg-[#F25C05] hover:bg-[#D44E00] active:scale-[0.98] rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F25C05] focus-visible:ring-offset-2"
+            className="hidden sm:inline-flex px-3.5 py-2 text-sm font-semibold text-white bg-[#FF6846] hover:bg-[#E55333] active:scale-[0.98] rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Đăng tin
+            Đăng tin miễn phí
           </button>
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#334155] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#334155] hover:bg-[#F5F7FA] transition-colors cursor-pointer"
             aria-label={mobileMenuOpen ? 'Đóng menu' : 'Mở menu'}
             aria-expanded={mobileMenuOpen}
           >
@@ -107,8 +139,8 @@ export function Header({
 
       {/* Mobile navigation drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 space-y-1">
-          <div className="pb-2 mb-2 border-b border-[#F1F5F9] flex items-center justify-between gap-2">
+        <div className="lg:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 space-y-1">
+          <div className="pb-2.5 mb-2 border-b border-[#E2E8F0] flex items-center justify-between gap-2">
             <DemoAccountSwitcher compact />
             <button
               type="button"
@@ -116,48 +148,49 @@ export function Header({
                 setMobileMenuOpen(false);
                 onOpenPostModal();
               }}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#F25C05] rounded-lg cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#FF6846] rounded-lg cursor-pointer whitespace-nowrap"
             >
-              Đăng tin ngay
+              Đăng tin miễn phí
             </button>
           </div>
-          {NAV_ITEMS.map((item) => {
-            const active = currentView === item.view;
-            return (
-              <button
-                key={item.view}
-                type="button"
-                onClick={() => handleNav(item.view)}
-                className={`w-full text-left px-3 py-2.5 rounded-lg text-[15px] font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#EEF4FC] text-[#0057C2] font-semibold'
-                    : 'text-[#1E293B] hover:bg-[#EEF4FC] hover:text-[#0057C2]'
-                }`}
-              >
-                {item.view === 'ai' ? `${brandName} AI` : item.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => handleNav('bookings')}
-            className={`w-full text-left px-3 py-2.5 rounded-lg text-[15px] font-medium transition-colors cursor-pointer ${
-              currentView === 'bookings' ? 'bg-[#EEF4FC] text-[#0057C2] font-semibold' : 'text-[#475569]'
-            }`}
-          >
-            Lịch xem của tôi
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNav('admin')}
-            className={`w-full text-left px-3 py-2.5 rounded-lg text-[15px] font-medium transition-colors cursor-pointer ${
-              currentView === 'admin'
-                ? 'bg-[#EEF4FC] text-[#0057C2] font-semibold'
-                : 'text-[#64748B] hover:bg-[#EEF4FC] hover:text-[#0057C2]'
-            }`}
-          >
-            Quản trị hệ thống
-          </button>
+          {[
+            { label: 'Tìm thuê', action: () => onNavigate('home'), active: currentView === 'home' },
+            { label: 'Bản đồ thông minh', action: () => onNavigate('map'), active: currentView === 'map' },
+            { label: `${brandName} AI`, action: () => onNavigate('ai'), active: currentView === 'ai' },
+            { label: 'Dành cho chủ nhà', action: () => onNavigate('host'), active: currentView === 'host' },
+            { label: 'Cổng cư dân', action: () => onNavigate('tenant'), active: currentView === 'tenant' },
+            { label: 'Lịch xem của tôi', action: () => onNavigate('bookings'), active: currentView === 'bookings' },
+            { label: 'Kế hoạch xem phòng', action: () => onNavigate('tour_planner'), active: currentView === 'tour_planner' },
+            { label: 'Cẩm nang thuê trọ', action: () => onNavigate('guide'), active: currentView === 'guide' },
+          ].map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                item.action();
+              }}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-[15px] font-medium transition-colors cursor-pointer ${
+                item.active ? 'bg-[#E5F8F2] text-[#007F64] font-semibold' : 'text-[#0F172A] hover:bg-[#F5F7FA]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+          {canAccessAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('admin');
+              }}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-[15px] font-medium transition-colors cursor-pointer ${
+                currentView === 'admin' ? 'bg-[#E5F8F2] text-[#007F64] font-semibold' : 'text-[#64748B]'
+              }`}
+            >
+              Quản trị hệ thống
+            </button>
+          )}
         </div>
       )}
     </header>

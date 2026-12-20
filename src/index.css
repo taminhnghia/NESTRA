@@ -1,27 +1,42 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
-  --font-sans: "Be Vietnam Pro", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "Be Vietnam Pro", "Inter", system-ui, sans-serif;
+  --font-sans: "Be Vietnam Pro", "Inter", system-ui, sans-serif;
 
-  --color-brand-blue: #0057C2;
-  --color-brand-blue-dark: #004299;
-  --color-brand-blue-deep: #0B2545;
-  --color-brand-blue-soft: #EEF4FC;
+  /* NESTRA V1.2 Design Tokens */
+  --color-nestra-navy: #102A43;
+  --color-nestra-emerald: #00A982;
+  --color-nestra-emerald-dark: #007F64;
+  --color-nestra-mint: #E5F8F2;
+  --color-nestra-coral: #FF6846;
+  --color-nestra-coral-dark: #E55333;
+  --color-nestra-cloud: #F5F7FA;
+  --color-nestra-text: #0F172A;
+  --color-nestra-muted: #64748B;
+  --color-nestra-border: #E2E8F0;
 
-  --color-brand-orange: #F25C05;
-  --color-brand-orange-dark: #D44E00;
-  --color-brand-orange-soft: #FFF3EC;
-
-  --color-surface-canvas: #F6F8FB;
+  /* Semantic tokens */
+  --color-brand-primary: #00A982;
+  --color-brand-primary-dark: #007F64;
+  --color-brand-soft: #E5F8F2;
+  --color-brand-accent: #FF6846;
+  --color-surface-canvas: #F5F7FA;
   --color-surface-card: #FFFFFF;
   --color-border-hairline: #E2E8F0;
+
+  /* Spacing & radius tokens */
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --radius-pill: 9999px;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
     font-family: var(--font-sans);
+    background-color: #F5F7FA;
+    color: #0F172A;
   }
 
   h1, h2, h3, .font-display {
@@ -35,6 +50,49 @@
 
 .text-balance {
   text-wrap: balance;
+}
+
+/* Safe area helpers for mobile sticky bars */
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+}
+
+/* Leaflet custom price marker styling */
+.nestra-price-marker {
+  background: transparent;
+  border: none;
+}
+
+.nestra-price-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  color: #102A43;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  border: 1.5px solid #102A43;
+  box-shadow: 0 4px 12px rgba(16, 42, 67, 0.16);
+  transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.nestra-price-pill.is-active,
+.nestra-price-pill:hover {
+  background: #00A982;
+  color: #FFFFFF;
+  border-color: #007F64;
+  transform: scale(1.08);
+  z-index: 999;
+}
+
+.nestra-price-pill.is-cluster {
+  background: #102A43;
+  color: #FFFFFF;
+  border-color: #102A43;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -317,4 +317,483 @@ await test('15. Router parses shareable paths and legacy hash redirects', () => 
   assert.equal(parsePathname('/khong-ton-tai').name, 'not_found');
 });
 
+// ==================================================
+// V1.2 TESTS (16–45) — Five P0 fixes + Smart Marketplace
+// ==================================================
+import { evaluateBookingDateTimeVN } from '../src/utils/vietnamTime';
+import { computeSlotBookedCount } from '../src/services/bookingService';
+import { haversineDistanceKm, DEFAULT_LANDMARKS } from '../src/services/locationService';
+import {
+  convertLegacyAlertToSearchFilter,
+  executeMarketplaceSearch,
+  normalizeLegacyPriceToVnd,
+  parseSearchFilterFromParams,
+  serializeSearchFilterToParams,
+} from '../src/services/searchService';
+import { DEFAULT_RENTAL_COLLECTIONS, resolveCollectionListings } from '../src/services/collectionService';
+import {
+  addOrUpdateItemInCollection,
+  createUserCollection,
+  deleteUserCollection,
+  ensureDefaultUserCollections,
+  moveItemBetweenCollections,
+  renameUserCollection,
+} from '../src/services/favoritesService';
+import {
+  createDefaultTourChecklist,
+  generateTourPlanIcs,
+  suggestStraightLineTourOrder,
+} from '../src/services/tourPlannerService';
+import {
+  addOwnerResponseToReview,
+  createVerifiedReview,
+  moderateReview,
+} from '../src/services/reviewService';
+import {
+  evaluateAIMatchingV2,
+  parseSmartPreferenceQuery,
+} from '../src/services/aiMatchingService';
+import { runDataQualityWarnings } from '../src/services/integrityService';
+import { buildSitemapXml } from '../src/utils/seo';
+
+// ANCHOR = 2026-12-20T05:00:00.000Z => 2026-12-20 12:00 Asia/Ho_Chi_Minh (+07:00)
+
+await test('16. FIX 01: Past date booking is rejected in Asia/Ho_Chi_Minh', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const res = createAppointment(db, {
+    listingId: 'tm-101',
+    visitorName: 'Test Past',
+    visitorPhone: '0909000111',
+    date: '2026-12-19',
+    timeSlot: '14:00 – 15:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('17. FIX 01: Past time slot today (VN timezone) is rejected', () => {
+  const ev = evaluateBookingDateTimeVN('2026-12-20', '09:00 – 10:30', ANCHOR);
+  assert.equal(ev.valid, false);
+  const db = createSeedDatabase(ANCHOR);
+  const res = createAppointment(db, {
+    listingId: 'tm-101',
+    visitorName: 'Test Past Today',
+    visitorPhone: '0909000222',
+    date: '2026-12-20',
+    timeSlot: '09:00 – 10:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('18. FIX 01: Future time slot today (VN timezone) is accepted', () => {
+  const ev = evaluateBookingDateTimeVN('2026-12-20', '16:00 – 17:30', ANCHOR);
+  assert.equal(ev.valid, true);
+  const db = createSeedDatabase(ANCHOR);
+  const res = createAppointment(db, {
+    listingId: 'tm-101',
+    visitorName: 'Test Future Today',
+    visitorPhone: '0909000333',
+    date: '2026-12-20',
+    timeSlot: '16:00 – 17:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(res.ok, true);
+});
+
+await test('19. FIX 02: Booking OCCUPIED room is blocked when preview policy is disabled', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const p302 = db.rooms.find((r) => r.code === 'P.302')!;
+  const res = createAppointment(db, {
+    listingId: 'tm-101',
+    roomId: p302.id,
+    visitorName: 'Khách',
+    visitorPhone: '0909000444',
+    date: '2026-12-25',
+    timeSlot: '14:00 – 15:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('20. FIX 02: Booking MAINTENANCE room is always blocked', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const p101 = db.rooms.find((r) => r.code === 'P.101')!;
+  const mutated = {
+    ...db,
+    rooms: db.rooms.map((r) => (r.id === p101.id ? { ...r, status: 'MAINTENANCE' as const } : r)),
+  };
+  const res = createAppointment(mutated, {
+    listingId: 'tm-101',
+    roomId: p101.id,
+    visitorName: 'Khách',
+    visitorPhone: '0909000555',
+    date: '2026-12-25',
+    timeSlot: '14:00 – 15:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('21. FIX 02: Booking stale (>7 days unconfirmed) listing is blocked', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const res = createAppointment(db, {
+    listingId: 'tm-111', // P.401 > 7 days unconfirmed
+    visitorName: 'Khách',
+    visitorPhone: '0909000666',
+    date: '2026-12-25',
+    timeSlot: '14:00 – 15:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('22. FIX 02: Multi-unit listing requires explicit roomId and validates ListingUnit link', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const extraRoom = db.rooms.find((r) => r.code === 'P.102')!;
+  const multiDb = {
+    ...db,
+    listingUnits: [
+      ...db.listingUnits,
+      { id: 'lu-multi-extra', listingId: 'tm-101', roomId: extraRoom.id, isPrimary: false },
+    ],
+  };
+  const noRoom = createAppointment(multiDb, {
+    listingId: 'tm-101',
+    visitorName: 'Khách Multi',
+    visitorPhone: '0909000777',
+    date: '2026-12-25',
+    timeSlot: '14:00 – 15:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(noRoom.ok, false);
+
+  const wrongRoom = createAppointment(multiDb, {
+    listingId: 'tm-101',
+    roomId: 'room-non-existent',
+    visitorName: 'Khách Multi',
+    visitorPhone: '0909000777',
+    date: '2026-12-25',
+    timeSlot: '14:00 – 15:30',
+    note: '',
+  }, ANCHOR);
+  assert.equal(wrongRoom.ok, false);
+});
+
+await test('23. FIX 03: Cancelling appointment recomputes and frees ViewingSlot capacity', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const slot = db.viewingSlots[0];
+  const created = createAppointment(db, {
+    listingId: 'tm-101',
+    visitorName: 'Khách Slot',
+    visitorPhone: '0912345678',
+    date: slot.date,
+    timeSlot: slot.timeSlot,
+    note: '',
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  assert.equal(computeSlotBookedCount(created.nextState.appointments, slot.buildingId, slot.date, slot.timeSlot), 2);
+
+  const cancelled = transitionAppointmentStatus(created.nextState, created.appointment.id, 'CANCELLED', landlord, {}, ANCHOR);
+  assert.equal(cancelled.ok, true);
+  assert.equal(computeSlotBookedCount(cancelled.nextState.appointments, slot.buildingId, slot.date, slot.timeSlot), 1);
+  const updatedSlot = cancelled.nextState.viewingSlots.find((s) => s.id === slot.id)!;
+  assert.equal(updatedSlot.bookedCount, 1);
+});
+
+await test('24. FIX 03: Declining appointment frees slot & double-cancel cannot go negative', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const apt = db.appointments.find((a) => a.status === 'PENDING' && a.organizationId === 'org-nestra-saigon')!;
+  const declined = transitionAppointmentStatus(db, apt.id, 'DECLINED', landlord, {}, ANCHOR);
+  assert.equal(declined.ok, true);
+  const slotAfter = declined.nextState.viewingSlots.find((s) => s.buildingId === apt.buildingId && s.date === apt.date && s.timeSlot === apt.timeSlot)!;
+  assert.ok(slotAfter.bookedCount >= 0);
+
+  const repeat = transitionAppointmentStatus(declined.nextState, apt.id, 'CANCELLED', landlord, {}, ANCHOR);
+  assert.equal(repeat.ok, false);
+});
+
+await test('25. FIX 03: Rescheduling transfers capacity from old slot to new slot', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const apt = db.appointments[0];
+  const oldDate = apt.date;
+  const oldSlot = apt.timeSlot;
+  const res = transitionAppointmentStatus(db, apt.id, 'RESCHEDULED', landlord, {
+    newDate: '2026-12-26',
+    newTimeSlot: '16:00 – 17:30',
+  }, ANCHOR);
+  assert.equal(res.ok, true);
+  assert.equal(computeSlotBookedCount(res.nextState.appointments, apt.buildingId, oldDate, oldSlot), 0);
+  assert.equal(computeSlotBookedCount(res.nextState.appointments, apt.buildingId, '2026-12-26', '16:00 – 17:30'), 1);
+});
+
+await test('26. FIX 04: Invalid transition CANCELLED -> CONFIRMED is blocked without notification', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const apt = db.appointments[0];
+  const cancelled = transitionAppointmentStatus(db, apt.id, 'CANCELLED', landlord, {}, ANCHOR);
+  assert.equal(cancelled.ok, true);
+  const notifCount = cancelled.nextState.notifications.length;
+  const bad = transitionAppointmentStatus(cancelled.nextState, apt.id, 'CONFIRMED', landlord, {}, ANCHOR);
+  assert.equal(bad.ok, false);
+  assert.equal(cancelled.nextState.notifications.length, notifCount);
+});
+
+await test('27. FIX 04: Invalid transition COMPLETED -> CANCELLED & PENDING -> COMPLETED are blocked', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const apt = db.appointments.find((a) => a.status === 'PENDING' && a.organizationId === 'org-nestra-saigon')!;
+  const pendingToComplete = transitionAppointmentStatus(db, apt.id, 'COMPLETED', landlord, {}, ANCHOR);
+  assert.equal(pendingToComplete.ok, false);
+
+  const confirmed = transitionAppointmentStatus(db, apt.id, 'CONFIRMED', landlord, {}, ANCHOR);
+  assert.equal(confirmed.ok, true);
+  const completed = transitionAppointmentStatus(confirmed.nextState, apt.id, 'COMPLETED', landlord, {}, ANCHOR);
+  assert.equal(completed.ok, true);
+  const cancelAfter = transitionAppointmentStatus(completed.nextState, apt.id, 'CANCELLED', landlord, {}, ANCHOR);
+  assert.equal(cancelAfter.ok, false);
+});
+
+await test('28. FIX 04: Unauthorized landlord from another org cannot confirm appointment', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const otherUser = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const apt = db.appointments[0];
+  const res = transitionAppointmentStatus(db, apt.id, 'CONFIRMED', otherUser, {}, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('29. FIX 05: Alert maxPrice=5 converts to [0, 5M] and keeps lower-priced rooms', () => {
+  assert.equal(normalizeLegacyPriceToVnd(5), 5_000_000);
+  assert.equal(normalizeLegacyPriceToVnd(5_000_000), 5_000_000); // idempotent
+  const filter = convertLegacyAlertToSearchFilter({
+    id: 'al-1',
+    city: 'TP. Hồ Chí Minh',
+    district: '',
+    category: 'all',
+    maxPrice: 5,
+    minArea: 0,
+    contact: '0900000000',
+    moveInDate: '',
+    active: true,
+    createdAt: ANCHOR,
+  });
+  assert.equal(filter.minRent, 0);
+  assert.equal(filter.maxRent, 5_000_000);
+
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const res = executeMarketplaceSearch(listings, filter);
+  assert.ok(res.completeItems.some((i) => i.listing.price <= 3_500_000), 'Must retain rooms priced <= 3.5M!');
+});
+
+await test('30. Search engine handles accent-insensitive query and Vietnamese city synonyms', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const res = executeMarketplaceSearch(listings, { keyword: 'binh thanh', provinceId: 'sai gon' });
+  assert.ok(res.completeItems.length > 0);
+});
+
+await test('31. Search engine filters exact rent boundaries accurately', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const sample = listings[0];
+  const exact = executeMarketplaceSearch(listings, { minRent: sample.price, maxRent: sample.price });
+  assert.ok(exact.completeItems.some((i) => i.listing.id === sample.id));
+  assert.ok(exact.completeItems.every((i) => i.listing.price === sample.price));
+});
+
+await test('32. Total monthly cost filter separates incomplete-fee listings into needsConfirmation', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const res = executeMarketplaceSearch(listings, { maxTotalMonthlyCost: 15_000_000 });
+  assert.ok(res.needsConfirmationItems.some((i) => i.listing.roomCode === 'N.01'), 'N.01 with SELF_SETUP internet must be flagged needs_confirmation');
+  assert.equal(res.completeItems.some((i) => i.listing.roomCode === 'N.01'), false);
+});
+
+await test('33. Search filter URL serialization round-trips cleanly', () => {
+  const orig = {
+    keyword: 'UEH',
+    categoryIds: ['phong-tro' as const],
+    provinceId: 'TP. Hồ Chí Minh',
+    maxRent: 4_000_000,
+    verifiedOnly: true,
+    petAllowed: true,
+    sortBy: 'price-asc' as const,
+  };
+  const qs = serializeSearchFilterToParams(orig);
+  const parsed = parseSearchFilterFromParams(qs);
+  assert.equal(parsed.keyword, 'UEH');
+  assert.equal(parsed.maxRent, 4_000_000);
+  assert.equal(parsed.verifiedOnly, true);
+  assert.equal(parsed.petAllowed, true);
+  assert.equal(parsed.sortBy, 'price-asc');
+});
+
+await test('34. Haversine returns null when coordinates are missing (never fakes distance)', () => {
+  assert.equal(haversineDistanceKm(10.76, 106.66, undefined, 106.7), null);
+  const d = haversineDistanceKm(10.7611, 106.6688, 10.7721, 106.6579);
+  assert.ok(d !== null && d > 1 && d < 3);
+});
+
+await test('35. Map bounds filter excludes listings outside bounding box', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const res = executeMarketplaceSearch(listings, {
+    bounds: { north: 10.9, south: 10.6, east: 106.9, west: 106.5 },
+  });
+  assert.ok(res.completeItems.length > 0);
+  assert.ok(res.completeItems.every((i) => i.listing.city === 'TP. Hồ Chí Minh'));
+});
+
+await test('36. Landmark dataset includes multi-campus UEH and marks coordinates as DEMO_APPROXIMATE', () => {
+  const ueh = DEFAULT_LANDMARKS.filter((l) => l.alternativeNames.some((n) => n.toLowerCase().includes('ueh')));
+  assert.ok(ueh.length >= 2);
+  assert.ok(DEFAULT_LANDMARKS.every((l) => l.source === 'DEMO_APPROXIMATE' && l.isDemo));
+});
+
+await test('37. Dynamic rental collections resolve live matching listings', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  assert.ok(DEFAULT_RENTAL_COLLECTIONS.length >= 20);
+  const verifiedCol = DEFAULT_RENTAL_COLLECTIONS.find((c) => c.slug === 'phong-da-xac-thuc')!;
+  const items = resolveCollectionListings(verifiedCol, listings, { landmarks: DEFAULT_LANDMARKS });
+  assert.ok(items.length > 0);
+  assert.ok(items.every((l) => l.verified));
+});
+
+await test('38. Personal user collections isolate per user and support full CRUD', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const dupDefault = createUserCollection(db, 'usr-seeker-1', 'Gần công ty');
+  assert.equal(dupDefault.ok, false);
+  const created = createUserCollection(db, 'usr-seeker-1', 'Gần văn phòng mới');
+  assert.equal(created.ok, true);
+  const renamed = renameUserCollection(created.nextState, 'usr-seeker-1', created.collection.id, 'Gần Quận 1');
+  assert.equal(renamed.ok, true);
+  const defaults = ensureDefaultUserCollections(renamed.nextState, 'usr-seeker-1');
+  const defId = defaults.find((c) => c.userId === 'usr-seeker-1' && c.isDefault)!.id;
+  const withItem = addOrUpdateItemInCollection(renamed.nextState, 'usr-seeker-1', defId, listings[0], 'Phòng thoáng');
+  const moved = moveItemBetweenCollections(withItem, 'usr-seeker-1', listings[0].id, defId, created.collection.id);
+  const target = (moved.userCollections || []).find((c) => c.id === created.collection.id)!;
+  assert.equal(target.items.length, 1);
+  assert.equal(target.items[0].note, 'Phòng thoáng');
+  const deleted = deleteUserCollection(moved, 'usr-seeker-1', created.collection.id);
+  assert.equal(deleted.ok, true);
+});
+
+await test('39. Tour Planner suggests straight-line order and exports valid RFC 5545 .ics', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const stops = listings.slice(0, 3).map((l, idx) => ({
+    listingId: l.id,
+    roomId: l.roomId,
+    order: idx + 1,
+    scheduledDate: '2026-12-25',
+    timeSlot: '09:00 – 10:30',
+    durationMinutes: 45,
+    note: 'Hỏi phí gửi xe',
+  }));
+  const ordered = suggestStraightLineTourOrder(stops, listings);
+  assert.equal(ordered.length, 3);
+  const checklist = createDefaultTourChecklist();
+  assert.equal(checklist.length, 15);
+  const ics = generateTourPlanIcs({
+    id: 'tour-1',
+    userId: 'usr-seeker-1',
+    title: 'Tour',
+    stops: ordered,
+    checklist,
+    createdAt: ANCHOR,
+    updatedAt: ANCHOR,
+  }, listings);
+  assert.ok(ics.includes('BEGIN:VCALENDAR') && ics.includes('BEGIN:VEVENT') && ics.includes('END:VCALENDAR'));
+});
+
+await test('40. Verified review requires completed viewing or occupancy/contract', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const p101 = db.rooms.find((r) => r.code === 'P.101')!;
+  const ratings = { accuracy: 5, quality: 5, costTransparency: 5, location: 5, amenities: 5, hostResponse: 5, maintenance: 5, overall: 5 };
+  const unverified = createVerifiedReview(db, seeker, {
+    listingId: 'tm-101',
+    roomId: p101.id,
+    ratings,
+    comment: 'Đánh giá thử khi chưa xem phòng.',
+  }, ANCHOR);
+  assert.equal(unverified.ok, false);
+});
+
+await test('41. Verified tenant can review, landlord can reply but CANNOT hide negative review', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const tenant = db.users.find((u) => u.id === 'usr-tenant-1')!;
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const admin = db.users.find((u) => u.id === 'usr-admin')!;
+  const p302 = db.rooms.find((r) => r.code === 'P.302')!;
+  const ratings = { accuracy: 3, quality: 3, costTransparency: 4, location: 4, amenities: 3, hostResponse: 4, maintenance: 3, overall: 3 };
+  const created = createVerifiedReview(db, tenant, {
+    listingId: 'tm-101',
+    roomId: p302.id,
+    ratings,
+    comment: 'Phòng ổn nhưng cách âm hơi yếu vào buổi tối.',
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  assert.equal(created.review.type, 'TENANT');
+
+  const replied = addOwnerResponseToReview(created.nextState, created.review.id, landlord, 'Cảm ơn bạn, mình sẽ kiểm tra ron cửa.', ANCHOR);
+  assert.equal(replied.ok, true);
+
+  const landlordHide = moderateReview(replied.nextState, created.review.id, landlord, 'HIDDEN', 'Không thích', ANCHOR);
+  assert.equal(landlordHide.ok, false, 'Landlord must NOT hide valid negative reviews');
+
+  const adminHide = moderateReview(replied.nextState, created.review.id, admin, 'HIDDEN', 'Kiểm duyệt vi phạm', ANCHOR);
+  assert.equal(adminHide.ok, true);
+});
+
+await test('42. AI Matching V2 parses UEH prompt, excludes unavailable rooms, and computes completeness', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const profile = parseSmartPreferenceQuery('Phòng gần UEH dưới 4 triệu cho 2 người, có máy lạnh, cửa sổ', DEFAULT_LANDMARKS);
+  assert.equal(profile.landmarkId, 'lm-ueh-b');
+  assert.equal(profile.maxRent, 4_000_000);
+  assert.equal(profile.occupants, 2);
+  assert.ok(profile.requiredAmenities.includes('dieu-hoa'));
+
+  const res = evaluateAIMatchingV2(listings, profile, { landmarks: DEFAULT_LANDMARKS, includeNearMatches: true });
+  const all = [...res.exactMatches, ...res.nearMatches];
+  assert.ok(all.every((r) => r.listing.roomStatus !== 'OCCUPIED' && r.listing.roomStatus !== 'MAINTENANCE'));
+  assert.ok(all.every((r) => r.dataCompleteness > 0 && r.dataCompleteness <= 100));
+});
+
+await test('43. Data quality warnings detect incomplete cost metadata without polluting critical integrity errors', () => {
+  const db = createSeedDatabase(ANCHOR);
+  assert.equal(runDatabaseIntegrityCheck(db).length, 0);
+  const warnings = runDataQualityWarnings(db);
+  assert.ok(warnings.some((w) => w.category === 'Chi phí chưa đầy đủ'));
+});
+
+await test('44. Integrity check catches duplicate room slug and negative rent', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const bad = {
+    ...db,
+    rooms: db.rooms.map((r, i) => (i === 0 ? { ...r, baseRent: -100 } : r)),
+    listings: db.listings.map((l, i) => (i === 1 ? { ...l, slug: db.listings[0].slug } : l)),
+  };
+  const issues = runDatabaseIntegrityCheck(bad);
+  assert.ok(issues.some((i) => i.category === 'Giá phòng'));
+  assert.ok(issues.some((i) => i.category === 'Trùng slug'));
+});
+
+await test('45. SEO sitemap XML generator produces valid deduplicated entries & map route parses', () => {
+  assert.equal(parsePathname('/ban-do').name, 'map');
+  assert.equal(parsePathname('/bo-suu-tap/phong-duoi-3-trieu').name, 'collection_detail');
+  assert.equal(parsePathname('/lich-xem/ke-hoach').name, 'tour_planner');
+  assert.equal(resolveLegacyHash('#ban-do'), '/ban-do');
+  const xml = buildSitemapXml(['/', '/ban-do', '/ban-do', '/phong/a'], 'https://nestra.vn');
+  assert.ok(xml.includes('<loc>https://nestra.vn/ban-do</loc>'));
+  assert.equal(xml.match(/\/ban-do/g)?.length, 1);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

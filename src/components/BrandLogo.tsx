@@ -20,12 +20,7 @@ export function BrandLogo({ variant = 'light', size = 'md', label = BRAND.name }
         fill="none"
         aria-hidden="true"
       >
-        <rect
-          width="32"
-          height="32"
-          rx="8"
-          fill="#0057C2"
-        />
+        <rect width="32" height="32" rx="8" fill="#102A43" />
         <path
           d="M8.5 22.5V14.2L16 8.5L23.5 14.2V22.5"
           stroke="#FFFFFF"
@@ -35,8 +30,8 @@ export function BrandLogo({ variant = 'light', size = 'md', label = BRAND.name }
         />
         <path
           d="M12.5 22.5V16.8L19.5 22.5V15.5"
-          stroke="#F25C05"
-          strokeWidth="2.3"
+          stroke="#00A982"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -44,7 +39,7 @@ export function BrandLogo({ variant = 'light', size = 'md', label = BRAND.name }
 
       <span
         className={`font-display ${textSize} font-extrabold tracking-[0.08em] leading-none ${
-          isDark ? 'text-white' : 'text-[#0B2545]'
+          isDark ? 'text-white' : 'text-[#102A43]'
         }`}
       >
         {label}

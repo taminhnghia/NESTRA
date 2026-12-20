@@ -30,9 +30,19 @@ import type {
   ViewingSlot,
 } from '../../types/domain';
 import { toSlug } from '../../utils/slug';
+import { DEFAULT_LANDMARKS } from '../../services/locationService';
+import { DEFAULT_RENTAL_COLLECTIONS } from '../../services/collectionService';
+import {
+  DEFAULT_AVAILABILITY_POLICY,
+  DEFAULT_BOOKING_POLICY,
+  DEFAULT_COST_DEFAULTS,
+  DEFAULT_HOMEPAGE_CONFIG,
+  DEFAULT_SEO_CONFIG,
+} from '../../services/homepageConfigService';
+import { DEFAULT_SEARCH_SYNONYMS } from '../../services/searchService';
 
 export const SCHEMA_VERSION = 2;
-export const SEED_VERSION = '1.1.0-seed-1';
+export const SEED_VERSION = '1.2.0-seed-1';
 
 const IMG_LOFT = '/src/assets/images/room_loft_studio_1797769436380.jpg';
 const IMG_MINI = '/src/assets/images/room_mini_apartment_1797769438862.jpg';
@@ -268,6 +278,10 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       coverImage: IMG_LOFT,
       nearbyPlaces: ['ĐH Hutech (400m)', 'ĐH Ngoại Thương CS2 (700m)', 'Landmark 81 (1,2km)', 'Chợ Văn Thánh (500m)'],
       createdAt: '2026-01-12T08:00:00.000Z',
+      latitude: 10.8037,
+      longitude: 106.7158,
+      coordinatesVerified: false,
+      coordinatesSource: 'DEMO_APPROXIMATE',
     },
     {
       id: 'bld-q10',
@@ -283,6 +297,10 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       coverImage: IMG_MINI,
       nearbyPlaces: ['ĐH Bách Khoa TP. HCM (600m)', 'Big C Miền Đông (450m)', 'Bệnh viện 115 (1km)'],
       createdAt: '2026-01-20T08:00:00.000Z',
+      latitude: 10.7745,
+      longitude: 106.6632,
+      coordinatesVerified: false,
+      coordinatesSource: 'DEMO_APPROXIMATE',
     },
     {
       id: 'bld-thuduc',
@@ -298,6 +316,10 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       coverImage: IMG_DORM,
       nearbyPlaces: ['ĐH Sư Phạm Kỹ Thuật (450m)', 'ĐH Ngân Hàng (700m)', 'Vincom Thủ Đức (800m)'],
       createdAt: '2026-02-05T08:00:00.000Z',
+      latitude: 10.8511,
+      longitude: 106.7689,
+      coordinatesVerified: false,
+      coordinatesSource: 'DEMO_APPROXIMATE',
     },
     {
       id: 'bld-caugiay',
@@ -313,6 +335,10 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       coverImage: IMG_TOWNHOUSE,
       nearbyPlaces: ['ĐH Quốc Gia Hà Nội (900m)', 'Công viên Cầu Giấy (600m)', 'Phố Duy Tân (200m)'],
       createdAt: '2026-02-10T08:00:00.000Z',
+      latitude: 21.0315,
+      longitude: 105.7829,
+      coordinatesVerified: false,
+      coordinatesSource: 'DEMO_APPROXIMATE',
     },
     {
       id: 'bld-dongda',
@@ -328,6 +354,10 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       coverImage: IMG_HERO,
       nearbyPlaces: ['Hồ Thành Công (350m)', 'ĐH Ngoại Thương (1,2km)', 'Vincom Nguyễn Chí Thanh (900m)'],
       createdAt: '2026-02-14T08:00:00.000Z',
+      latitude: 21.0189,
+      longitude: 105.8114,
+      coordinatesVerified: false,
+      coordinatesSource: 'DEMO_APPROXIMATE',
     },
     {
       id: 'bld-mykhe',
@@ -343,6 +373,10 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       coverImage: IMG_BALCONY,
       nearbyPlaces: ['Biển Mỹ Khê (650m)', 'Cầu Rồng (1,4km)', 'Vincom Plaza Ngô Quyền (900m)'],
       createdAt: '2026-02-18T08:00:00.000Z',
+      latitude: 16.0642,
+      longitude: 108.2412,
+      coordinatesVerified: false,
+      coordinatesSource: 'DEMO_APPROXIMATE',
     },
     {
       id: 'bld-hue',
@@ -358,6 +392,10 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       coverImage: IMG_TOWNHOUSE,
       nearbyPlaces: ['ĐH Kinh Tế Huế (500m)', 'Big C Huế (800m)', 'Cầu Trường Tiền (1,5km)'],
       createdAt: '2026-02-22T08:00:00.000Z',
+      latitude: 16.4539,
+      longitude: 107.5964,
+      coordinatesVerified: false,
+      coordinatesSource: 'DEMO_APPROXIMATE',
     },
   ];
 
@@ -649,6 +687,23 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
         prevWaterReading: prevWater,
         currWaterReading: prevWater + usageWater,
         updatedAt: hoursAgoIso(nowMs, confirmedHoursAgo),
+        bedrooms: plan.category === 'nha-nguyen-can' ? 2 : 1,
+        bathrooms: plan.category === 'nha-nguyen-can' ? 2 : 1,
+        petAllowed: plan.category === 'nha-nguyen-can' || code === 'A.101' || code === 'S.101',
+        cookingAllowed: plan.category !== 'o-ghep',
+        privateBathroom: plan.category !== 'o-ghep',
+        hasWindow: code !== 'P.401',
+        evCharging: code === 'A.101' || code === 'N.01' || code === 'P.101',
+        minimumRentalTermMonths: plan.category === 'nha-nguyen-can' ? 12 : 6,
+        houseRules: [
+          'Giữ yên tĩnh sau 22:30.',
+          'Không hút thuốc trong phòng kín.',
+          'Thông báo khách ở lại qua đêm cho quản lý tòa nhà.',
+        ],
+        depositPolicy:
+          plan.category === 'nha-nguyen-can' && code === 'N.01'
+            ? 'Đặt cọc 2 tháng tiền thuê, hoàn trả trong 7 ngày sau thanh lý & đối soát điện nước.'
+            : 'Đặt cọc 1 tháng tiền thuê, hoàn trả đầy đủ khi kết thúc hợp đồng đúng hạn.',
       });
 
       // Add beds for shared dorm rooms
@@ -1422,5 +1477,19 @@ export function createSeedDatabase(anchorIso?: string): UnifiedDatabaseState {
       supportEmail: BRAND.supportEmail,
       hotline: BRAND.hotline,
     },
+    landmarks: DEFAULT_LANDMARKS,
+    rentalCollections: DEFAULT_RENTAL_COLLECTIONS,
+    userCollections: [],
+    tourPlans: [],
+    reviews: [],
+    qaItems: [],
+    listingReports: [],
+    homepageConfig: DEFAULT_HOMEPAGE_CONFIG,
+    searchSynonyms: DEFAULT_SEARCH_SYNONYMS,
+    bookingPolicy: DEFAULT_BOOKING_POLICY,
+    availabilityPolicy: DEFAULT_AVAILABILITY_POLICY,
+    costDefaults: DEFAULT_COST_DEFAULTS,
+    seoConfig: DEFAULT_SEO_CONFIG,
+    recentSearches: [],
   };
 }

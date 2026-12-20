@@ -3,7 +3,8 @@ export type RoomStatus =
   | 'AVAILABLE_SOON'
   | 'RESERVED'
   | 'OCCUPIED'
-  | 'MAINTENANCE';
+  | 'MAINTENANCE'
+  | 'INACTIVE';
 
 export type ContractStatus =
   | 'ACTIVE'

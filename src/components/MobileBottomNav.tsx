@@ -1,4 +1,4 @@
-import { Compass, Search, Sparkles, Heart, User } from 'lucide-react';
+import { Compass, MapPin, Sparkles, Heart, User } from 'lucide-react';
 import type { RouteName } from '../utils/router';
 
 interface MobileBottomNavProps {
@@ -9,8 +9,8 @@ interface MobileBottomNavProps {
 
 export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: MobileBottomNavProps) {
   const items = [
-    { label: 'Khám phá', path: '/', active: currentRoute === 'home', icon: Compass },
-    { label: 'Tìm kiếm', path: '/tim-kiem', active: currentRoute === 'search', icon: Search },
+    { label: 'Khám phá', path: '/', active: currentRoute === 'home' || currentRoute === 'search', icon: Compass },
+    { label: 'Bản đồ', path: '/ban-do', active: currentRoute === 'map', icon: MapPin },
     { label: 'NESTRA AI', path: '/tim-bang-ai', active: currentRoute === 'ai', icon: Sparkles },
     {
       label: savedCount > 0 ? `Đã lưu (${savedCount})` : 'Đã lưu',
@@ -39,7 +39,7 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
             type="button"
             onClick={() => onNavigate(item.path)}
             className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
-              item.active ? 'text-[#0057C2] font-semibold' : 'text-[#64748B]'
+              item.active ? 'text-[#007F64] font-semibold' : 'text-[#64748B]'
             }`}
           >
             <Icon className="w-5 h-5" />

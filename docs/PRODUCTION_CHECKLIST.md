@@ -1,14 +1,18 @@
-# NESTRA — Production Activation Checklist
+# Production Readiness Checklist — NESTRA
 
-Các hạng mục cần hoàn thành khi chuyển từ **Demo Mode** sang môi trường **Production**:
+## Bảo mật & Hạ tầng
+- [ ] Thay thế `DemoAccountSwitcher` và local repository bằng xác thực + database server-side có Row-Level Security (Supabase/PostgreSQL hoặc Firebase Auth + Firestore).
+- [ ] Không lưu secret/API key trên frontend; đưa toàn bộ Gemini, SMS, Email, Payment calls qua backend API có rate limiting và xác thực chữ ký webhook.
+- [ ] Bật HTTPS, CSP headers, kiểm tra phân quyền RBAC ở server cho mọi mutation (`booking`, `contract`, `invoice`, `payment`, `review moderation`).
 
-- [ ] **Auth & RBAC server-side**: Kết nối Supabase Auth / OIDC, cấp JWT, enforce RBAC & `organization_id` bằng Row-Level Security (RLS) trên PostgreSQL. Tắt `ENABLE_DEMO_MODE` / `DemoAccountSwitcher`.
-- [ ] **Database**: Triển khai `database/schema.sql` lên PostgreSQL/Supabase, cấu hình backup tự động, index, và migration runner.
-- [ ] **Object Storage**: Lưu ảnh phòng/video review/biên lai trên S3/R2/Supabase Storage thay vì data URL cục bộ.
-- [ ] **AI Server Proxy**: Định tuyến `NESTRA AI` qua backend `/api/*` dùng `GEMINI_API_KEY` (không bao giờ lộ key ở client).
-- [ ] **Thanh toán & Đối soát**: Tích hợp cổng thanh toán (VNPay/MoMo/PayOS/VietQR), webhook xác thực chữ ký và `idempotency_key` ở DB.
-- [ ] **Thông báo**: Cấu hình SMTP/Resend/SES và SMS/ZNS OTP cho nhắc lịch xem phòng, hóa đơn và hợp đồng.
-- [ ] **Hợp đồng & Hóa đơn pháp lý**: Tích hợp nhà cung cấp chữ ký số (e-sign) và hóa đơn điện tử thuế khi cần giá trị pháp lý.
-- [ ] **Bản đồ & Routing**: Tích hợp Maps API để tính khoảng cách/thời gian di chuyển thực tế.
-- [ ] **Observability & Bảo mật**: Rate limiting, audit log bất biến server-side, CORS chặt, HTTPS, CSP và error monitoring.
-- [ ] **Kiểm thử E2E**: Bổ sung Playwright/Cypress cho các luồng quan trọng trên trình duyệt thực.
+## Dữ liệu & Tích hợp ngoài
+- [ ] Thay thế tọa độ `DEMO_APPROXIMATE` bằng dữ liệu xác thực từ Geocoding Provider.
+- [ ] Kết nối Routing Provider để tính thời gian di chuyển xe máy/đi bộ/bus thực tế.
+- [ ] Chuyển lưu trữ ảnh/video phòng và ảnh CCCD/hợp đồng sang Cloud Storage có signed URL.
+- [ ] Tích hợp Payment Gateway cho đặt cọc & thanh toán hóa đơn kèm đối soát idempotency.
+
+## SEO, Hiệu năng & QA
+- [ ] Áp dụng SSR / Pre-rendering cho `/`, `/phong/:slug`, `/bo-suu-tap/:slug`, `/khu-vuc/:slug`, `/gan-truong/:slug` và xuất `sitemap.xml` động từ DB.
+- [ ] Code-split `HostPortalPage`, `TenantPortalPage`, `AdminPortalPage`, `GuideCenterPage` để giảm chunk chính xuống dưới 500 kB.
+- [ ] Đổi `__dirname` sang `import.meta.dirname` trong `vite.config.ts`.
+- [ ] Thiết lập Playwright E2E test trên mobile & desktop + kiểm tra cài đặt PWA trên iOS Safari và Android Chrome.

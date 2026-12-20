@@ -1,246 +1,321 @@
-import { useState } from 'react';
-import { Search, MapPin, ChevronDown } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Search, MapPin, Sparkles, Map as MapIcon, LocateFixed, Calendar, Users } from 'lucide-react';
 import { CITIES, HERO_IMAGE } from '../data/mockListings';
-import { CATEGORY_LABELS, PRICE_RANGE_OPTIONS } from '../utils/format';
-import type { PriceRangeKey, RentalCategory } from '../types/rental';
+import { CATEGORY_LABELS } from '../utils/format';
+import { BRAND } from '../config/brand';
+import type { RentalCategory } from '../types/rental';
+import type { BudgetFilterMode, Landmark, SearchFilter } from '../types/domain';
+import { searchLandmarks } from '../services/locationService';
 
 interface HeroSearchProps {
-  category: RentalCategory;
-  city: string;
-  district: string;
-  priceRange: PriceRangeKey;
-  keyword: string;
-  onCategoryChange: (value: RentalCategory) => void;
-  onCityChange: (value: string) => void;
-  onDistrictChange: (value: string) => void;
-  onPriceRangeChange: (value: PriceRangeKey) => void;
-  onKeywordChange: (value: string) => void;
-  onSubmitSearch: () => void;
+  filter: SearchFilter;
+  landmarks: Landmark[];
+  recentSearches?: string[];
+  onApplySearch: (next: SearchFilter) => void;
+  onOpenAI: () => void;
+  onOpenMap: () => void;
   onQuickCitySelect: (cityName: string) => void;
+  onLocateNearby?: () => void;
 }
 
-const CATEGORIES: RentalCategory[] = ['all', 'phong-tro', 'nha-nguyen-can', 'can-ho', 'o-ghep'];
+const CATEGORIES: RentalCategory[] = ['all', 'phong-tro', 'can-ho', 'nha-nguyen-can', 'o-ghep'];
+
+const QUICK_SUGGESTIONS: { label: string; filter: SearchFilter }[] = [
+  { label: 'Phòng gần UEH', filter: { landmarkId: 'lm-ueh-b', radiusKm: 4, keyword: 'UEH' } },
+  { label: 'Studio có ban công', filter: { categoryIds: ['can-ho'], balcony: true } },
+  { label: 'Phòng dưới 3 triệu', filter: { minRent: 0, maxRent: 3_000_000 } },
+  { label: 'Nhận phòng ngay', filter: { availableOnly: true } },
+  { label: 'Phòng cho nuôi thú cưng', filter: { petAllowed: true } },
+  { label: 'Phòng có máy lạnh', filter: { airConditioner: true } },
+  { label: 'Phòng gần Metro', filter: { landmarkId: 'lm-metro-vanthanh', radiusKm: 3.5 } },
+];
 
 export function HeroSearch({
-  category,
-  city,
-  district,
-  priceRange,
-  keyword,
-  onCategoryChange,
-  onCityChange,
-  onDistrictChange,
-  onPriceRangeChange,
-  onKeywordChange,
-  onSubmitSearch,
+  filter,
+  landmarks,
+  recentSearches = [],
+  onApplySearch,
+  onOpenAI,
+  onOpenMap,
   onQuickCitySelect,
+  onLocateNearby,
 }: HeroSearchProps) {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [keyword, setKeyword] = useState(filter.keyword || '');
+  const [category, setCategory] = useState<RentalCategory>(filter.categoryIds?.[0] || 'all');
+  const [maxBudgetMillion, setMaxBudgetMillion] = useState(
+    filter.maxRent ? String(filter.maxRent / 1_000_000) : filter.maxTotalMonthlyCost ? String(filter.maxTotalMonthlyCost / 1_000_000) : ''
+  );
+  const [budgetMode, setBudgetMode] = useState<BudgetFilterMode>(filter.budgetMode || 'rent');
+  const [moveInDate, setMoveInDate] = useState(filter.moveInDate || '');
+  const [occupants, setOccupants] = useState(filter.occupants || 1);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
-  const selectedCityInfo = CITIES.find((c) => c.name === city);
-  const availableDistricts = selectedCityInfo ? selectedCityInfo.districts : [];
+  const autocompleteLandmarks = useMemo(() => {
+    if (!keyword.trim()) return [];
+    return searchLandmarks(landmarks, keyword).slice(0, 5);
+  }, [landmarks, keyword]);
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmitSearch();
+    setShowSuggestions(false);
+    const maxVnd = Number(maxBudgetMillion) > 0 ? Math.round(Number(maxBudgetMillion) * 1_000_000) : undefined;
+    const next: SearchFilter = {
+      keyword: keyword.trim() || undefined,
+      categoryIds: category !== 'all' ? [category] : undefined,
+      budgetMode,
+      minRent: budgetMode === 'rent' ? 0 : undefined,
+      maxRent: budgetMode === 'rent' ? maxVnd : undefined,
+      maxTotalMonthlyCost: budgetMode === 'total_monthly' ? maxVnd : undefined,
+      maxCostPerPerson: budgetMode === 'per_person' ? maxVnd : undefined,
+      moveInDate: moveInDate || undefined,
+      occupants: occupants > 1 ? occupants : undefined,
+    };
+    onApplySearch(next);
   };
 
   return (
-    <section className="relative w-full overflow-hidden bg-[#0B2545]">
-      {/* Background photograph with fallback gradient */}
+    <section className="relative w-full overflow-hidden bg-[#102A43]">
       {!heroImgFailed ? (
         <img
           src={HERO_IMAGE}
-          alt="Không gian căn hộ hiện đại nhiều ánh sáng tại TP. Hồ Chí Minh"
+          alt="Không gian sống hiện đại nhiều ánh sáng trên NESTRA"
           referrerPolicy="no-referrer"
           onError={() => setHeroImgFailed(true)}
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
       ) : (
-        <div className="absolute inset-0 bg-gradient-to-br from-[#0057C2] via-[#0B2545] to-[#081A33]" />
+        <div className="absolute inset-0 bg-[#102A43]" />
       )}
 
-      {/* Measured contrast scrim */}
       <div
-        className="absolute inset-0 bg-gradient-to-b from-[#0B2545]/75 via-[#0B2545]/65 to-[#0B2545]/85"
+        className="absolute inset-0 bg-gradient-to-b from-[#102A43]/80 via-[#102A43]/70 to-[#102A43]/88"
         aria-hidden="true"
       />
 
-      <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 pt-14 pb-16 md:pt-20 md:pb-24">
-        <div className="max-w-3xl mx-auto text-center mb-8 md:mb-10">
+      <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 pt-12 pb-14 md:pt-18 md:pb-20">
+        <div className="max-w-3xl mx-auto text-center mb-8">
           <h1
-            className="font-display font-bold text-white tracking-tight text-balance leading-[1.15]"
-            style={{ fontSize: 'clamp(2rem, 4vw, 3.25rem)' }}
+            className="font-display font-bold text-white tracking-tight text-balance leading-[1.12]"
+            style={{ fontSize: 'clamp(2.1rem, 4.4vw, 3.5rem)' }}
           >
-            Tìm trọ nhanh, chính chủ, xác thực thực tế
+            {BRAND.marketingHeadline}
           </h1>
-          <p className="mt-4 text-base md:text-lg text-white/90 font-normal max-w-2xl mx-auto leading-relaxed">
-            Hàng nghìn phòng trọ, căn hộ mini và nhà nguyên căn minh bạch chi phí kèm video review thực tế tại TP. HCM, Hà Nội, Đà Nẵng và Huế.
+          <p className="mt-3.5 text-base md:text-lg text-white/90 font-normal max-w-2xl mx-auto leading-relaxed">
+            {BRAND.marketingSubheadline}
           </p>
         </div>
 
         {/* Integrated Search Card */}
         <form
-          onSubmit={handleFormSubmit}
-          className="max-w-5xl mx-auto bg-white rounded-2xl shadow-2xl shadow-[#0B2545]/25 p-4 sm:p-5"
+          onSubmit={handleSubmit}
+          className="max-w-5xl mx-auto bg-white rounded-2xl shadow-2xl shadow-[#102A43]/30 p-4 sm:p-5 space-y-3"
         >
-          {/* Interactive category selector tabs */}
-          <div
-            role="tablist"
-            aria-label="Chọn loại hình cho thuê"
-            className="flex items-center gap-1 overflow-x-auto pb-3 mb-3 border-b border-[#E2E8F0]"
-          >
-            {CATEGORIES.map((cat) => {
-              const active = category === cat;
-              return (
+          {/* Category Tabs */}
+          <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-[#E2E8F0]">
+            <div role="tablist" aria-label="Loại hình" className="flex items-center gap-1 overflow-x-auto">
+              {CATEGORIES.map((cat) => {
+                const active = category === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCategory(cat)}
+                    className={`px-3.5 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-[#E5F8F2] text-[#007F64] font-semibold'
+                        : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F5F7FA]'
+                    }`}
+                  >
+                    {CATEGORY_LABELS[cat]}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={onOpenAI}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E5F8F2] text-[#007F64] font-semibold hover:bg-[#00A982] hover:text-white transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Tìm bằng AI
+              </button>
+              <button
+                type="button"
+                onClick={onOpenMap}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F7FA] text-[#102A43] font-semibold hover:bg-[#E2E8F0] transition-colors cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                Bản đồ
+              </button>
+              {onLocateNearby && (
                 <button
-                  key={cat}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onCategoryChange(cat)}
-                  className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-[#EEF4FC] text-[#0057C2] font-semibold'
-                      : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F8FAFC]'
-                  }`}
+                  onClick={onLocateNearby}
+                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F7FA] text-[#102A43] font-semibold hover:bg-[#E2E8F0] transition-colors cursor-pointer"
                 >
-                  {CATEGORY_LABELS[cat]}
+                  <LocateFixed className="w-3.5 h-3.5" />
+                  Quanh đây
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
 
-          {/* Main search inputs row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-            {/* Keyword input */}
+          {/* Search Inputs Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+            {/* Keyword + Autocomplete */}
             <div className="lg:col-span-4 relative">
-              <label htmlFor="hero-keyword" className="sr-only">
-                Tìm theo đường, phường hoặc trường đại học
-              </label>
-              <Search
-                className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
+              <MapPin className="w-4 h-4 text-[#00A982] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                id="hero-keyword"
                 type="text"
                 value={keyword}
-                onChange={(e) => onKeywordChange(e.target.value)}
-                placeholder="Tên đường, khu vực, trường ĐH..."
-                className="w-full h-12 pl-10 pr-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0057C2] focus:ring-2 focus:ring-[#0057C2]/15 transition-colors"
-              />
-            </div>
-
-            {/* City select */}
-            <div className="lg:col-span-2 relative">
-              <label htmlFor="hero-city" className="sr-only">
-                Tỉnh hoặc Thành phố
-              </label>
-              <MapPin
-                className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <select
-                id="hero-city"
-                value={city}
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => window.setTimeout(() => setShowSuggestions(false), 180)}
                 onChange={(e) => {
-                  onCityChange(e.target.value);
-                  onDistrictChange('');
+                  setKeyword(e.target.value);
+                  setShowSuggestions(true);
                 }}
-                className="w-full h-12 pl-9 pr-8 appearance-none bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#0057C2] focus:ring-2 focus:ring-[#0057C2]/15 transition-colors cursor-pointer"
-              >
-                <option value="">Toàn quốc</option>
-                {CITIES.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.shortName}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="w-4 h-4 text-[#64748B] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
+                placeholder="Địa điểm, trường ĐH (UEH, Bách Khoa...), quận..."
+                aria-label="Địa điểm hoặc từ khóa tìm phòng"
+                className="w-full h-11 pl-9 pr-3 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#00A982] focus:ring-2 focus:ring-[#00A982]/15"
               />
+              {showSuggestions && (autocompleteLandmarks.length > 0 || recentSearches.length > 0) && (
+                <div className="absolute left-0 right-0 top-12 z-30 bg-white border border-[#E2E8F0] rounded-xl shadow-xl py-1.5 text-left text-sm">
+                  {autocompleteLandmarks.map((lm) => (
+                    <button
+                      key={lm.id}
+                      type="button"
+                      onMouseDown={() => {
+                        setKeyword(lm.name);
+                        setShowSuggestions(false);
+                        onApplySearch({ landmarkId: lm.id, radiusKm: 4, keyword: lm.alternativeNames[0] || lm.name });
+                      }}
+                      className="w-full px-3 py-2 hover:bg-[#E5F8F2] text-left flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="truncate font-medium text-[#0F172A]">{lm.name}</span>
+                      <span className="text-[11px] text-[#64748B] shrink-0">{lm.city}</span>
+                    </button>
+                  ))}
+                  {autocompleteLandmarks.length === 0 && recentSearches.length > 0 && (
+                    <>
+                      <div className="px-3 py-1 text-[11px] font-semibold text-[#64748B]">Tìm kiếm gần đây</div>
+                      {recentSearches.slice(0, 4).map((term) => (
+                        <button
+                          key={term}
+                          type="button"
+                          onMouseDown={() => {
+                            setKeyword(term);
+                            setShowSuggestions(false);
+                            onApplySearch({ keyword: term });
+                          }}
+                          className="w-full px-3 py-1.5 hover:bg-[#F5F7FA] text-left text-[#334155] cursor-pointer"
+                        >
+                          {term}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* District select */}
-            <div className="lg:col-span-2 relative">
-              <label htmlFor="hero-district" className="sr-only">
-                Quận hoặc Huyện
-              </label>
+            {/* Budget + mode */}
+            <div className="lg:col-span-3 flex gap-1.5">
               <select
-                id="hero-district"
-                value={district}
-                onChange={(e) => onDistrictChange(e.target.value)}
-                disabled={!city}
-                className="w-full h-12 pl-3.5 pr-8 appearance-none bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] disabled:text-[#94A3B8] disabled:cursor-not-allowed focus:outline-none focus:bg-white focus:border-[#0057C2] focus:ring-2 focus:ring-[#0057C2]/15 transition-colors cursor-pointer"
+                value={budgetMode}
+                onChange={(e) => setBudgetMode(e.target.value as BudgetFilterMode)}
+                aria-label="Chế độ ngân sách"
+                className="w-[105px] shrink-0 h-11 px-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-xs font-medium text-[#0F172A] cursor-pointer"
               >
-                <option value="">{city ? 'Tất cả quận' : 'Chọn quận'}</option>
-                {availableDistricts.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
+                <option value="rent">Giá thuê</option>
+                <option value="total_monthly">Tổng/tháng</option>
+                <option value="per_person">Mỗi người</option>
               </select>
-              <ChevronDown
-                className="w-4 h-4 text-[#64748B] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
+              <input
+                type="number"
+                min={0}
+                step={0.5}
+                value={maxBudgetMillion}
+                onChange={(e) => setMaxBudgetMillion(e.target.value)}
+                placeholder="Tối đa (triệu)"
+                aria-label="Ngân sách tối đa (triệu VND)"
+                className="w-full h-11 px-3 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] tabular-nums focus:outline-none focus:bg-white focus:border-[#00A982]"
               />
             </div>
 
-            {/* Price select */}
+            {/* Move-in date */}
             <div className="lg:col-span-2 relative">
-              <label htmlFor="hero-price" className="sr-only">
-                Mức giá thuê hàng tháng
-              </label>
-              <select
-                id="hero-price"
-                value={priceRange}
-                onChange={(e) => onPriceRangeChange(e.target.value as PriceRangeKey)}
-                className="w-full h-12 pl-3.5 pr-8 appearance-none bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#0057C2] focus:ring-2 focus:ring-[#0057C2]/15 transition-colors cursor-pointer"
-              >
-                {PRICE_RANGE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="w-4 h-4 text-[#64748B] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
+              <Calendar className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="date"
+                value={moveInDate}
+                onChange={(e) => setMoveInDate(e.target.value)}
+                aria-label="Ngày dự kiến nhận phòng"
+                className="w-full h-11 pl-9 pr-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#00A982]"
               />
             </div>
 
-            {/* Submit button */}
+            {/* Occupants */}
+            <div className="lg:col-span-1 relative">
+              <Users className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={occupants}
+                onChange={(e) => setOccupants(Number(e.target.value))}
+                aria-label="Số người ở"
+                className="w-full h-11 pl-7 pr-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-xs font-medium text-[#0F172A] cursor-pointer"
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Search button */}
             <div className="lg:col-span-2">
               <button
                 type="submit"
-                className="w-full h-12 bg-[#F25C05] hover:bg-[#D44E00] active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F25C05] focus-visible:ring-offset-2"
+                className="w-full h-11 bg-[#00A982] hover:bg-[#007F64] text-white font-semibold text-sm rounded-xl transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <Search className="w-4 h-4" aria-hidden="true" />
-                Tìm kiếm
+                <Search className="w-4 h-4" />
+                Tìm phòng
               </button>
             </div>
           </div>
         </form>
 
-        {/* Quiet inline quick-filter links */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-sm text-white/85">
-          <span>Khu vực phổ biến:</span>
+        {/* Quick suggestions */}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+          {QUICK_SUGGESTIONS.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              onClick={() => onApplySearch(s.filter)}
+              className="px-3 py-1.5 rounded-full bg-white/12 hover:bg-white/22 text-white border border-white/20 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        {/* City quick links */}
+        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-white/80">
+          <span>Khu vực:</span>
           {CITIES.map((c, idx) => (
             <span key={c.name} className="inline-flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => onQuickCitySelect(c.name)}
-                className="hover:text-white underline underline-offset-4 decoration-white/40 hover:decoration-white transition-colors cursor-pointer whitespace-nowrap"
+                className="hover:text-white underline underline-offset-4 decoration-white/35 cursor-pointer whitespace-nowrap"
               >
                 {c.shortName}
               </button>
-              {idx < CITIES.length - 1 && (
-                <span aria-hidden="true" className="text-white/40">
-                  ·
-                </span>
-              )}
+              {idx < CITIES.length - 1 && <span aria-hidden="true" className="text-white/35">·</span>}
             </span>
           ))}
         </div>

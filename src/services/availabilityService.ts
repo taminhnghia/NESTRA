@@ -1,5 +1,5 @@
 import type { RoomStatus } from '../types/saas';
-import type { DemoUser, UnifiedDatabaseState } from '../types/domain';
+import type { DemoUser, Listing, Room, UnifiedDatabaseState } from '../types/domain';
 import { formatRelativeTimeVi } from '../utils/slug';
 
 export const FRESHNESS_WINDOW_HOURS = 72;
@@ -16,17 +16,20 @@ export interface AvailabilityEvaluation {
 export function evaluateRoomAvailability(
   status: RoomStatus,
   lastConfirmedAt: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  policy?: { freshnessWindowHours?: number; staleHideHours?: number }
 ): AvailabilityEvaluation {
+  const freshWindow = policy?.freshnessWindowHours ?? FRESHNESS_WINDOW_HOURS;
+  const staleWindow = policy?.staleHideHours ?? STALE_HIDE_HOURS;
   const ts = new Date(lastConfirmedAt).getTime();
   const hoursSinceConfirmed = Number.isFinite(ts)
     ? Math.max(0, (nowMs - ts) / 3_600_000)
-    : STALE_HIDE_HOURS + 1;
+    : staleWindow + 1;
 
   const isAvailable = status === 'AVAILABLE';
-  const isFresh = hoursSinceConfirmed <= FRESHNESS_WINDOW_HOURS;
-  const isAgeing = isAvailable && hoursSinceConfirmed > FRESHNESS_WINDOW_HOURS && hoursSinceConfirmed <= STALE_HIDE_HOURS;
-  const isStaleHidden = isAvailable && hoursSinceConfirmed > STALE_HIDE_HOURS;
+  const isFresh = hoursSinceConfirmed <= freshWindow;
+  const isAgeing = isAvailable && hoursSinceConfirmed > freshWindow && hoursSinceConfirmed <= staleWindow;
+  const isStaleHidden = isAvailable && hoursSinceConfirmed > staleWindow;
 
   let badgeLabel = `Xác nhận ${formatRelativeTimeVi(lastConfirmedAt, nowMs)}`;
   if (!isAvailable) {
@@ -37,6 +40,8 @@ export function evaluateRoomAvailability(
         ? 'Đang giữ chỗ'
         : status === 'AVAILABLE_SOON'
         ? 'Sắp trống'
+        : status === 'INACTIVE'
+        ? 'Ngừng khai thác'
         : 'Đang bảo trì';
   } else if (isStaleHidden) {
     badgeLabel = 'Tạm ẩn (>7 ngày chưa xác nhận)';
@@ -53,6 +58,98 @@ export function evaluateRoomAvailability(
     isStaleHidden,
     badgeLabel,
   };
+}
+
+export interface BookingEligibilityResult {
+  allowed: boolean;
+  warning?: string;
+  error?: string;
+}
+
+/**
+ * Single source of truth used by bookingService and UI booking forms (FIX 02).
+ */
+export function canBookRoomForViewing(
+  room: Room,
+  listing: Listing,
+  viewingDate: string,
+  options: {
+    nowMs?: number;
+    allowPreviewOccupied?: boolean;
+    allowBackupReserved?: boolean;
+    staleHideHours?: number;
+  } = {}
+): BookingEligibilityResult {
+  if (listing.status !== 'PUBLISHED') {
+    return { allowed: false, error: 'Tin đăng hiện không còn hoạt động hoặc đã tạm ẩn.' };
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const avail = evaluateRoomAvailability(room.status, room.lastConfirmedAt, nowMs, {
+    staleHideHours: options.staleHideHours,
+  });
+
+  if (room.status === 'MAINTENANCE') {
+    return { allowed: false, error: `Phòng ${room.code} đang bảo trì, tạm ngưng nhận lịch xem.` };
+  }
+  if (room.status === 'INACTIVE') {
+    return { allowed: false, error: `Phòng ${room.code} đã ngừng khai thác, không thể đặt lịch xem.` };
+  }
+  if (room.status === 'OCCUPIED') {
+    const canPreview = options.allowPreviewOccupied || room.allowPreviewWhenOccupied;
+    if (!canPreview) {
+      return { allowed: false, error: `Phòng ${room.code} đang có người thuê và chưa mở lịch xem trước.` };
+    }
+    return {
+      allowed: true,
+      warning: 'Phòng đang có người thuê — chủ nhà sẽ phối hợp giờ xem trước phù hợp.',
+    };
+  }
+  if (room.status === 'RESERVED') {
+    const canBackup = options.allowBackupReserved || room.allowBackupWhenReserved;
+    if (!canBackup) {
+      return { allowed: false, error: `Phòng ${room.code} đang được giữ chỗ và chưa mở lịch xem dự phòng.` };
+    }
+    return {
+      allowed: true,
+      warning: 'Phòng đang giữ chỗ — lịch này chỉ mang tính dự phòng nếu khách trước hủy cọc.',
+    };
+  }
+  if (room.status === 'AVAILABLE_SOON') {
+    if (room.availableFromDate && viewingDate < room.availableFromDate) {
+      // Allow viewing up to 14 days before availableFromDate, otherwise warn
+      const targetMs = new Date(`${viewingDate}T00:00:00Z`).getTime();
+      const availMs = new Date(`${room.availableFromDate}T00:00:00Z`).getTime();
+      const daysAhead = (availMs - targetMs) / 86_400_000;
+      if (daysAhead > 30) {
+        return {
+          allowed: false,
+          error: `Phòng ${room.code} dự kiến trống từ ${room.availableFromDate}, chỉ nhận lịch xem trước tối đa 30 ngày.`,
+        };
+      }
+      return {
+        allowed: true,
+        warning: `Phòng dự kiến trống từ ${room.availableFromDate}.`,
+      };
+    }
+    return { allowed: true };
+  }
+
+  if (avail.isStaleHidden) {
+    return {
+      allowed: false,
+      error: `Thông tin còn trống của phòng ${room.code} đã quá hạn xác nhận (>7 ngày). Vui lòng chờ chủ nhà xác nhận lại.`,
+    };
+  }
+
+  if (avail.isAgeing) {
+    return {
+      allowed: true,
+      warning: `Phòng ${room.code} đã hơn 72 giờ chưa xác nhận lại — hãy chờ chủ nhà phản hồi lịch hẹn.`,
+    };
+  }
+
+  return { allowed: true };
 }
 
 export function confirmRoomsBulk(

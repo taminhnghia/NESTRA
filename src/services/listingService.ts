@@ -20,10 +20,19 @@ export function buildMarketplaceListings(
     const building = state.buildings.find((b) => b.id === (room?.buildingId || listing.buildingId));
     if (!room || !building) continue;
 
-    const availability = evaluateRoomAvailability(room.status, room.lastConfirmedAt, nowMs);
+    const availability = evaluateRoomAvailability(
+      room.status,
+      room.lastConfirmedAt,
+      nowMs,
+      state.availabilityPolicy
+    );
     if (!options.includeHiddenStale && availability.isStaleHidden) {
       continue;
     }
+
+    const unitRoomIds = state.listingUnits
+      .filter((lu) => lu.listingId === listing.id)
+      .map((lu) => lu.roomId);
 
     const feeText = describeRoomFees(room);
     const postedTs = new Date(listing.postedAt).getTime();
@@ -78,6 +87,10 @@ export function buildMarketplaceListings(
       landlordRole: listing.landlordRole,
       landlordResponseRate: listing.landlordResponseRate,
       isUserPosted: listing.isUserPosted,
+      latitude: building.latitude,
+      longitude: building.longitude,
+      coordinatesVerified: building.coordinatesVerified ?? false,
+      unitRoomIds,
       room,
     });
   }

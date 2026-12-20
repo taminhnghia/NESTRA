@@ -6,6 +6,7 @@ export const ROOM_STATUS_META: Record<RoomStatus, { label: string; className: st
   RESERVED: { label: 'Đang giữ chỗ', className: 'text-[#0057C2] bg-[#EEF4FC] border-[#BFDBFE]' },
   OCCUPIED: { label: 'Đang thuê', className: 'text-[#334155] bg-[#F1F5F9] border-[#CBD5E1]' },
   MAINTENANCE: { label: 'Bảo trì', className: 'text-red-700 bg-red-50 border-red-200' },
+  INACTIVE: { label: 'Ngừng khai thác', className: 'text-[#64748B] bg-[#F1F5F9] border-[#CBD5E1]' },
 };
 
 export const INVOICE_STATUS_META: Record<InvoiceStatus, { label: string; className: string }> = {

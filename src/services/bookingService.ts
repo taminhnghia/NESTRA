@@ -3,11 +3,82 @@ import type {
   AppointmentStatus,
   DemoUser,
   UnifiedDatabaseState,
+  ViewingSlot,
 } from '../types/domain';
 import { addNotification } from './notificationService';
+import { canBookRoomForViewing } from './availabilityService';
+import { canAccessOrganization, hasPermission } from './authService';
+import { evaluateBookingDateTimeVN } from '../utils/vietnamTime';
+
+export const ACTIVE_APPOINTMENT_STATUSES: AppointmentStatus[] = [
+  'PENDING',
+  'CONFIRMED',
+  'RESCHEDULED',
+];
+
+export const TERMINAL_APPOINTMENT_STATUSES: AppointmentStatus[] = [
+  'COMPLETED',
+  'CANCELLED',
+  'DECLINED',
+  'NO_SHOW',
+];
+
+/**
+ * FIX 04 — Strict Appointment State Machine
+ */
+export const APPOINTMENT_ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
+  PENDING: ['CONFIRMED', 'DECLINED', 'CANCELLED', 'RESCHEDULED'],
+  CONFIRMED: ['COMPLETED', 'CANCELLED', 'NO_SHOW', 'RESCHEDULED'],
+  RESCHEDULED: ['PENDING', 'CONFIRMED', 'CANCELLED', 'DECLINED'],
+  COMPLETED: [],
+  CANCELLED: [],
+  DECLINED: [],
+  NO_SHOW: [],
+};
+
+export function canTransitionAppointmentStatus(
+  from: AppointmentStatus,
+  to: AppointmentStatus
+): boolean {
+  return APPOINTMENT_ALLOWED_TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+/**
+ * FIX 03 — Single source of truth for viewing slot booked count.
+ */
+export function computeSlotBookedCount(
+  appointments: Appointment[],
+  buildingId: string,
+  date: string,
+  timeSlot: string,
+  excludeAppointmentId?: string
+): number {
+  return appointments.filter(
+    (a) =>
+      a.id !== excludeAppointmentId &&
+      a.buildingId === buildingId &&
+      a.date === date &&
+      a.timeSlot === timeSlot &&
+      ACTIVE_APPOINTMENT_STATUSES.includes(a.status)
+  ).length;
+}
+
+export function syncViewingSlotsBookedCount(
+  viewingSlots: ViewingSlot[],
+  appointments: Appointment[]
+): ViewingSlot[] {
+  return viewingSlots.map((slot) => {
+    const count = computeSlotBookedCount(appointments, slot.buildingId, slot.date, slot.timeSlot);
+    return {
+      ...slot,
+      bookedCount: Math.max(0, Math.min(slot.capacity, count)),
+    };
+  });
+}
 
 export interface CreateAppointmentInput {
   listingId: string;
+  roomId?: string; // Explicitly honored for multi-unit listings (FIX 02)
   visitorName: string;
   visitorPhone: string;
   date: string;
@@ -20,34 +91,70 @@ export function createAppointment(
   state: UnifiedDatabaseState,
   input: CreateAppointmentInput,
   nowIso: string = new Date().toISOString()
-): { ok: true; nextState: UnifiedDatabaseState; appointment: Appointment } | { ok: false; error: string } {
+): { ok: true; nextState: UnifiedDatabaseState; appointment: Appointment; warning?: string } | { ok: false; error: string } {
   const name = input.visitorName.trim();
   const phone = input.visitorPhone.trim();
   if (!name || !phone || phone.replace(/\D/g, '').length < 9) {
     return { ok: false, error: 'Vui lòng nhập đầy đủ họ tên và số điện thoại hợp lệ.' };
   }
 
-  const listing = state.listings.find((l) => l.id === input.listingId);
-  const unit = state.listingUnits.find((lu) => lu.listingId === input.listingId);
-  if (!listing || !unit) {
-    return { ok: false, error: 'Không tìm thấy tin đăng phòng.' };
+  // FIX 01 — Validate date & timeSlot in Asia/Ho_Chi_Minh timezone
+  const dtCheck = evaluateBookingDateTimeVN(input.date, input.timeSlot, nowIso);
+  if (!dtCheck.valid) {
+    return { ok: false, error: dtCheck.error };
   }
 
-  const room = state.rooms.find((r) => r.id === unit.roomId);
+  // FIX 02 — Validate active listing, ListingUnit match, and specific roomId
+  const listing = state.listings.find((l) => l.id === input.listingId);
+  if (!listing) {
+    return { ok: false, error: 'Không tìm thấy tin đăng phòng.' };
+  }
+  if (listing.status !== 'PUBLISHED') {
+    return { ok: false, error: 'Tin đăng hiện không còn hoạt động hoặc đã tạm ẩn.' };
+  }
+
+  const listingUnits = state.listingUnits.filter((lu) => lu.listingId === input.listingId);
+  if (listingUnits.length === 0) {
+    return { ok: false, error: 'Tin đăng chưa được liên kết với phòng thực tế.' };
+  }
+
+  if (listingUnits.length > 1 && !input.roomId) {
+    return { ok: false, error: 'Tin đăng có nhiều phòng, vui lòng chọn phòng cụ thể trước khi đặt lịch.' };
+  }
+
+  const selectedUnit = input.roomId
+    ? listingUnits.find((lu) => lu.roomId === input.roomId)
+    : listingUnits[0];
+
+  if (!selectedUnit) {
+    return { ok: false, error: 'Phòng bạn chọn không thuộc tin đăng này.' };
+  }
+
+  const room = state.rooms.find((r) => r.id === selectedUnit.roomId);
   if (!room) {
     return { ok: false, error: 'Không tìm thấy phòng liên kết.' };
   }
 
-  // Prevent duplicate active booking by the same phone/listing/date/slot
+  const eligibility = canBookRoomForViewing(room, listing, input.date, {
+    nowMs: new Date(nowIso).getTime(),
+    allowPreviewOccupied: state.bookingPolicy?.allowPreviewOccupied,
+    allowBackupReserved: state.bookingPolicy?.allowBackupReserved,
+    staleHideHours: state.availabilityPolicy?.staleHideHours,
+  });
+  if (!eligibility.allowed) {
+    return { ok: false, error: eligibility.error || 'Phòng hiện không đủ điều kiện nhận lịch xem.' };
+  }
+
+  // Prevent duplicate active booking by same phone/room/date/slot
   const normalizedPhone = phone.replace(/\D/g, '');
-  const activeStatuses: AppointmentStatus[] = ['PENDING', 'CONFIRMED', 'RESCHEDULED'];
   const duplicate = state.appointments.some(
     (a) =>
       a.listingId === listing.id &&
+      a.roomId === room.id &&
       a.date === input.date &&
-      a.timeSlot === input.timeSlot &&
+      a.timeSlot === dtCheck.normalizedSlot &&
       a.visitorPhone.replace(/\D/g, '') === normalizedPhone &&
-      activeStatuses.includes(a.status)
+      ACTIVE_APPOINTMENT_STATUSES.includes(a.status)
   );
   if (duplicate) {
     return {
@@ -56,28 +163,22 @@ export function createAppointment(
     };
   }
 
-  // Enforce viewing slot capacity if defined
+  // FIX 03 — Enforce slot capacity derived from actual active appointments
   const slot = state.viewingSlots.find(
-    (s) => s.buildingId === listing.buildingId && s.date === input.date && s.timeSlot === input.timeSlot
+    (s) => s.buildingId === listing.buildingId && s.date === input.date && s.timeSlot === dtCheck.normalizedSlot
   );
   if (slot) {
-    const activeCount = state.appointments.filter(
-      (a) =>
-        a.buildingId === listing.buildingId &&
-        a.date === input.date &&
-        a.timeSlot === input.timeSlot &&
-        activeStatuses.includes(a.status)
-    ).length;
+    const activeCount = computeSlotBookedCount(state.appointments, listing.buildingId, input.date, dtCheck.normalizedSlot);
     if (activeCount >= slot.capacity) {
       return {
         ok: false,
-        error: `Khung giờ ${input.timeSlot} ngày ${input.date} đã đủ lượt xem (${slot.capacity}/${slot.capacity}). Vui lòng chọn giờ khác.`,
+        error: `Khung giờ ${dtCheck.normalizedSlot} ngày ${input.date} đã đủ lượt xem (${slot.capacity}/${slot.capacity}). Vui lòng chọn giờ khác.`,
       };
     }
   }
 
   const appointment: Appointment = {
-    id: `apt-${Date.now()}`,
+    id: `apt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     organizationId: listing.organizationId,
     listingId: listing.id,
     roomId: room.id,
@@ -87,21 +188,35 @@ export function createAppointment(
     visitorName: name,
     visitorPhone: phone,
     date: input.date,
-    timeSlot: input.timeSlot,
+    timeSlot: dtCheck.normalizedSlot,
     note: input.note.trim(),
     status: 'PENDING',
+    scheduledStartIso: dtCheck.scheduledStartIso,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
 
+  const nextAppointments = [appointment, ...state.appointments];
+  const nextViewingSlots = syncViewingSlotsBookedCount(state.viewingSlots, nextAppointments);
+
   let nextState: UnifiedDatabaseState = {
     ...state,
-    appointments: [appointment, ...state.appointments],
-    viewingSlots: slot
-      ? state.viewingSlots.map((s) =>
-          s.id === slot.id ? { ...s, bookedCount: s.bookedCount + 1 } : s
-        )
-      : state.viewingSlots,
+    appointments: nextAppointments,
+    viewingSlots: nextViewingSlots,
+    auditLogs: [
+      {
+        id: `aud-apt-new-${Date.now()}`,
+        organizationId: listing.organizationId,
+        actorUserId: input.seekerUserId || 'guest',
+        actorName: name,
+        action: 'APPOINTMENT_CREATED',
+        entityType: 'APPOINTMENT',
+        entityId: appointment.id,
+        summary: `Đặt lịch xem phòng ${room.code} ngày ${input.date} (${dtCheck.normalizedSlot}).`,
+        createdAt: nowIso,
+      },
+      ...state.auditLogs,
+    ],
     updatedAt: nowIso,
   };
 
@@ -111,14 +226,14 @@ export function createAppointment(
       recipientUserId: listing.landlordUserId,
       organizationId: listing.organizationId,
       title: `Lịch xem mới cho phòng ${room.code}`,
-      message: `${name} hẹn xem ngày ${input.date} (${input.timeSlot}).`,
+      message: `${name} hẹn xem ngày ${input.date} (${dtCheck.normalizedSlot}).`,
       type: 'BOOKING',
       linkPath: '/host',
     },
     nowIso
   );
 
-  return { ok: true, nextState, appointment };
+  return { ok: true, nextState, appointment, warning: eligibility.warning };
 }
 
 export function transitionAppointmentStatus(
@@ -142,33 +257,112 @@ export function transitionAppointmentStatus(
     NO_SHOW: 'Khách không đến',
   };
 
-  const nextDate = options.newDate || target.date;
-  const nextSlot = options.newTimeSlot || target.timeSlot;
+  // FIX 04 — Enforce strict state machine transitions (no notifications on failure!)
+  if (!canTransitionAppointmentStatus(target.status, nextStatus)) {
+    return {
+      ok: false,
+      error: `Không thể chuyển trạng thái lịch hẹn từ "${statusLabels[target.status]}" sang "${statusLabels[nextStatus]}".`,
+    };
+  }
+
+  // Actor authorization & org isolation check
+  const isHostSide =
+    hasPermission(actor, 'booking:manage') && canAccessOrganization(actor, target.organizationId);
+  const isBookingOwner =
+    (target.seekerUserId && target.seekerUserId === actor.id) ||
+    (actor.phone && target.visitorPhone.replace(/\D/g, '') === actor.phone.replace(/\D/g, ''));
+
+  if (!isHostSide) {
+    if (!isBookingOwner || (nextStatus !== 'CANCELLED' && nextStatus !== 'RESCHEDULED')) {
+      return {
+        ok: false,
+        error: 'Bạn không có quyền thay đổi trạng thái lịch hẹn này.',
+      };
+    }
+  }
+
+  let nextDate = target.date;
+  let nextSlot = target.timeSlot;
+  let nextScheduledStartIso = target.scheduledStartIso;
+
+  // FIX 01 & FIX 03 — Reschedule validates new datetime, conflicts, and destination slot capacity atomically
+  if (nextStatus === 'RESCHEDULED' || options.newDate || options.newTimeSlot) {
+    nextDate = options.newDate || target.date;
+    nextSlot = options.newTimeSlot || target.timeSlot;
+
+    const dtCheck = evaluateBookingDateTimeVN(nextDate, nextSlot, nowIso);
+    if (!dtCheck.valid) {
+      return { ok: false, error: dtCheck.error };
+    }
+    nextSlot = dtCheck.normalizedSlot;
+    nextScheduledStartIso = dtCheck.scheduledStartIso;
+
+    // Duplicate conflict check on destination slot
+    const conflict = state.appointments.some(
+      (a) =>
+        a.id !== appointmentId &&
+        a.roomId === target.roomId &&
+        a.date === nextDate &&
+        a.timeSlot === nextSlot &&
+        a.visitorPhone.replace(/\D/g, '') === target.visitorPhone.replace(/\D/g, '') &&
+        ACTIVE_APPOINTMENT_STATUSES.includes(a.status)
+    );
+    if (conflict) {
+      return { ok: false, error: 'Đã tồn tại lịch hẹn trùng khung giờ mới cho phòng này.' };
+    }
+
+    // Destination slot capacity check (excludes current appointment so same-slot edit doesn't double-count)
+    const destSlot = state.viewingSlots.find(
+      (s) => s.buildingId === target.buildingId && s.date === nextDate && s.timeSlot === nextSlot
+    );
+    if (destSlot) {
+      const destCount = computeSlotBookedCount(
+        state.appointments,
+        target.buildingId,
+        nextDate,
+        nextSlot,
+        appointmentId
+      );
+      if (destCount >= destSlot.capacity) {
+        return {
+          ok: false,
+          error: `Khung giờ mới ${nextSlot} ngày ${nextDate} đã kín (${destSlot.capacity}/${destSlot.capacity}).`,
+        };
+      }
+    }
+  }
+
+  const nextAppointments = state.appointments.map((a) =>
+    a.id === appointmentId
+      ? {
+          ...a,
+          status: nextStatus,
+          date: nextDate,
+          timeSlot: nextSlot,
+          scheduledStartIso: nextScheduledStartIso,
+          hostNote: options.hostNote ?? a.hostNote,
+          updatedAt: nowIso,
+        }
+      : a
+  );
+
+  // Atomically recompute bookedCount for both old and new slots (never negative, never > capacity)
+  const nextViewingSlots = syncViewingSlotsBookedCount(state.viewingSlots, nextAppointments);
 
   let nextState: UnifiedDatabaseState = {
     ...state,
-    appointments: state.appointments.map((a) =>
-      a.id === appointmentId
-        ? {
-            ...a,
-            status: nextStatus,
-            date: nextDate,
-            timeSlot: nextSlot,
-            hostNote: options.hostNote ?? a.hostNote,
-            updatedAt: nowIso,
-          }
-        : a
-    ),
+    appointments: nextAppointments,
+    viewingSlots: nextViewingSlots,
     auditLogs: [
       {
-        id: `aud-apt-${Date.now()}`,
+        id: `aud-apt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         organizationId: target.organizationId,
         actorUserId: actor.id,
         actorName: actor.fullName,
         action: `APPOINTMENT_${nextStatus}`,
         entityType: 'APPOINTMENT',
         entityId: appointmentId,
-        summary: `Cập nhật lịch xem của ${target.visitorName}: ${statusLabels[nextStatus]}.`,
+        summary: `Lịch xem ${target.visitorName}: ${statusLabels[target.status]} → ${statusLabels[nextStatus]} (${nextDate} ${nextSlot}).`,
         createdAt: nowIso,
       },
       ...state.auditLogs,
@@ -176,6 +370,7 @@ export function transitionAppointmentStatus(
     updatedAt: nowIso,
   };
 
+  // Notify counterpart on valid transitions only
   if (target.seekerUserId && target.seekerUserId !== actor.id) {
     nextState = addNotification(
       nextState,
@@ -189,6 +384,22 @@ export function transitionAppointmentStatus(
       },
       nowIso
     );
+  } else if (!isHostSide) {
+    const listing = state.listings.find((l) => l.id === target.listingId);
+    if (listing) {
+      nextState = addNotification(
+        nextState,
+        {
+          recipientUserId: listing.landlordUserId,
+          organizationId: target.organizationId,
+          title: `Khách cập nhật lịch xem: ${statusLabels[nextStatus]}`,
+          message: `${target.visitorName} — ${target.listingTitle} (${nextDate} ${nextSlot}).`,
+          type: 'BOOKING',
+          linkPath: '/host',
+        },
+        nowIso
+      );
+    }
   }
 
   return { ok: true, nextState };

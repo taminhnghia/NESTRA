@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { ShieldCheck, RotateCcw, Download, Upload, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
-import { runDatabaseIntegrityCheck } from '../services/integrityService';
+import { runDatabaseIntegrityCheck, runDataQualityWarnings } from '../services/integrityService';
 import { INTEGRATION_REGISTRY } from '../data/demoDatabase';
 import { ECOSYSTEM_MODULES } from '../config/brand';
 import type { BrandOverrides, FeatureFlags } from '../types/saas';
 
-type AdminTab = 'system' | 'verify' | 'integrity' | 'brand' | 'data';
+type AdminTab = 'system' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'data';
 
 const FLAG_LABELS: Record<keyof FeatureFlags, string> = {
   ENABLE_AI: 'NESTRA AI (Tìm phòng hội thoại)',
@@ -30,15 +30,32 @@ export function AdminPortalPage() {
     exportBackupJson,
     importBackupJson,
     resetDemoData,
+    homepageConfig,
+    saveHomepageConfig,
+    rentalCollections,
+    saveRentalCollection,
+    deleteRentalCollection,
+    searchSynonyms,
+    saveSearchSynonyms,
+    saveBookingPolicy,
+    saveAvailabilityPolicy,
+    saveCostDefaults,
+    saveSeoConfig,
+    moderateReviewById,
   } = useAppStore();
 
   const [tab, setTab] = useState<AdminTab>('system');
   const [draftBrand, setDraftBrand] = useState<BrandOverrides>(db.brandSettings);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [importError, setImportError] = useState('');
+  const [synKey, setSynKey] = useState('');
+  const [synValues, setSynValues] = useState('');
+  const [newColTitle, setNewColTitle] = useState('');
+  const [newColMaxRent, setNewColMaxRent] = useState('4');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const integrityIssues = useMemo(() => runDatabaseIntegrityCheck(db), [db]);
+  const qualityWarnings = useMemo(() => runDataQualityWarnings(db), [db]);
 
   const handleSaveBrand = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,8 +92,9 @@ export function AdminPortalPage() {
           {(
             [
               { id: 'system', label: 'Tính năng & Tích hợp' },
+              { id: 'marketplace', label: 'Marketplace V1.2' },
               { id: 'verify', label: 'Kiểm duyệt NESTRA Verify' },
-              { id: 'integrity', label: `Toàn vẹn dữ liệu (${integrityIssues.length})` },
+              { id: 'integrity', label: `Toàn vẹn (${integrityIssues.length}) · Cảnh báo (${qualityWarnings.length})` },
               { id: 'brand', label: 'Cấu hình thương hiệu' },
               { id: 'data', label: 'Sao lưu & Migration' },
             ] as { id: AdminTab; label: string }[]
@@ -211,6 +229,277 @@ export function AdminPortalPage() {
           </div>
         )}
 
+        {/* MARKETPLACE V1.2 TAB */}
+        {tab === 'marketplace' && (
+          <div className="space-y-6">
+            <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
+              <h2 className="font-display text-lg font-bold text-[#102A43]">Cấu hình các khu vực Trang chủ ({homepageConfig.length})</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                {homepageConfig.map((sec) => (
+                  <label
+                    key={sec.id}
+                    className="p-3 rounded-xl border border-[#E2E8F0] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="truncate font-medium text-[#102A43]">{sec.title}</span>
+                    <input
+                      type="checkbox"
+                      checked={sec.enabled}
+                      onChange={() =>
+                        saveHomepageConfig(
+                          homepageConfig.map((s) => (s.id === sec.id ? { ...s, enabled: !s.enabled } : s))
+                        )
+                      }
+                      className="accent-[#00A982]"
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
+                <h2 className="font-display text-base font-bold text-[#102A43]">Quản lý Bộ sưu tập ({rentalCollections.length})</h2>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newColTitle}
+                    onChange={(e) => setNewColTitle(e.target.value)}
+                    placeholder="Tên bộ sưu tập mới..."
+                    className="flex-1 h-9 px-3 rounded-lg border border-[#E2E8F0]"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={newColMaxRent}
+                    onChange={(e) => setNewColMaxRent(e.target.value)}
+                    placeholder="Max tr"
+                    className="w-20 h-9 px-2 rounded-lg border border-[#E2E8F0] tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newColTitle.trim()) return;
+                      const slug = newColTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                      saveRentalCollection({
+                        id: `col-${Date.now()}`,
+                        slug: `${slug}-${Date.now().toString().slice(-3)}`,
+                        title: newColTitle.trim(),
+                        description: 'Bộ sưu tập tùy chỉnh từ quản trị viên.',
+                        image: '/src/assets/images/room_loft_studio_1797769436380.jpg',
+                        filterDefinition: { minRent: 0, maxRent: Math.round(Number(newColMaxRent || 4) * 1_000_000) },
+                        displayOrder: rentalCollections.length + 1,
+                        active: true,
+                        seoTitle: `${newColTitle.trim()} | NESTRA`,
+                        metaDescription: newColTitle.trim(),
+                      });
+                      setNewColTitle('');
+                    }}
+                    className="h-9 px-3 rounded-lg bg-[#00A982] text-white font-semibold cursor-pointer"
+                  >
+                    Thêm
+                  </button>
+                </div>
+                <div className="max-h-56 overflow-y-auto divide-y divide-[#F1F5F9]">
+                  {rentalCollections.map((c) => (
+                    <div key={c.id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="truncate font-medium text-[#0F172A]">{c.title}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => saveRentalCollection({ ...c, active: !c.active })}
+                          className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                            c.active ? 'bg-[#E5F8F2] text-[#007F64]' : 'bg-[#F1F5F9] text-[#64748B]'
+                          }`}
+                        >
+                          {c.active ? 'Hiện' : 'Ẩn'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteRentalCollection(c.id)}
+                          className="text-[#FF6846] cursor-pointer"
+                        >
+                          Xóa
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
+                <h2 className="font-display text-base font-bold text-[#102A43]">Từ điển đồng nghĩa tìm kiếm</h2>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={synKey}
+                    onChange={(e) => setSynKey(e.target.value)}
+                    placeholder="Từ gốc (vd: binh thanh)"
+                    className="w-1/3 h-9 px-2.5 rounded-lg border border-[#E2E8F0]"
+                  />
+                  <input
+                    type="text"
+                    value={synValues}
+                    onChange={(e) => setSynValues(e.target.value)}
+                    placeholder="Bí danh, cách bởi dấu phẩy"
+                    className="flex-1 h-9 px-2.5 rounded-lg border border-[#E2E8F0]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!synKey.trim() || !synValues.trim()) return;
+                      saveSearchSynonyms({
+                        ...searchSynonyms,
+                        [synKey.trim().toLowerCase()]: synValues.split(',').map((s) => s.trim()).filter(Boolean),
+                      });
+                      setSynKey('');
+                      setSynValues('');
+                    }}
+                    className="h-9 px-3 rounded-lg bg-[#102A43] text-white font-semibold cursor-pointer"
+                  >
+                    Lưu
+                  </button>
+                </div>
+                <div className="max-h-56 overflow-y-auto divide-y divide-[#F1F5F9]">
+                  {Object.entries(searchSynonyms).map(([k, vals]) => (
+                    <div key={k} className="py-1.5">
+                      <strong className="text-[#102A43]">{k}:</strong> <span className="text-[#64748B]">{vals.join(', ')}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
+                <h2 className="font-display text-base font-bold text-[#102A43]">Chính sách đặt lịch & Độ tươi tin đăng</h2>
+                {db.bookingPolicy && (
+                  <div className="space-y-2">
+                    <label className="flex items-center justify-between">
+                      <span>Cho phép đặt xem trước khi phòng đang ở (OCCUPIED)</span>
+                      <input
+                        type="checkbox"
+                        checked={db.bookingPolicy.allowPreviewOccupied}
+                        onChange={(e) => saveBookingPolicy({ ...db.bookingPolicy!, allowPreviewOccupied: e.target.checked })}
+                        className="accent-[#00A982]"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between">
+                      <span>Cho phép đặt dự phòng khi phòng đang giữ cọc (RESERVED)</span>
+                      <input
+                        type="checkbox"
+                        checked={db.bookingPolicy.allowBackupReserved}
+                        onChange={(e) => saveBookingPolicy({ ...db.bookingPolicy!, allowBackupReserved: e.target.checked })}
+                        className="accent-[#00A982]"
+                      />
+                    </label>
+                  </div>
+                )}
+                {db.availabilityPolicy && (
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F1F5F9]">
+                    <label className="space-y-1">
+                      <span className="text-[#64748B]">Ngưỡng cảnh báo cũ (giờ)</span>
+                      <input
+                        type="number"
+                        min={12}
+                        value={db.availabilityPolicy.freshnessWindowHours}
+                        onChange={(e) => saveAvailabilityPolicy({ ...db.availabilityPolicy!, freshnessWindowHours: Number(e.target.value) || 72 })}
+                        className="w-full h-8 px-2 rounded border border-[#E2E8F0] tabular-nums"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#64748B]">Ngưỡng tự tạm ẩn (giờ)</span>
+                      <input
+                        type="number"
+                        min={24}
+                        value={db.availabilityPolicy.staleHideHours}
+                        onChange={(e) => saveAvailabilityPolicy({ ...db.availabilityPolicy!, staleHideHours: Number(e.target.value) || 168 })}
+                        className="w-full h-8 px-2 rounded border border-[#E2E8F0] tabular-nums"
+                      />
+                    </label>
+                  </div>
+                )}
+                {db.costDefaults && (
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F1F5F9]">
+                    <label className="space-y-1">
+                      <span className="text-[#64748B]">Điện mặc định (kWh/th)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={db.costDefaults.electricityKwh}
+                        onChange={(e) => saveCostDefaults({ ...db.costDefaults!, electricityKwh: Number(e.target.value) || 90 })}
+                        className="w-full h-8 px-2 rounded border border-[#E2E8F0] tabular-nums"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#64748B]">Nước mặc định (m³/th)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={db.costDefaults.waterM3}
+                        onChange={(e) => saveCostDefaults({ ...db.costDefaults!, waterM3: Number(e.target.value) || 3 })}
+                        className="w-full h-8 px-2 rounded border border-[#E2E8F0] tabular-nums"
+                      />
+                    </label>
+                  </div>
+                )}
+              </section>
+
+              <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
+                <h2 className="font-display text-base font-bold text-[#102A43]">Cấu hình SEO & Kiểm duyệt đánh giá</h2>
+                {db.seoConfig && (
+                  <div className="space-y-2 pb-3 border-b border-[#F1F5F9]">
+                    <input
+                      type="text"
+                      value={db.seoConfig.siteTitleTemplate}
+                      onChange={(e) => saveSeoConfig({ ...db.seoConfig!, siteTitleTemplate: e.target.value })}
+                      className="w-full h-8 px-2.5 rounded border border-[#E2E8F0]"
+                      aria-label="Mẫu tiêu đề SEO"
+                    />
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={db.seoConfig.allowIndexing}
+                        onChange={(e) => saveSeoConfig({ ...db.seoConfig!, allowIndexing: e.target.checked })}
+                        className="accent-[#00A982]"
+                      />
+                      Cho phép công cụ tìm kiếm lập chỉ mục (trang công khai)
+                    </label>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <div className="font-semibold text-[#102A43]">Đánh giá chờ kiểm duyệt ({(db.reviews || []).length})</div>
+                  {(db.reviews || []).length === 0 ? (
+                    <p className="text-[#64748B]">Chưa có đánh giá nào.</p>
+                  ) : (
+                    (db.reviews || []).map((rev) => (
+                      <div key={rev.id} className="p-2.5 rounded-lg bg-[#F5F7FA] flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold">{rev.authorName} ({rev.ratings.overall}/5) · {rev.status}</div>
+                          <div className="text-[#475569] line-clamp-2">{rev.comment}</div>
+                        </div>
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => moderateReviewById(rev.id, 'PUBLISHED', 'Duyệt hiển thị')}
+                            className="px-2 py-1 rounded bg-[#E5F8F2] text-[#007F64] font-semibold cursor-pointer"
+                          >
+                            Hiện
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moderateReviewById(rev.id, 'HIDDEN', 'Admin ẩn vi phạm')}
+                            className="px-2 py-1 rounded bg-red-50 text-red-700 font-semibold cursor-pointer"
+                          >
+                            Ẩn
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
         {/* VERIFY TAB */}
         {tab === 'verify' && (
           <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
@@ -291,6 +580,21 @@ export function AdminPortalPage() {
                 ))}
               </ul>
             </section>
+            {qualityWarnings.length > 0 && (
+              <section className="bg-white border border-amber-200 rounded-2xl p-6 space-y-3">
+                <h3 className="font-display text-base font-bold text-amber-900">
+                  Cảnh báo chất lượng dữ liệu ({qualityWarnings.length})
+                </h3>
+                <ul className="divide-y divide-[#F1F5F9] text-xs">
+                  {qualityWarnings.map((w) => (
+                    <li key={w.id} className="py-2 flex items-start gap-2">
+                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold shrink-0">{w.category}</span>
+                      <span className="text-[#334155]">{w.message}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
         )}
 

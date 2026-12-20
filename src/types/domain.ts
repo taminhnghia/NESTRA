@@ -91,6 +91,11 @@ export interface PropertyBuilding {
   coverImage: string;
   nearbyPlaces: string[];
   createdAt: string;
+  // V1.2 GIS fields (clearly marked when demo/approximate)
+  latitude?: number;
+  longitude?: number;
+  coordinatesVerified?: boolean;
+  coordinatesSource?: 'DEMO_APPROXIMATE' | 'VERIFIED' | 'MISSING';
 }
 
 export interface Floor {
@@ -130,6 +135,20 @@ export interface Room {
   prevWaterReading: number;
   currWaterReading: number;
   updatedAt: string;
+  // V1.2 Marketplace living & policy attributes
+  bedrooms?: number;
+  bathrooms?: number;
+  petAllowed?: boolean;
+  cookingAllowed?: boolean;
+  privateBathroom?: boolean;
+  hasWindow?: boolean;
+  evCharging?: boolean;
+  minimumRentalTermMonths?: number;
+  availableFromDate?: string;
+  houseRules?: string[];
+  depositPolicy?: string;
+  allowPreviewWhenOccupied?: boolean;
+  allowBackupWhenReserved?: boolean;
 }
 
 export interface Bed {
@@ -240,6 +259,7 @@ export interface Appointment {
   note: string;
   status: AppointmentStatus;
   hostNote?: string;
+  scheduledStartIso?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -461,6 +481,296 @@ export interface UnifiedDatabaseState {
   featureFlags: FeatureFlags;
   brandSettings: BrandOverrides;
   migrationReport?: MigrationReport;
+  // V1.2 optional extensions (backward compatible with V1.1 persisted states)
+  landmarks?: Landmark[];
+  rentalCollections?: RentalCollection[];
+  userCollections?: UserCollection[];
+  tourPlans?: TourPlan[];
+  reviews?: VerifiedReview[];
+  qaItems?: ListingQAItem[];
+  listingReports?: ListingReport[];
+  homepageConfig?: HomepageSectionConfig[];
+  searchSynonyms?: Record<string, string[]>;
+  bookingPolicy?: BookingPolicy;
+  availabilityPolicy?: AvailabilityPolicy;
+  costDefaults?: UserCostProfile;
+  seoConfig?: SeoConfig;
+  recentSearches?: string[];
+}
+
+export type LandmarkCategory =
+  | 'UNIVERSITY'
+  | 'INDUSTRIAL_PARK'
+  | 'HOSPITAL'
+  | 'METRO'
+  | 'OFFICE'
+  | 'SAVED';
+
+export interface Landmark {
+  id: string;
+  name: string;
+  alternativeNames: string[];
+  category: LandmarkCategory;
+  city: string;
+  district?: string;
+  address: string;
+  latitude?: number;
+  longitude?: number;
+  campusLabel?: string;
+  source: 'DEMO_APPROXIMATE' | 'VERIFIED' | 'USER_DEFINED';
+  verifiedAt?: string;
+  isDemo: boolean;
+}
+
+export type BudgetFilterMode = 'rent' | 'total_monthly' | 'per_person';
+
+export type SearchSortOption =
+  | 'relevance'
+  | 'newest'
+  | 'confirmed'
+  | 'price-asc'
+  | 'price-desc'
+  | 'total-cost-asc'
+  | 'area-desc'
+  | 'distance-asc';
+
+export interface MapBounds {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
+}
+
+export interface SearchFilter {
+  keyword?: string;
+  categoryIds?: Exclude<RentalCategory, 'all'>[];
+  provinceId?: string;
+  wardId?: string;
+  legacyDistrict?: string;
+  street?: string;
+  landmarkId?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusKm?: number;
+  bounds?: MapBounds;
+  budgetMode?: BudgetFilterMode;
+  minRent?: number;
+  maxRent?: number;
+  minTotalMonthlyCost?: number;
+  maxTotalMonthlyCost?: number;
+  maxCostPerPerson?: number;
+  onlyCompleteCostInfo?: boolean;
+  minArea?: number;
+  maxArea?: number;
+  occupants?: number;
+  vehicles?: number;
+  bedrooms?: number;
+  bathrooms?: number;
+  moveInDate?: string;
+  minimumRentalTerm?: number;
+  maximumDeposit?: number;
+  requiredAmenities?: AmenityKey[];
+  excludedAmenities?: AmenityKey[];
+  verifiedOnly?: boolean;
+  videoOnly?: boolean;
+  availableOnly?: boolean;
+  recentlyConfirmed?: boolean;
+  petAllowed?: boolean;
+  cookingAllowed?: boolean;
+  privateBathroom?: boolean;
+  freeHours?: boolean;
+  noLandlordLivingTogether?: boolean;
+  balcony?: boolean;
+  window?: boolean;
+  parking?: boolean;
+  evCharging?: boolean;
+  elevator?: boolean;
+  furnished?: boolean;
+  airConditioner?: boolean;
+  zeroDeposit?: boolean;
+  lowDepositOnly?: boolean;
+  sortBy?: SearchSortOption;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface UserCostProfile {
+  occupants: number;
+  motorbikes: number;
+  vehicles?: number;
+  electricityKwh: number;
+  waterM3: number;
+  hasAC?: boolean;
+  hasEV?: boolean;
+  leaseTermMonths?: number;
+}
+
+export interface RentalCollection {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  image: string;
+  filterDefinition: SearchFilter;
+  displayOrder: number;
+  active: boolean;
+  seoTitle: string;
+  metaDescription: string;
+}
+
+export interface UserCollectionItem {
+  listingId: string;
+  note: string;
+  addedAt: string;
+  savedPrice: number;
+  savedStatus: RoomStatus;
+}
+
+export interface UserCollection {
+  id: string;
+  userId: string;
+  name: string;
+  isDefault?: boolean;
+  items: UserCollectionItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ChecklistStatus = 'checked' | 'unchecked' | 'ask_more';
+
+export interface TourChecklistItem {
+  id: string;
+  label: string;
+  status: ChecklistStatus;
+  note?: string;
+}
+
+export interface TourStop {
+  listingId: string;
+  roomId: string;
+  order: number;
+  scheduledDate: string;
+  timeSlot: string;
+  durationMinutes: number;
+  note: string;
+}
+
+export interface TourPlan {
+  id: string;
+  userId: string;
+  title: string;
+  stops: TourStop[];
+  checklist: TourChecklistItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ReviewType = 'VIEWED' | 'TENANT';
+
+export interface ReviewRatings {
+  accuracy: number;
+  quality: number;
+  costTransparency: number;
+  location: number;
+  amenities: number;
+  hostResponse: number;
+  maintenance: number;
+  overall: number;
+}
+
+export interface VerifiedReview {
+  id: string;
+  listingId: string;
+  roomId: string;
+  authorUserId: string;
+  authorName: string;
+  type: ReviewType;
+  sourceEntityId: string; // appointmentId for VIEWED, occupancyId/contractId for TENANT
+  ratings: ReviewRatings;
+  comment: string;
+  images: string[];
+  ownerResponse?: {
+    text: string;
+    respondedByUserId: string;
+    respondedAt: string;
+  };
+  helpfulCount: number;
+  reportedCount: number;
+  status: 'PUBLISHED' | 'FLAGGED' | 'HIDDEN';
+  moderationNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListingQAItem {
+  id: string;
+  listingId: string;
+  authorUserId: string;
+  authorName: string;
+  question: string;
+  answer?: string;
+  answeredByName?: string;
+  createdAt: string;
+  answeredAt?: string;
+}
+
+export interface ListingReport {
+  id: string;
+  listingId: string;
+  reporterUserId: string;
+  reason: string;
+  detail: string;
+  status: 'OPEN' | 'RESOLVED' | 'DISMISSED';
+  createdAt: string;
+}
+
+export type HomepageSectionKey =
+  | 'categories'
+  | 'recently_confirmed'
+  | 'recommended'
+  | 'verified'
+  | 'map_discovery'
+  | 'featured_cities'
+  | 'collections'
+  | 'near_universities'
+  | 'near_industrial'
+  | 'near_metro'
+  | 'video_discovery'
+  | 'roommates'
+  | 'price_insights'
+  | 'host_promo'
+  | 'guides'
+  | 'faq';
+
+export interface HomepageSectionConfig {
+  id: string;
+  key: HomepageSectionKey;
+  title: string;
+  description: string;
+  enabled: boolean;
+  order: number;
+  limit: number;
+  collectionSlug?: string;
+}
+
+export interface BookingPolicy {
+  allowPreviewOccupied: boolean;
+  allowBackupReserved: boolean;
+  minLeadMinutes: number;
+  maxAdvanceDays: number;
+  defaultSlotCapacity: number;
+}
+
+export interface AvailabilityPolicy {
+  freshnessWindowHours: number;
+  staleHideHours: number;
+}
+
+export interface SeoConfig {
+  siteTitleTemplate: string;
+  defaultDescription: string;
+  canonicalBaseUrl: string;
+  allowIndexing: boolean;
 }
 
 /** Hydrated view model consumed by Marketplace, Search, Detail, Compare & AI */
@@ -511,5 +821,9 @@ export interface MarketplaceListingView {
   landlordRole: string;
   landlordResponseRate: string;
   isUserPosted?: boolean;
+  latitude?: number;
+  longitude?: number;
+  coordinatesVerified?: boolean;
+  unitRoomIds?: string[];
   room: Room;
 }

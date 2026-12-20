@@ -7,6 +7,8 @@ import type { RentalCategory } from '../types/rental';
 import type { BudgetFilterMode, Landmark, SearchFilter } from '../types/domain';
 import { searchLandmarks } from '../services/locationService';
 import { useLanguage } from '../contexts/LanguageContext';
+import { getCityLabel } from '../i18n/labels';
+import { getLocalizedLandmarkName } from '../i18n/content';
 
 interface HeroSearchProps {
   filter: SearchFilter;
@@ -96,7 +98,7 @@ export function HeroSearch({
       {!heroImgFailed ? (
         <img
           src={HERO_IMAGE}
-          alt="Không gian sống hiện đại nhiều ánh sáng trên NESTRA"
+          alt={lang === 'en' ? 'Modern bright living space on NESTRA' : 'Không gian sống hiện đại nhiều ánh sáng trên NESTRA'}
           referrerPolicy="no-referrer"
           onError={() => setHeroImgFailed(true)}
           className="absolute inset-0 w-full h-full object-cover object-center"
@@ -130,7 +132,7 @@ export function HeroSearch({
         >
           {/* Category Tabs */}
           <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-[#E2E8F0]">
-            <div role="tablist" aria-label="Loại hình" className="flex items-center gap-1 overflow-x-auto">
+            <div role="tablist" aria-label={lang === 'en' ? 'Property types' : 'Loại hình'} className="flex items-center gap-1 overflow-x-auto">
               {CATEGORIES.map((cat) => {
                 const active = category === cat;
                 return (
@@ -213,8 +215,8 @@ export function HeroSearch({
                       }}
                       className="w-full px-3 py-2 hover:bg-[#E5F8F2] text-left flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      <span className="truncate font-medium text-[#0F172A]">{lm.name}</span>
-                      <span className="text-[11px] text-[#64748B] shrink-0">{lm.city}</span>
+                      <span className="truncate font-medium text-[#0F172A]">{getLocalizedLandmarkName(lm, lang)}</span>
+                      <span className="text-[11px] text-[#64748B] shrink-0">{getCityLabel(lm.city, lang, true)}</span>
                     </button>
                   ))}
                   {autocompleteLandmarks.length === 0 && recentSearches.length > 0 && (
@@ -245,7 +247,7 @@ export function HeroSearch({
               <select
                 value={budgetMode}
                 onChange={(e) => setBudgetMode(e.target.value as BudgetFilterMode)}
-                aria-label="Budget mode"
+                aria-label={lang === 'en' ? 'Budget mode' : 'Chế độ ngân sách'}
                 className="w-[105px] shrink-0 h-11 px-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-xs font-medium text-[#0F172A] cursor-pointer"
               >
                 <option value="rent">{t.heroBudgetRent}</option>
@@ -271,7 +273,7 @@ export function HeroSearch({
                 type="date"
                 value={moveInDate}
                 onChange={(e) => setMoveInDate(e.target.value)}
-                aria-label="Ngày dự kiến nhận phòng"
+                aria-label={lang === 'en' ? 'Expected move-in date' : 'Ngày dự kiến nhận phòng'}
                 className="w-full h-11 pl-9 pr-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-xs text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#00A982]"
               />
             </div>
@@ -282,7 +284,7 @@ export function HeroSearch({
               <select
                 value={occupants}
                 onChange={(e) => setOccupants(Number(e.target.value))}
-                aria-label="Số người ở"
+                aria-label={lang === 'en' ? 'Number of occupants' : 'Số người ở'}
                 className="w-full h-11 pl-7 pr-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-xs font-medium text-[#0F172A] cursor-pointer"
               >
                 {[1, 2, 3, 4, 5].map((n) => (
@@ -330,7 +332,7 @@ export function HeroSearch({
                 onClick={() => onQuickCitySelect(c.name)}
                 className="hover:text-white underline underline-offset-4 decoration-white/35 cursor-pointer whitespace-nowrap"
               >
-                {c.shortName}
+                {getCityLabel(c.name, lang, true)}
               </button>
               {idx < CITIES.length - 1 && <span aria-hidden="true" className="text-white/35">·</span>}
             </span>

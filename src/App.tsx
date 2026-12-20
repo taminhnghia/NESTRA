@@ -26,7 +26,14 @@ import { BRAND } from './config/brand';
 import type { GuideTopic } from './data/guideContent';
 import type { AmenityKey, AutoSearchAlert, RentalCategory, RentalListing } from './types/rental';
 import type { Landmark, MarketplaceListingView, SearchFilter, SearchSortOption } from './types/domain';
-import { AMENITY_LABELS, CATEGORY_LABELS } from './utils/format';
+import { CATEGORY_LABELS } from './utils/format';
+import { getAmenityLabel, getCityLabel } from './i18n/labels';
+import {
+  getLocalizedCollection,
+  getLocalizedDistrict,
+  getLocalizedLandmarkName,
+  getLocalizedListingTitle,
+} from './i18n/content';
 import { parsePathname, resolveLegacyHash, type ParsedRoute } from './utils/router';
 import {
   convertLegacyAlertToSearchFilter,
@@ -278,28 +285,41 @@ function NestraShell() {
     const brandName = db.brandSettings.name || BRAND.name;
     if (selectedListing) {
       applyPageSeoMeta({
-        title: `${selectedListing.title}`,
-        description: `${selectedListing.district}, ${selectedListing.city} · ${selectedListing.area} m²`,
+        title: `${getLocalizedListingTitle(selectedListing.id, selectedListing.title, lang)}`,
+        description: `${getLocalizedDistrict(selectedListing.district, lang)}, ${getCityLabel(selectedListing.city, lang)} · ${selectedListing.area} m²`,
         canonicalPath: `/phong/${selectedListing.slug}`,
       });
     } else if (selectedCollection) {
+      const colCopy = getLocalizedCollection(selectedCollection, lang);
       applyPageSeoMeta({
-        title: selectedCollection.seoTitle,
-        description: selectedCollection.metaDescription,
+        title: colCopy.title,
+        description: colCopy.description,
         canonicalPath: `/bo-suu-tap/${selectedCollection.slug}`,
       });
     } else if (route.name === 'map') {
-      applyPageSeoMeta({ title: `Bản đồ phòng trọ thông minh`, canonicalPath: '/ban-do' });
+      applyPageSeoMeta({
+        title: lang === 'en' ? 'Smart Rental Map' : 'Bản đồ phòng trọ thông minh',
+        canonicalPath: '/ban-do',
+      });
     } else if (route.name === 'ai') {
-      applyPageSeoMeta({ title: `${brandName} AI — Gợi ý tìm phòng`, canonicalPath: '/tim-bang-ai' });
+      applyPageSeoMeta({
+        title: lang === 'en' ? `${brandName} Smart Match` : `${brandName} — Gợi ý tìm phòng thông minh`,
+        canonicalPath: '/tim-bang-ai',
+      });
     } else {
       applyPageSeoMeta({
-        title: `${brandName} – ${BRAND.marketingHeadline}`,
-        description: BRAND.seoDescription,
+        title:
+          lang === 'en'
+            ? `${brandName} – ${BRAND.taglineEn}`
+            : `${brandName} – ${BRAND.marketingHeadline}`,
+        description:
+          lang === 'en'
+            ? 'Smart rental & living platform — compare true monthly costs, explore maps, and manage properties.'
+            : BRAND.seoDescription,
         canonicalPath: '/',
       });
     }
-  }, [route.name, selectedListing, selectedCollection, db.brandSettings.name]);
+  }, [route.name, selectedListing, selectedCollection, db.brandSettings.name, lang]);
 
   const openListing = useCallback(
     (item: MarketplaceListingView | RentalListing) => {
@@ -330,7 +350,12 @@ function NestraShell() {
 
   const handleLocateNearby = () => {
     if (!navigator.geolocation) {
-      showToast('Trình duyệt không hỗ trợ định vị. Hãy mở Bản đồ để chọn khu vực thủ công.', 'info');
+      showToast(
+        lang === 'en'
+          ? 'Your browser does not support geolocation. Open the Map to pick an area manually.'
+          : 'Trình duyệt không hỗ trợ định vị. Hãy mở Bản đồ để chọn khu vực thủ công.',
+        'info'
+      );
       navigatePath('/ban-do');
       return;
     }
@@ -346,7 +371,12 @@ function NestraShell() {
         navigatePath(`/ban-do?${qs}`);
       },
       () => {
-        showToast('Không lấy được quyền định vị. Vui lòng chọn khu vực trên bản đồ.', 'info');
+        showToast(
+          lang === 'en'
+            ? 'Location permission denied. Please pick a neighborhood on the map.'
+            : 'Không lấy được quyền định vị. Vui lòng chọn khu vực trên bản đồ.',
+          'info'
+        );
         navigatePath('/ban-do');
       },
       { timeout: 6000 }
@@ -518,8 +548,8 @@ function NestraShell() {
         ) : route.name === 'collection_detail' && selectedCollection ? (
           <CollectionsPage
             mode="collection"
-            title={selectedCollection.title}
-            description={selectedCollection.description}
+            title={getLocalizedCollection(selectedCollection, lang).title}
+            description={getLocalizedCollection(selectedCollection, lang).description}
             collection={selectedCollection}
             listings={marketplaceListings}
             landmarks={landmarks}
@@ -540,8 +570,16 @@ function NestraShell() {
         ) : route.name === 'area_detail' && route.slug ? (
           <CollectionsPage
             mode="area"
-            title={`Phòng cho thuê tại ${AREA_SLUGS[route.slug] || route.slug}`}
-            description="Danh sách phòng đang còn trống và mới được xác nhận tại khu vực này."
+            title={
+              lang === 'en'
+                ? `Rentals in ${getCityLabel(AREA_SLUGS[route.slug] || route.slug, lang)}`
+                : `Phòng cho thuê tại ${AREA_SLUGS[route.slug] || route.slug}`
+            }
+            description={
+              lang === 'en'
+                ? 'Available and recently confirmed rental units in this area.'
+                : 'Danh sách phòng đang còn trống và mới được xác nhận tại khu vực này.'
+            }
             areaName={AREA_SLUGS[route.slug] || route.slug}
             listings={marketplaceListings}
             landmarks={landmarks}
@@ -562,8 +600,16 @@ function NestraShell() {
         ) : route.name === 'university_detail' && selectedLandmark ? (
           <CollectionsPage
             mode="university"
-            title={`Tìm phòng quanh ${selectedLandmark.name}`}
-            description={`${selectedLandmark.address} · Sắp xếp theo khoảng cách đường chim bay (tọa độ Demo gần đúng).`}
+            title={
+              lang === 'en'
+                ? `Rentals near ${getLocalizedLandmarkName(selectedLandmark, lang)}`
+                : `Tìm phòng quanh ${selectedLandmark.name}`
+            }
+            description={
+              lang === 'en'
+                ? 'Sorted by straight-line distance from approximate demo landmark coordinates.'
+                : `${selectedLandmark.address} · Sắp xếp theo khoảng cách đường chim bay (tọa độ gần đúng).`
+            }
             landmark={selectedLandmark}
             listings={marketplaceListings}
             landmarks={landmarks}
@@ -688,7 +734,7 @@ function NestraShell() {
                     {myListingsOnly
                       ? t.feedMyListings
                       : searchFilter.provinceId
-                      ? t.feedRentIn(searchFilter.provinceId)
+                      ? t.feedRentIn(getCityLabel(searchFilter.provinceId, lang))
                       : hasActiveFilters
                       ? t.feedSearchResults
                       : t.feedLatest}
@@ -724,7 +770,7 @@ function NestraShell() {
                   <select
                     value={searchFilter.sortBy || 'newest'}
                     onChange={(e) => applySearchAndScroll({ ...searchFilter, sortBy: e.target.value as SearchSortOption }, false)}
-                    aria-label="Sort results"
+                    aria-label={lang === 'en' ? 'Sort results' : 'Sắp xếp kết quả'}
                     className="h-10 px-3 rounded-xl border border-[#E2E8F0] bg-white text-sm font-medium text-[#102A43] cursor-pointer"
                   >
                     <option value="newest">{t.sortNewest}</option>
@@ -831,7 +877,7 @@ function NestraShell() {
                               active ? 'border-[#00A982] bg-[#E5F8F2] text-[#007F64]' : 'border-[#E2E8F0] bg-white text-[#475569]'
                             }`}
                           >
-                            {AMENITY_LABELS[key]}
+                            {getAmenityLabel(key, lang)}
                           </button>
                         );
                       })}
@@ -954,31 +1000,32 @@ function NestraShell() {
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           <div className="space-y-3">
             <BrandLogo variant="dark" label={brandName} />
-            <p className="text-sm text-white/75 leading-relaxed">{db.brandSettings.taglineVi}</p>
-            <p className="text-xs text-white/55">{db.brandSettings.taglineEn}</p>
+            <p className="text-sm text-white/75 leading-relaxed">
+              {lang === 'en' ? db.brandSettings.taglineEn : db.brandSettings.taglineVi}
+            </p>
             <PWAInstallButton />
           </div>
           <div>
             <h3 className="text-sm font-semibold text-white mb-3">{t.footerEcosystem}</h3>
             <ul className="space-y-2 text-sm">
-              <li><button type="button" onClick={() => navigatePath('/')} className="hover:text-white cursor-pointer">{brandName} Home</button></li>
-              <li><button type="button" onClick={() => navigatePath('/ban-do')} className="hover:text-white cursor-pointer">{brandName} Maps</button></li>
-              <li><button type="button" onClick={() => navigatePath('/tim-bang-ai')} className="hover:text-white cursor-pointer">{brandName} AI</button></li>
-              <li><button type="button" onClick={() => navigatePath('/host')} className="hover:text-white cursor-pointer">{brandName} Host</button></li>
-              <li><button type="button" onClick={() => navigatePath('/host/executive')} className="hover:text-white cursor-pointer">{brandName} Operator ERP</button></li>
-              <li><button type="button" onClick={() => navigatePath('/owner/dashboard')} className="hover:text-white cursor-pointer">{brandName} Owner Portal</button></li>
-              <li><button type="button" onClick={() => navigatePath('/broker/dashboard')} className="hover:text-white cursor-pointer">{brandName} Broker Portal</button></li>
-              <li><button type="button" onClick={() => navigatePath('/tenant')} className="hover:text-white cursor-pointer">{brandName} Living</button></li>
+              <li><button type="button" onClick={() => navigatePath('/')} className="hover:text-white cursor-pointer">{t.footerEcoHome}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/ban-do')} className="hover:text-white cursor-pointer">{t.footerEcoMaps}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/tim-bang-ai')} className="hover:text-white cursor-pointer">{t.footerEcoAI}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/host')} className="hover:text-white cursor-pointer">{t.footerEcoHost}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/host/executive')} className="hover:text-white cursor-pointer">{t.footerEcoERP}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/owner/dashboard')} className="hover:text-white cursor-pointer">{t.footerEcoOwner}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/broker/dashboard')} className="hover:text-white cursor-pointer">{t.footerEcoBroker}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/tenant')} className="hover:text-white cursor-pointer">{t.footerEcoLiving}</button></li>
               <li><button type="button" onClick={() => navigatePath('/lich-xem/ke-hoach')} className="hover:text-white cursor-pointer">{t.footerTourPlan}</button></li>
             </ul>
           </div>
           <div>
             <h3 className="text-sm font-semibold text-white mb-3">{t.footerAreas}</h3>
             <ul className="space-y-2 text-sm">
-              <li><button type="button" onClick={() => navigatePath('/khu-vuc/tp-ho-chi-minh')} className="hover:text-white cursor-pointer">TP. Hồ Chí Minh</button></li>
-              <li><button type="button" onClick={() => navigatePath('/khu-vuc/ha-noi')} className="hover:text-white cursor-pointer">Hà Nội</button></li>
-              <li><button type="button" onClick={() => navigatePath('/khu-vuc/da-nang')} className="hover:text-white cursor-pointer">Đà Nẵng</button></li>
-              <li><button type="button" onClick={() => navigatePath('/khu-vuc/hue')} className="hover:text-white cursor-pointer">Thừa Thiên Huế</button></li>
+              <li><button type="button" onClick={() => navigatePath('/khu-vuc/tp-ho-chi-minh')} className="hover:text-white cursor-pointer">{getCityLabel('TP. Hồ Chí Minh', lang)}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/khu-vuc/ha-noi')} className="hover:text-white cursor-pointer">{getCityLabel('Hà Nội', lang)}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/khu-vuc/da-nang')} className="hover:text-white cursor-pointer">{getCityLabel('Đà Nẵng', lang)}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/khu-vuc/hue')} className="hover:text-white cursor-pointer">{getCityLabel('Thừa Thiên Huế', lang)}</button></li>
             </ul>
           </div>
           <div>

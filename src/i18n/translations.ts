@@ -67,6 +67,21 @@ export interface Translations {
   emptyDesc: string;
   emptyBtn: string;
   needsConfirmNotice: string;
+  // Listing Card
+  cardVerified: string;
+  cardRemoveCompare: string;
+  cardAddCompare: string;
+  cardUnsave: string;
+  cardSave: string;
+  cardNeedsReconfirm: string;
+  cardAvailable: string;
+  cardAvailableSoon: string;
+  cardMatchScore: (score: number) => string;
+  cardNextPhoto: string;
+  cardIncompleteFees: string;
+  cardTotalEst: (amount: string) => string;
+  cardMaxOccupants: (n: number) => string;
+  cardBookViewing: string;
   // Compare bar
   compareLabel: (count: number) => string;
   compareView: string;
@@ -77,8 +92,16 @@ export interface Translations {
   footerGuideCenter: string;
   footerFreePost: string;
   footerTourPlan: string;
+  footerEcoHome: string;
+  footerEcoMaps: string;
+  footerEcoAI: string;
+  footerEcoHost: string;
+  footerEcoERP: string;
+  footerEcoOwner: string;
+  footerEcoBroker: string;
+  footerEcoLiving: string;
   footerDemoNote: string;
-  // Portals
+  // Host Portal
   hostSubtitle: string;
   hostTitle: string;
   hostAllBuildings: (count: number) => string;
@@ -89,28 +112,79 @@ export interface Translations {
   hostTabContracts: (n: number) => string;
   hostTabInvoices: string;
   hostTabMaintenance: (n: number) => string;
+  hostSelectBuildingAria: string;
+  // Owner Portal
   ownerPortalTitle: string;
   ownerPortalBadge: string;
+  ownerEmptyDesc: string;
+  ownerPrivacyBanner: string;
+  ownerCodeLabel: string;
+  ownerTabOverview: string;
+  ownerTabProperties: (n: number) => string;
+  ownerTabAgreements: string;
+  ownerTabPayments: string;
+  ownerTabSettlements: string;
+  ownerTabDocuments: string;
+  // Broker Portal
   brokerPortalTitle: string;
+  brokerEmptyDesc: string;
+  brokerTabDashboard: string;
+  brokerTabInventory: (n: number) => string;
+  brokerTabLeads: (n: number) => string;
+  brokerTabCommissions: (n: number) => string;
+  brokerCopyLink: string;
+  brokerCopied: string;
+  // Operator ERP
+  erpSubtitle: string;
   erpTitle: string;
+  erpBackHost: string;
+  erpNavExecutive: string;
+  erpNavOwners: string;
+  erpNavMasterLeases: string;
+  erpNavBrokers: string;
+  erpNavPayables: string;
+  erpNavFinance: string;
+  erpNavCapex: string;
+  erpNavReports: string;
+  erpNavAI: string;
+  // Admin Portal
+  adminTitle: string;
+  adminBadge: string;
+  adminTabSystem: string;
+  adminTabMarketplace: string;
+  adminTabVerify: string;
+  adminTabIntegrity: (errors: number, warnings: number) => string;
+  adminTabBrand: string;
+  adminTabLanguages: string;
+  adminTabData: string;
+  adminFlagHeading: string;
+  adminKpiOrgs: string;
+  adminKpiRooms: string;
+  adminKpiContracts: string;
+  adminKpiVerified: string;
+  adminKpiPayments: string;
 }
 
-export const TRANSLATIONS: Record<AppLang, Translations> = {
+/**
+ * Editable flat string catalog used by Admin Languages & Auto-Translate Hub.
+ * Keys map directly onto scalar string properties of `Translations`.
+ */
+export const FLAT_TRANSLATIONS: Record<AppLang, Record<string, string>> = {
   vi: {
     loadingPortal: 'Đang tải giao diện NESTRA...',
-    loadingMap: 'Đang tải bản đồ thông minh NESTRA Maps...',
+    loadingMap: 'Đang tải bản đồ thông minh NESTRA...',
     backHome: 'Về trang chủ',
     reset: 'Xóa',
     clearFilters: 'Xóa bộ lọc',
     navFind: 'Tìm thuê',
     navMap: 'Bản đồ',
-    navVideo: 'Video',
+    navVideo: 'Video ngắn',
     navRoommate: 'Ở ghép',
     navGuide: 'Cẩm nang',
-    navHost: 'Dành cho chủ nhà',
+    navHost: 'Chủ nhà',
     navOwner: 'Chủ sở hữu',
     navBroker: 'Môi giới',
-    navTenant: 'Cổng cư dân',
+    navTenant: 'Cư dân',
     navBookings: 'Lịch xem của tôi',
     navTourPlanner: 'Kế hoạch xem phòng',
     navAdmin: 'Quản trị hệ thống',
@@ -121,11 +195,12 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     menuOpen: 'Mở menu',
     menuClose: 'Đóng menu',
     heroHeadline: 'Tổ ấm thông minh. Cuộc sống tốt hơn.',
-    heroSubheadline: 'Tìm phòng trọ, căn hộ & nhà nguyên căn minh bạch chi phí, cập nhật tình trạng trống theo thời gian thực.',
+    heroSubheadline:
+      'Tìm phòng trọ, căn hộ và nhà nguyên căn minh bạch chi phí, cập nhật tình trạng trống theo thời gian thực.',
     heroAI: 'Tìm bằng AI',
     heroMap: 'Bản đồ',
     heroNearMe: 'Quanh đây',
-    heroPlaceholder: 'Địa điểm, trường ĐH (UEH, Bách Khoa...), quận...',
+    heroPlaceholder: 'Địa điểm, trường đại học, quận hoặc phường...',
     heroRecent: 'Tìm kiếm gần đây',
     heroBudgetRent: 'Giá thuê',
     heroBudgetTotal: 'Tổng/tháng',
@@ -133,25 +208,12 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     heroBudgetPlaceholder: 'Tối đa (triệu)',
     heroSearchBtn: 'Tìm phòng',
     heroPopularAreas: 'Khu vực phổ biến:',
-    heroPeople: (n) => `${n} người`,
-    categories: {
-      all: 'Tất cả',
-      'phong-tro': 'Phòng trọ',
-      'nha-nguyen-can': 'Nhà nguyên căn',
-      'can-ho': 'Căn hộ / Studio',
-      'o-ghep': 'Ở ghép',
-    },
     feedMyListings: 'Tin đã đăng của bạn',
     feedSearchResults: 'Kết quả tìm kiếm',
     feedLatest: 'Tin cho thuê mới nhất',
-    feedRentIn: (p) => `Cho thuê tại ${p}`,
-    feedSubtitle: (count, needsConfirm) =>
-      `Hiển thị ${count} phòng phù hợp${
-        needsConfirm > 0 ? ` · ${needsConfirm} phòng cần xác nhận thêm phí` : ''
-      } · Tự ẩn tin quá 7 ngày chưa xác nhận`,
     btnMap: 'Bản đồ',
     btnFilter: 'Bộ lọc',
-    sortNewest: 'Mới & xác nhận gần đây',
+    sortNewest: 'Mới và xác nhận gần đây',
     sortConfirmed: 'Vừa xác nhận còn trống',
     sortPriceAsc: 'Giá thuê thấp → cao',
     sortPriceDesc: 'Giá thuê cao → thấp',
@@ -167,8 +229,18 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     emptyDesc: 'Thử mở rộng ngân sách, xóa bộ lọc hoặc chuyển sang Bản đồ để khám phá khu vực lân cận.',
     emptyBtn: 'Xem tất cả phòng',
     needsConfirmNotice:
-      'Các phòng bên dưới chưa đủ thông tin điện/nước/internet/gửi xe để khẳng định nằm trong tổng ngân sách của bạn — hãy hỏi lại chủ nhà trước khi chốt.',
-    compareLabel: (count) => `So sánh ${count}/5 phòng`,
+      'Các phòng bên dưới chưa đủ thông tin điện, nước, mạng hoặc gửi xe để khẳng định nằm trong tổng ngân sách của bạn — hãy hỏi lại chủ nhà trước khi chốt.',
+    cardVerified: 'Đã xác thực',
+    cardRemoveCompare: 'Bỏ so sánh',
+    cardAddCompare: 'Thêm vào so sánh',
+    cardUnsave: 'Bỏ lưu tin này',
+    cardSave: 'Lưu tin yêu thích',
+    cardNeedsReconfirm: 'Cần xác nhận lại',
+    cardAvailable: 'Còn trống',
+    cardAvailableSoon: 'Sắp trống',
+    cardNextPhoto: 'Xem ảnh tiếp theo',
+    cardIncompleteFees: 'Chưa đủ thông tin phí',
+    cardBookViewing: 'Đặt lịch',
     compareView: 'Xem bảng so sánh',
     footerEcosystem: 'Hệ sinh thái',
     footerAreas: 'Khu vực nổi bật',
@@ -176,21 +248,65 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     footerGuideCenter: 'Trung tâm cẩm nang',
     footerFreePost: 'Đăng tin miễn phí',
     footerTourPlan: 'Kế hoạch đi xem phòng',
-    footerDemoNote: 'Chế độ Demo cục bộ · TP. HCM · Hà Nội · Đà Nẵng · Huế',
-    hostSubtitle: 'Host · Phạm vi vận hành (DEMO)',
+    footerEcoHome: 'NESTRA Trang chủ',
+    footerEcoMaps: 'NESTRA Bản đồ',
+    footerEcoAI: 'NESTRA AI',
+    footerEcoHost: 'NESTRA Chủ nhà',
+    footerEcoERP: 'NESTRA Quản trị vận hành',
+    footerEcoOwner: 'NESTRA Chủ sở hữu',
+    footerEcoBroker: 'NESTRA Môi giới',
+    footerEcoLiving: 'NESTRA Cư dân',
+    footerDemoNote: 'Chế độ thử nghiệm cục bộ · TP. HCM · Hà Nội · Đà Nẵng · Huế',
+    hostSubtitle: 'Chủ nhà · Phạm vi vận hành (thử nghiệm)',
     hostTitle: 'Bảng điều hành chủ nhà',
-    hostAllBuildings: (c) => `Tất cả tòa nhà (${c})`,
-    hostBtnERP: 'ERP V1.3',
+    hostBtnERP: 'Quản trị vận hành',
     hostTabOverview: 'Tổng quan',
-    hostTabRooms: (n) => `Phòng (${n})`,
-    hostTabBookings: (n) => `Lịch xem (${n})`,
-    hostTabContracts: (n) => `Hợp đồng (${n})`,
-    hostTabInvoices: 'Hóa đơn & Thu chi',
-    hostTabMaintenance: (n) => `Bảo trì (${n})`,
+    hostTabInvoices: 'Hóa đơn và thu chi',
+    hostSelectBuildingAria: 'Chọn tòa nhà',
     ownerPortalTitle: 'Cổng Chủ sở hữu',
     ownerPortalBadge: 'Chế độ bảo vệ quyền riêng tư',
+    ownerEmptyDesc:
+      'Tài khoản hiện tại chưa được liên kết với hồ sơ Chủ sở hữu nào. Vui lòng chuyển sang tài khoản thử nghiệm Chủ sở hữu.',
+    ownerPrivacyBanner:
+      'Bảo mật hai phía: Hợp đồng thuê cố định không hiển thị biên lợi nhuận nội bộ của đơn vị vận hành, hoa hồng môi giới hay thông tin cá nhân khách thuê.',
+    ownerCodeLabel: 'Mã chủ sở hữu',
+    ownerTabOverview: 'Tổng quan',
+    ownerTabAgreements: 'Hợp đồng và thỏa thuận',
+    ownerTabPayments: 'Thanh toán và cọc',
+    ownerTabSettlements: 'Đối soát',
+    ownerTabDocuments: 'Tài liệu',
     brokerPortalTitle: 'Cổng Môi giới',
-    erpTitle: 'Operator ERP V1.3',
+    brokerEmptyDesc:
+      'Vui lòng chuyển sang tài khoản thử nghiệm Môi giới để trải nghiệm kho phòng phân quyền, đăng ký khách hàng bảo lưu và theo dõi hoa hồng.',
+    brokerTabDashboard: 'Tổng quan',
+    brokerCopyLink: 'Sao chép liên kết',
+    brokerCopied: 'Đã sao chép',
+    erpSubtitle: 'NESTRA · Quản trị vận hành cho thuê (thử nghiệm)',
+    erpTitle: 'Quản trị Chủ sở hữu, Hợp đồng thuê gốc, Môi giới và Tài chính',
+    erpBackHost: '← Về quản lý phòng',
+    erpNavExecutive: 'Điều hành',
+    erpNavOwners: 'Chủ sở hữu',
+    erpNavMasterLeases: 'Hợp đồng thuê gốc',
+    erpNavBrokers: 'Môi giới và hoa hồng',
+    erpNavPayables: 'Công nợ phải trả',
+    erpNavFinance: 'Dòng tiền và cọc',
+    erpNavCapex: 'Chi phí cải tạo',
+    erpNavReports: 'Báo cáo tài chính',
+    erpNavAI: 'Trợ lý vận hành',
+    adminTitle: 'Quản trị hệ thống và dữ liệu thống nhất',
+    adminBadge: 'Quản trị tối cao',
+    adminTabSystem: 'Tính năng và tích hợp',
+    adminTabMarketplace: 'Sàn giao dịch',
+    adminTabVerify: 'Kiểm duyệt xác thực',
+    adminTabBrand: 'Thương hiệu',
+    adminTabLanguages: 'Ngôn ngữ và dịch tự động',
+    adminTabData: 'Sao lưu và chuyển đổi',
+    adminFlagHeading: 'Cờ tính năng',
+    adminKpiOrgs: 'Tổ chức / Tòa nhà',
+    adminKpiRooms: 'Tổng số phòng',
+    adminKpiContracts: 'Hợp đồng',
+    adminKpiVerified: 'Tin đã xác thực',
+    adminKpiPayments: 'Giao dịch thanh toán',
   },
   en: {
     loadingPortal: 'Loading NESTRA workspace...',
@@ -200,13 +316,13 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     clearFilters: 'Clear filters',
     navFind: 'Find Rentals',
     navMap: 'Map',
-    navVideo: 'Videos',
+    navVideo: 'Short Videos',
     navRoommate: 'Roommates',
     navGuide: 'Guides',
-    navHost: 'For Hosts',
+    navHost: 'Hosts',
     navOwner: 'Owners',
     navBroker: 'Brokers',
-    navTenant: 'Resident Portal',
+    navTenant: 'Residents',
     navBookings: 'My Viewings',
     navTourPlanner: 'Tour Planner',
     navAdmin: 'Admin Console',
@@ -217,11 +333,12 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     menuOpen: 'Open menu',
     menuClose: 'Close menu',
     heroHeadline: 'Smarter Homes. Better Living.',
-    heroSubheadline: 'Discover rooms, apartments, and houses with transparent monthly costs and verified real-time availability.',
+    heroSubheadline:
+      'Discover rooms, apartments, and houses with transparent monthly costs and verified real-time availability.',
     heroAI: 'Find with AI',
     heroMap: 'Map',
     heroNearMe: 'Near Me',
-    heroPlaceholder: 'Location, university (UEH, Bach Khoa...), district...',
+    heroPlaceholder: 'Location, university, district, or ward...',
     heroRecent: 'Recent searches',
     heroBudgetRent: 'Base Rent',
     heroBudgetTotal: 'Total/month',
@@ -229,22 +346,9 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     heroBudgetPlaceholder: 'Max (M VND)',
     heroSearchBtn: 'Search',
     heroPopularAreas: 'Popular areas:',
-    heroPeople: (n) => (n === 1 ? '1 person' : `${n} people`),
-    categories: {
-      all: 'All',
-      'phong-tro': 'Rooms',
-      'nha-nguyen-can': 'Houses',
-      'can-ho': 'Apartments / Studio',
-      'o-ghep': 'Shared / Roommates',
-    },
     feedMyListings: 'Your Published Listings',
     feedSearchResults: 'Search Results',
     feedLatest: 'Latest Rentals',
-    feedRentIn: (p) => `Rentals in ${p}`,
-    feedSubtitle: (count, needsConfirm) =>
-      `Showing ${count} matching ${count === 1 ? 'unit' : 'units'}${
-        needsConfirm > 0 ? ` · ${needsConfirm} need fee confirmation` : ''
-      } · Auto-hides unconfirmed >7 days`,
     btnMap: 'Map',
     btnFilter: 'Filters',
     sortNewest: 'Newest & recently confirmed',
@@ -263,8 +367,18 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     emptyDesc: 'Try increasing your budget, clearing filters, or switching to Map view to explore nearby areas.',
     emptyBtn: 'View all rentals',
     needsConfirmNotice:
-      'These units are missing electricity, water, internet, or parking details needed to confirm total monthly budget — please verify with the host before booking.',
-    compareLabel: (count) => `Compare ${count}/5 units`,
+      'These units are missing electricity, water, internet, or parking details needed to confirm your total monthly budget — please confirm with the host before booking.',
+    cardVerified: 'Verified',
+    cardRemoveCompare: 'Remove from compare',
+    cardAddCompare: 'Add to compare',
+    cardUnsave: 'Remove from saved',
+    cardSave: 'Save listing',
+    cardNeedsReconfirm: 'Needs reconfirmation',
+    cardAvailable: 'Available',
+    cardAvailableSoon: 'Available soon',
+    cardNextPhoto: 'Next photo',
+    cardIncompleteFees: 'Incomplete fee info',
+    cardBookViewing: 'Book Viewing',
     compareView: 'View comparison',
     footerEcosystem: 'Ecosystem',
     footerAreas: 'Featured Cities',
@@ -272,20 +386,409 @@ export const TRANSLATIONS: Record<AppLang, Translations> = {
     footerGuideCenter: 'Guide Center',
     footerFreePost: 'Post a Free Listing',
     footerTourPlan: 'Viewing Tour Planner',
+    footerEcoHome: 'NESTRA Home',
+    footerEcoMaps: 'NESTRA Maps',
+    footerEcoAI: 'NESTRA AI',
+    footerEcoHost: 'NESTRA Host',
+    footerEcoERP: 'NESTRA Operator ERP',
+    footerEcoOwner: 'NESTRA Owner Portal',
+    footerEcoBroker: 'NESTRA Broker Portal',
+    footerEcoLiving: 'NESTRA Living',
     footerDemoNote: 'Local Demo Mode · HCMC · Hanoi · Da Nang · Hue',
-    hostSubtitle: 'Host · Operations Scope (DEMO)',
+    hostSubtitle: 'Host · Operations Scope (Demo)',
     hostTitle: 'Host Operations Dashboard',
-    hostAllBuildings: (c) => `All buildings (${c})`,
-    hostBtnERP: 'ERP V1.3',
+    hostBtnERP: 'Operator ERP',
     hostTabOverview: 'Overview',
-    hostTabRooms: (n) => `Rooms (${n})`,
-    hostTabBookings: (n) => `Viewings (${n})`,
-    hostTabContracts: (n) => `Contracts (${n})`,
     hostTabInvoices: 'Invoices & Billing',
-    hostTabMaintenance: (n) => `Maintenance (${n})`,
+    hostSelectBuildingAria: 'Select building',
     ownerPortalTitle: 'Owner Portal',
     ownerPortalBadge: 'Privacy-scoped view',
+    ownerEmptyDesc:
+      'This account is not linked to any Owner profile yet. Please switch to a demo Owner account.',
+    ownerPrivacyBanner:
+      'Two-way privacy: Fixed Master Lease agreements never expose operator internal margins, broker commissions, or private tenant details.',
+    ownerCodeLabel: 'Owner code',
+    ownerTabOverview: 'Overview',
+    ownerTabAgreements: 'Leases & Agreements',
+    ownerTabPayments: 'Payments & Deposits',
+    ownerTabSettlements: 'Settlements',
+    ownerTabDocuments: 'Documents',
     brokerPortalTitle: 'Broker Portal',
-    erpTitle: 'Operator ERP V1.3',
+    brokerEmptyDesc:
+      'Please switch to a demo Broker account to access authorized inventory, lead protection, and commission tracking.',
+    brokerTabDashboard: 'Overview',
+    brokerCopyLink: 'Copy Link',
+    brokerCopied: 'Copied',
+    erpSubtitle: 'NESTRA · Rental Operator ERP (Demo)',
+    erpTitle: 'Owners, Master Leases, Brokers & Finance Management',
+    erpBackHost: '← Back to Host Portal',
+    erpNavExecutive: 'Executive',
+    erpNavOwners: 'Owners',
+    erpNavMasterLeases: 'Master Leases',
+    erpNavBrokers: 'Brokers & Commissions',
+    erpNavPayables: 'Accounts Payable',
+    erpNavFinance: 'Cash Flow & Deposits',
+    erpNavCapex: 'CAPEX Renovations',
+    erpNavReports: 'Financial Reports',
+    erpNavAI: 'Operator AI',
+    adminTitle: 'System & Unified Data Administration',
+    adminBadge: 'Super Admin',
+    adminTabSystem: 'Features & Integrations',
+    adminTabMarketplace: 'Marketplace',
+    adminTabVerify: 'Verification Review',
+    adminTabBrand: 'Branding',
+    adminTabLanguages: 'Languages & Auto-Translate',
+    adminTabData: 'Backup & Migration',
+    adminFlagHeading: 'Feature Flags',
+    adminKpiOrgs: 'Organizations / Buildings',
+    adminKpiRooms: 'Total Rooms',
+    adminKpiContracts: 'Contracts',
+    adminKpiVerified: 'Verified Listings',
+    adminKpiPayments: 'Payment Transactions',
   },
+};
+
+export const ALL_TRANSLATION_KEYS: string[] = Array.from(
+  new Set([...Object.keys(FLAT_TRANSLATIONS.vi), ...Object.keys(FLAT_TRANSLATIONS.en)])
+).sort();
+
+export function buildTranslations(
+  lang: AppLang,
+  overrides: Partial<Record<string, string>> = {}
+): Translations {
+  const base = FLAT_TRANSLATIONS[lang];
+  const pick = (key: string): string => {
+    const custom = overrides[key];
+    if (typeof custom === 'string' && custom.trim().length > 0) return custom;
+    return base[key] ?? '';
+  };
+
+  if (lang === 'en') {
+    return {
+      loadingPortal: pick('loadingPortal'),
+      loadingMap: pick('loadingMap'),
+      backHome: pick('backHome'),
+      reset: pick('reset'),
+      clearFilters: pick('clearFilters'),
+      navFind: pick('navFind'),
+      navMap: pick('navMap'),
+      navVideo: pick('navVideo'),
+      navRoommate: pick('navRoommate'),
+      navGuide: pick('navGuide'),
+      navHost: pick('navHost'),
+      navOwner: pick('navOwner'),
+      navBroker: pick('navBroker'),
+      navTenant: pick('navTenant'),
+      navBookings: pick('navBookings'),
+      navTourPlanner: pick('navTourPlanner'),
+      navAdmin: pick('navAdmin'),
+      navSaved: pick('navSaved'),
+      navAccount: pick('navAccount'),
+      navExplore: pick('navExplore'),
+      ctaPostListing: pick('ctaPostListing'),
+      menuOpen: pick('menuOpen'),
+      menuClose: pick('menuClose'),
+      heroHeadline: pick('heroHeadline'),
+      heroSubheadline: pick('heroSubheadline'),
+      heroAI: pick('heroAI'),
+      heroMap: pick('heroMap'),
+      heroNearMe: pick('heroNearMe'),
+      heroPlaceholder: pick('heroPlaceholder'),
+      heroRecent: pick('heroRecent'),
+      heroBudgetRent: pick('heroBudgetRent'),
+      heroBudgetTotal: pick('heroBudgetTotal'),
+      heroBudgetPerson: pick('heroBudgetPerson'),
+      heroBudgetPlaceholder: pick('heroBudgetPlaceholder'),
+      heroSearchBtn: pick('heroSearchBtn'),
+      heroPopularAreas: pick('heroPopularAreas'),
+      heroPeople: (n) => (n === 1 ? '1 person' : `${n} people`),
+      categories: {
+        all: 'All',
+        'phong-tro': 'Rooms',
+        'nha-nguyen-can': 'Houses',
+        'can-ho': 'Apartments / Studio',
+        'o-ghep': 'Shared / Roommates',
+      },
+      feedMyListings: pick('feedMyListings'),
+      feedSearchResults: pick('feedSearchResults'),
+      feedLatest: pick('feedLatest'),
+      feedRentIn: (p) => `Rentals in ${p}`,
+      feedSubtitle: (count, needsConfirm) =>
+        `Showing ${count} matching ${count === 1 ? 'unit' : 'units'}${
+          needsConfirm > 0 ? ` · ${needsConfirm} need fee confirmation` : ''
+        } · Auto-hides unconfirmed >7 days`,
+      btnMap: pick('btnMap'),
+      btnFilter: pick('btnFilter'),
+      sortNewest: pick('sortNewest'),
+      sortConfirmed: pick('sortConfirmed'),
+      sortPriceAsc: pick('sortPriceAsc'),
+      sortPriceDesc: pick('sortPriceDesc'),
+      sortTotalCostAsc: pick('sortTotalCostAsc'),
+      sortAreaDesc: pick('sortAreaDesc'),
+      sortDistanceAsc: pick('sortDistanceAsc'),
+      filterVerified: pick('filterVerified'),
+      filterAvailable: pick('filterAvailable'),
+      filterPet: pick('filterPet'),
+      filterCompleteCost: pick('filterCompleteCost'),
+      filterAmenities: pick('filterAmenities'),
+      emptyTitle: pick('emptyTitle'),
+      emptyDesc: pick('emptyDesc'),
+      emptyBtn: pick('emptyBtn'),
+      needsConfirmNotice: pick('needsConfirmNotice'),
+      cardVerified: pick('cardVerified'),
+      cardRemoveCompare: pick('cardRemoveCompare'),
+      cardAddCompare: pick('cardAddCompare'),
+      cardUnsave: pick('cardUnsave'),
+      cardSave: pick('cardSave'),
+      cardNeedsReconfirm: pick('cardNeedsReconfirm'),
+      cardAvailable: pick('cardAvailable'),
+      cardAvailableSoon: pick('cardAvailableSoon'),
+      cardMatchScore: (score) => `${score}% match`,
+      cardNextPhoto: pick('cardNextPhoto'),
+      cardIncompleteFees: pick('cardIncompleteFees'),
+      cardTotalEst: (amount) => `Est. total ~${amount}`,
+      cardMaxOccupants: (n) => (n === 1 ? 'Max 1 person' : `Max ${n} people`),
+      cardBookViewing: pick('cardBookViewing'),
+      compareLabel: (count) => `Compare ${count}/5 units`,
+      compareView: pick('compareView'),
+      footerEcosystem: pick('footerEcosystem'),
+      footerAreas: pick('footerAreas'),
+      footerSupport: pick('footerSupport'),
+      footerGuideCenter: pick('footerGuideCenter'),
+      footerFreePost: pick('footerFreePost'),
+      footerTourPlan: pick('footerTourPlan'),
+      footerEcoHome: pick('footerEcoHome'),
+      footerEcoMaps: pick('footerEcoMaps'),
+      footerEcoAI: pick('footerEcoAI'),
+      footerEcoHost: pick('footerEcoHost'),
+      footerEcoERP: pick('footerEcoERP'),
+      footerEcoOwner: pick('footerEcoOwner'),
+      footerEcoBroker: pick('footerEcoBroker'),
+      footerEcoLiving: pick('footerEcoLiving'),
+      footerDemoNote: pick('footerDemoNote'),
+      hostSubtitle: pick('hostSubtitle'),
+      hostTitle: pick('hostTitle'),
+      hostAllBuildings: (c) => `All buildings (${c})`,
+      hostBtnERP: pick('hostBtnERP'),
+      hostTabOverview: pick('hostTabOverview'),
+      hostTabRooms: (n) => `Rooms (${n})`,
+      hostTabBookings: (n) => `Viewings (${n})`,
+      hostTabContracts: (n) => `Contracts (${n})`,
+      hostTabInvoices: pick('hostTabInvoices'),
+      hostTabMaintenance: (n) => `Maintenance (${n})`,
+      hostSelectBuildingAria: pick('hostSelectBuildingAria'),
+      ownerPortalTitle: pick('ownerPortalTitle'),
+      ownerPortalBadge: pick('ownerPortalBadge'),
+      ownerEmptyDesc: pick('ownerEmptyDesc'),
+      ownerPrivacyBanner: pick('ownerPrivacyBanner'),
+      ownerCodeLabel: pick('ownerCodeLabel'),
+      ownerTabOverview: pick('ownerTabOverview'),
+      ownerTabProperties: (n) => `Properties (${n})`,
+      ownerTabAgreements: pick('ownerTabAgreements'),
+      ownerTabPayments: pick('ownerTabPayments'),
+      ownerTabSettlements: pick('ownerTabSettlements'),
+      ownerTabDocuments: pick('ownerTabDocuments'),
+      brokerPortalTitle: pick('brokerPortalTitle'),
+      brokerEmptyDesc: pick('brokerEmptyDesc'),
+      brokerTabDashboard: pick('brokerTabDashboard'),
+      brokerTabInventory: (n) => `Inventory (${n})`,
+      brokerTabLeads: (n) => `Leads (${n})`,
+      brokerTabCommissions: (n) => `Commissions (${n})`,
+      brokerCopyLink: pick('brokerCopyLink'),
+      brokerCopied: pick('brokerCopied'),
+      erpSubtitle: pick('erpSubtitle'),
+      erpTitle: pick('erpTitle'),
+      erpBackHost: pick('erpBackHost'),
+      erpNavExecutive: pick('erpNavExecutive'),
+      erpNavOwners: pick('erpNavOwners'),
+      erpNavMasterLeases: pick('erpNavMasterLeases'),
+      erpNavBrokers: pick('erpNavBrokers'),
+      erpNavPayables: pick('erpNavPayables'),
+      erpNavFinance: pick('erpNavFinance'),
+      erpNavCapex: pick('erpNavCapex'),
+      erpNavReports: pick('erpNavReports'),
+      erpNavAI: pick('erpNavAI'),
+      adminTitle: pick('adminTitle'),
+      adminBadge: pick('adminBadge'),
+      adminTabSystem: pick('adminTabSystem'),
+      adminTabMarketplace: pick('adminTabMarketplace'),
+      adminTabVerify: pick('adminTabVerify'),
+      adminTabIntegrity: (e, w) => `Integrity (${e}) · Warnings (${w})`,
+      adminTabBrand: pick('adminTabBrand'),
+      adminTabLanguages: pick('adminTabLanguages'),
+      adminTabData: pick('adminTabData'),
+      adminFlagHeading: pick('adminFlagHeading'),
+      adminKpiOrgs: pick('adminKpiOrgs'),
+      adminKpiRooms: pick('adminKpiRooms'),
+      adminKpiContracts: pick('adminKpiContracts'),
+      adminKpiVerified: pick('adminKpiVerified'),
+      adminKpiPayments: pick('adminKpiPayments'),
+    };
+  }
+
+  return {
+    loadingPortal: pick('loadingPortal'),
+    loadingMap: pick('loadingMap'),
+    backHome: pick('backHome'),
+    reset: pick('reset'),
+    clearFilters: pick('clearFilters'),
+    navFind: pick('navFind'),
+    navMap: pick('navMap'),
+    navVideo: pick('navVideo'),
+    navRoommate: pick('navRoommate'),
+    navGuide: pick('navGuide'),
+    navHost: pick('navHost'),
+    navOwner: pick('navOwner'),
+    navBroker: pick('navBroker'),
+    navTenant: pick('navTenant'),
+    navBookings: pick('navBookings'),
+    navTourPlanner: pick('navTourPlanner'),
+    navAdmin: pick('navAdmin'),
+    navSaved: pick('navSaved'),
+    navAccount: pick('navAccount'),
+    navExplore: pick('navExplore'),
+    ctaPostListing: pick('ctaPostListing'),
+    menuOpen: pick('menuOpen'),
+    menuClose: pick('menuClose'),
+    heroHeadline: pick('heroHeadline'),
+    heroSubheadline: pick('heroSubheadline'),
+    heroAI: pick('heroAI'),
+    heroMap: pick('heroMap'),
+    heroNearMe: pick('heroNearMe'),
+    heroPlaceholder: pick('heroPlaceholder'),
+    heroRecent: pick('heroRecent'),
+    heroBudgetRent: pick('heroBudgetRent'),
+    heroBudgetTotal: pick('heroBudgetTotal'),
+    heroBudgetPerson: pick('heroBudgetPerson'),
+    heroBudgetPlaceholder: pick('heroBudgetPlaceholder'),
+    heroSearchBtn: pick('heroSearchBtn'),
+    heroPopularAreas: pick('heroPopularAreas'),
+    heroPeople: (n) => `${n} người`,
+    categories: {
+      all: 'Tất cả',
+      'phong-tro': 'Phòng trọ',
+      'nha-nguyen-can': 'Nhà nguyên căn',
+      'can-ho': 'Căn hộ / Studio',
+      'o-ghep': 'Ở ghép',
+    },
+    feedMyListings: pick('feedMyListings'),
+    feedSearchResults: pick('feedSearchResults'),
+    feedLatest: pick('feedLatest'),
+    feedRentIn: (p) => `Cho thuê tại ${p}`,
+    feedSubtitle: (count, needsConfirm) =>
+      `Hiển thị ${count} phòng phù hợp${
+        needsConfirm > 0 ? ` · ${needsConfirm} phòng cần xác nhận thêm phí` : ''
+      } · Tự ẩn tin quá 7 ngày chưa xác nhận`,
+    btnMap: pick('btnMap'),
+    btnFilter: pick('btnFilter'),
+    sortNewest: pick('sortNewest'),
+    sortConfirmed: pick('sortConfirmed'),
+    sortPriceAsc: pick('sortPriceAsc'),
+    sortPriceDesc: pick('sortPriceDesc'),
+    sortTotalCostAsc: pick('sortTotalCostAsc'),
+    sortAreaDesc: pick('sortAreaDesc'),
+    sortDistanceAsc: pick('sortDistanceAsc'),
+    filterVerified: pick('filterVerified'),
+    filterAvailable: pick('filterAvailable'),
+    filterPet: pick('filterPet'),
+    filterCompleteCost: pick('filterCompleteCost'),
+    filterAmenities: pick('filterAmenities'),
+    emptyTitle: pick('emptyTitle'),
+    emptyDesc: pick('emptyDesc'),
+    emptyBtn: pick('emptyBtn'),
+    needsConfirmNotice: pick('needsConfirmNotice'),
+    cardVerified: pick('cardVerified'),
+    cardRemoveCompare: pick('cardRemoveCompare'),
+    cardAddCompare: pick('cardAddCompare'),
+    cardUnsave: pick('cardUnsave'),
+    cardSave: pick('cardSave'),
+    cardNeedsReconfirm: pick('cardNeedsReconfirm'),
+    cardAvailable: pick('cardAvailable'),
+    cardAvailableSoon: pick('cardAvailableSoon'),
+    cardMatchScore: (score) => `${score}% phù hợp`,
+    cardNextPhoto: pick('cardNextPhoto'),
+    cardIncompleteFees: pick('cardIncompleteFees'),
+    cardTotalEst: (amount) => `Tổng ~${amount}`,
+    cardMaxOccupants: (n) => `Tối đa ${n} người`,
+    cardBookViewing: pick('cardBookViewing'),
+    compareLabel: (count) => `So sánh ${count}/5 phòng`,
+    compareView: pick('compareView'),
+    footerEcosystem: pick('footerEcosystem'),
+    footerAreas: pick('footerAreas'),
+    footerSupport: pick('footerSupport'),
+    footerGuideCenter: pick('footerGuideCenter'),
+    footerFreePost: pick('footerFreePost'),
+    footerTourPlan: pick('footerTourPlan'),
+    footerEcoHome: pick('footerEcoHome'),
+    footerEcoMaps: pick('footerEcoMaps'),
+    footerEcoAI: pick('footerEcoAI'),
+    footerEcoHost: pick('footerEcoHost'),
+    footerEcoERP: pick('footerEcoERP'),
+    footerEcoOwner: pick('footerEcoOwner'),
+    footerEcoBroker: pick('footerEcoBroker'),
+    footerEcoLiving: pick('footerEcoLiving'),
+    footerDemoNote: pick('footerDemoNote'),
+    hostSubtitle: pick('hostSubtitle'),
+    hostTitle: pick('hostTitle'),
+    hostAllBuildings: (c) => `Tất cả tòa nhà (${c})`,
+    hostBtnERP: pick('hostBtnERP'),
+    hostTabOverview: pick('hostTabOverview'),
+    hostTabRooms: (n) => `Phòng (${n})`,
+    hostTabBookings: (n) => `Lịch xem (${n})`,
+    hostTabContracts: (n) => `Hợp đồng (${n})`,
+    hostTabInvoices: pick('hostTabInvoices'),
+    hostTabMaintenance: (n) => `Bảo trì (${n})`,
+    hostSelectBuildingAria: pick('hostSelectBuildingAria'),
+    ownerPortalTitle: pick('ownerPortalTitle'),
+    ownerPortalBadge: pick('ownerPortalBadge'),
+    ownerEmptyDesc: pick('ownerEmptyDesc'),
+    ownerPrivacyBanner: pick('ownerPrivacyBanner'),
+    ownerCodeLabel: pick('ownerCodeLabel'),
+    ownerTabOverview: pick('ownerTabOverview'),
+    ownerTabProperties: (n) => `Bất động sản (${n})`,
+    ownerTabAgreements: pick('ownerTabAgreements'),
+    ownerTabPayments: pick('ownerTabPayments'),
+    ownerTabSettlements: pick('ownerTabSettlements'),
+    ownerTabDocuments: pick('ownerTabDocuments'),
+    brokerPortalTitle: pick('brokerPortalTitle'),
+    brokerEmptyDesc: pick('brokerEmptyDesc'),
+    brokerTabDashboard: pick('brokerTabDashboard'),
+    brokerTabInventory: (n) => `Kho phòng (${n})`,
+    brokerTabLeads: (n) => `Khách hàng (${n})`,
+    brokerTabCommissions: (n) => `Hoa hồng (${n})`,
+    brokerCopyLink: pick('brokerCopyLink'),
+    brokerCopied: pick('brokerCopied'),
+    erpSubtitle: pick('erpSubtitle'),
+    erpTitle: pick('erpTitle'),
+    erpBackHost: pick('erpBackHost'),
+    erpNavExecutive: pick('erpNavExecutive'),
+    erpNavOwners: pick('erpNavOwners'),
+    erpNavMasterLeases: pick('erpNavMasterLeases'),
+    erpNavBrokers: pick('erpNavBrokers'),
+    erpNavPayables: pick('erpNavPayables'),
+    erpNavFinance: pick('erpNavFinance'),
+    erpNavCapex: pick('erpNavCapex'),
+    erpNavReports: pick('erpNavReports'),
+    erpNavAI: pick('erpNavAI'),
+    adminTitle: pick('adminTitle'),
+    adminBadge: pick('adminBadge'),
+    adminTabSystem: pick('adminTabSystem'),
+    adminTabMarketplace: pick('adminTabMarketplace'),
+    adminTabVerify: pick('adminTabVerify'),
+    adminTabIntegrity: (e, w) => `Toàn vẹn (${e}) · Cảnh báo (${w})`,
+    adminTabBrand: pick('adminTabBrand'),
+    adminTabLanguages: pick('adminTabLanguages'),
+    adminTabData: pick('adminTabData'),
+    adminFlagHeading: pick('adminFlagHeading'),
+    adminKpiOrgs: pick('adminKpiOrgs'),
+    adminKpiRooms: pick('adminKpiRooms'),
+    adminKpiContracts: pick('adminKpiContracts'),
+    adminKpiVerified: pick('adminKpiVerified'),
+    adminKpiPayments: pick('adminKpiPayments'),
+  };
+}
+
+export const TRANSLATIONS: Record<AppLang, Translations> = {
+  vi: buildTranslations('vi'),
+  en: buildTranslations('en'),
 };

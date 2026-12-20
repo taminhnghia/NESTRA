@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { Heart, Play, ShieldCheck, Home, MapPin, Star, Scale, Calendar, AlertCircle } from 'lucide-react';
 import type { RentalListing } from '../types/rental';
 import type { MarketplaceListingView, UserCostProfile } from '../types/domain';
-import { AMENITY_LABELS, CATEGORY_LABELS, formatPricePerMonth, formatShortPrice } from '../utils/format';
+import { formatPricePerMonth, formatShortPrice } from '../utils/format';
 import { calculateListingTrueCost, DEFAULT_USER_COST_PROFILE } from '../services/costCalculatorService';
 import { formatStraightLineDistance } from '../services/locationService';
+import { useLanguage } from '../contexts/LanguageContext';
+import { formatPostedLabel, getAmenityLabel, getCategoryLabel, getCityLabel } from '../i18n/labels';
+import { getLocalizedDistrict, getLocalizedListingTitle } from '../i18n/content';
 
 interface ListingCardProps {
   listing: MarketplaceListingView | RentalListing;
@@ -37,6 +40,7 @@ export function ListingCard({
   onBook,
   onHover,
 }: ListingCardProps) {
+  const { lang, t } = useLanguage();
   const [imgFailed, setImgFailed] = useState(false);
   const [activePhoto, setActivePhoto] = useState(0);
 
@@ -64,7 +68,7 @@ export function ListingCard({
         {!imgFailed && currentImg ? (
           <img
             src={currentImg}
-            alt={listing.title}
+            alt={getLocalizedListingTitle(listing.id, listing.title, lang)}
             loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
@@ -73,7 +77,7 @@ export function ListingCard({
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-[#E5F8F2] text-[#102A43] px-4 text-center">
             <Home className="w-8 h-8 mb-2 text-[#007F64]/70" aria-hidden="true" />
-            <span className="text-xs font-medium">{listing.district}</span>
+            <span className="text-xs font-medium">{getLocalizedDistrict(listing.district, lang)}</span>
           </div>
         )}
 
@@ -82,13 +86,13 @@ export function ListingCard({
           {listing.verified && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#102A43]/90 text-white text-[11px] font-semibold">
               <ShieldCheck className="w-3 h-3 text-[#00A982]" />
-              Đã xác thực
+              {t.cardVerified}
             </span>
           )}
           {listing.hasVideoReview && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FF6846] text-white text-[11px] font-semibold">
               <Play className="w-3 h-3 fill-white" />
-              {listing.videoDuration || 'Video'}
+              {listing.videoDuration || (lang === 'en' ? 'Video' : 'Video ngắn')}
             </span>
           )}
         </div>
@@ -102,7 +106,7 @@ export function ListingCard({
                 e.stopPropagation();
                 onToggleCompare(listing.id);
               }}
-              aria-label={isCompared ? 'Bỏ so sánh' : 'Thêm vào so sánh'}
+              aria-label={isCompared ? t.cardRemoveCompare : t.cardAddCompare}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
                 isCompared ? 'bg-[#00A982] text-white' : 'bg-white/95 hover:bg-white text-[#102A43]'
               }`}
@@ -116,7 +120,7 @@ export function ListingCard({
               e.stopPropagation();
               onToggleSave(listing.id);
             }}
-            aria-label={isSaved ? 'Bỏ lưu tin này' : 'Lưu tin yêu thích'}
+            aria-label={isSaved ? t.cardUnsave : t.cardSave}
             aria-pressed={isSaved}
             className="w-8 h-8 rounded-full bg-white/95 hover:bg-white flex items-center justify-center transition-colors shadow-sm cursor-pointer"
           >
@@ -134,18 +138,18 @@ export function ListingCard({
             {isAgeing ? (
               <span className="inline-flex items-center gap-1 font-medium text-amber-200">
                 <AlertCircle className="w-3 h-3" />
-                Cần xác nhận lại
+                {t.cardNeedsReconfirm}
               </span>
             ) : mp?.roomStatus === 'AVAILABLE' ? (
-              <span className="font-medium text-[#A7F3D0]">Còn trống</span>
+              <span className="font-medium text-[#A7F3D0]">{t.cardAvailable}</span>
             ) : mp?.roomStatus === 'AVAILABLE_SOON' ? (
-              <span className="font-medium text-amber-200">Sắp trống</span>
+              <span className="font-medium text-amber-200">{t.cardAvailableSoon}</span>
             ) : null}
           </div>
           <div className="flex items-center gap-1.5">
             {aiMatchScore !== undefined && (
               <span className="px-1.5 py-0.5 rounded bg-[#00A982] font-bold tabular-nums">
-                {aiMatchScore}% phù hợp
+                {t.cardMatchScore(aiMatchScore)}
               </span>
             )}
             {listing.images.length > 1 && (
@@ -153,7 +157,7 @@ export function ListingCard({
                 type="button"
                 onClick={handleNextPhoto}
                 className="px-1.5 py-0.5 rounded bg-black/50 hover:bg-black/70 tabular-nums cursor-pointer"
-                aria-label="Xem ảnh tiếp theo"
+                aria-label={t.cardNextPhoto}
               >
                 {activePhoto + 1}/{listing.images.length}
               </button>
@@ -167,14 +171,22 @@ export function ListingCard({
         {/* 08 & 09. Base rent + True estimated monthly cost */}
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-[17px] font-extrabold text-[#102A43] tabular-nums">
-            {formatPricePerMonth(listing.price)}
+            {lang === 'en'
+              ? `${new Intl.NumberFormat('en-US').format(listing.price)} VND/mo`
+              : formatPricePerMonth(listing.price)}
           </div>
           {trueCost && (
             <div className="text-[11px] text-[#64748B] text-right tabular-nums whitespace-nowrap">
               {trueCost.hasIncompleteInfo ? (
-                <span className="text-amber-700 font-medium">Chưa đủ thông tin phí</span>
+                <span className="text-amber-700 font-medium">{t.cardIncompleteFees}</span>
               ) : (
-                <span>Tổng ~{formatShortPrice(trueCost.monthlyEstimatedTotal)}</span>
+                <span>
+                  {t.cardTotalEst(
+                    lang === 'en'
+                      ? `${(trueCost.monthlyEstimatedTotal / 1_000_000).toFixed(1)}M VND`
+                      : formatShortPrice(trueCost.monthlyEstimatedTotal)
+                  )}
+                </span>
               )}
             </div>
           )}
@@ -190,7 +202,7 @@ export function ListingCard({
             }}
             className="text-left cursor-pointer focus:outline-none"
           >
-            {listing.title}
+            {getLocalizedListingTitle(listing.id, listing.title, lang)}
           </button>
         </h3>
 
@@ -198,21 +210,21 @@ export function ListingCard({
         <div className="flex items-center gap-1 text-xs text-[#64748B] truncate">
           <MapPin className="w-3.5 h-3.5 text-[#00A982] shrink-0" />
           <span className="truncate">
-            {listing.district}, {listing.city === 'TP. Hồ Chí Minh' ? 'TP. HCM' : listing.city === 'Thừa Thiên Huế' ? 'Huế' : listing.city}
+            {getLocalizedDistrict(listing.district, lang)}, {getCityLabel(listing.city, lang, true)}
           </span>
           {distText && <span className="text-[#007F64] font-medium shrink-0">· {distText}</span>}
         </div>
 
         {/* 12, 13, 14. Area, occupants & top amenities */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[#475569] tabular-nums">
-          <span>{CATEGORY_LABELS[listing.category]}</span>
+          <span>{getCategoryLabel(listing.category, lang)}</span>
           <span aria-hidden="true">·</span>
           <span>{listing.area} m²</span>
           <span aria-hidden="true">·</span>
-          <span>Tối đa {listing.maxOccupants} người</span>
+          <span>{t.cardMaxOccupants(listing.maxOccupants)}</span>
           {listing.amenities.slice(0, 2).map((a) => (
             <span key={a} className="text-[#64748B]">
-              · {AMENITY_LABELS[a]}
+              · {getAmenityLabel(a, lang)}
             </span>
           ))}
         </div>
@@ -226,7 +238,7 @@ export function ListingCard({
                 {reviewAverage.toFixed(1)} ({reviewCount})
               </span>
             ) : null}
-            <span className="truncate">{listing.postedLabel}</span>
+            <span className="truncate">{formatPostedLabel(listing.postedLabel, lang)}</span>
           </div>
           {onBook && (
             <button
@@ -238,7 +250,7 @@ export function ListingCard({
               className="h-7 px-2.5 rounded-lg bg-[#E5F8F2] hover:bg-[#00A982] text-[#007F64] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
             >
               <Calendar className="w-3 h-3" />
-              Đặt lịch
+              {t.cardBookViewing}
             </button>
           )}
         </div>

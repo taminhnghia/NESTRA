@@ -43,7 +43,7 @@ export function Header({
   onResetHome,
 }: HeaderProps) {
   const { db, currentUser } = useAppStore();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const canAccessAdmin = hasPermission(currentUser, 'admin:access');
   const canAccessOwner = hasRole(currentUser, ['property_owner', 'landlord', 'admin', 'super_admin']);
@@ -67,13 +67,13 @@ export function Header({
             onResetHome();
           }}
           className="whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A982] rounded-md px-1 -ml-1"
-          aria-label={`Trang chủ ${brandName}`}
+          aria-label={lang === 'en' ? `${brandName} home` : `Trang chủ ${brandName}`}
         >
           <BrandLogo variant="light" label={brandName} />
         </button>
 
         {/* Zone 2: Clean public navigation (no unauthorized admin links) */}
-        <nav aria-label="Điều hướng chính" className="hidden lg:flex items-center gap-5">
+        <nav aria-label={lang === 'en' ? 'Primary navigation' : 'Điều hướng chính'} className="hidden lg:flex items-center gap-5">
           <button type="button" onClick={() => onNavigate('home')} className={navBtn(currentView === 'home')}>
             {t.navFind}
           </button>
@@ -117,7 +117,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onNavigate('saved')}
-            aria-label="Phòng yêu thích"
+            aria-label={t.navSaved}
             className="hidden sm:inline-flex relative items-center justify-center w-9 h-9 rounded-lg text-[#334155] hover:bg-[#E5F8F2] hover:text-[#007F64] transition-colors cursor-pointer"
           >
             <Heart className={`w-4 h-4 ${currentView === 'saved' ? 'fill-[#FF6846] text-[#FF6846]' : ''}`} />

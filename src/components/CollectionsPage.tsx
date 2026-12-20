@@ -2,6 +2,7 @@ import { ArrowLeft, MapPin } from 'lucide-react';
 import type { Landmark, MarketplaceListingView, RentalCollection, UserCostProfile } from '../types/domain';
 import { executeMarketplaceSearch } from '../services/searchService';
 import { resolveCollectionListings } from '../services/collectionService';
+import { useLanguage } from '../contexts/LanguageContext';
 import { ListingCard } from './ListingCard';
 
 interface CollectionsPageProps {
@@ -45,6 +46,7 @@ export function CollectionsPage({
   onToggleCompare,
   onOpenOnMap,
 }: CollectionsPageProps) {
+  const { lang } = useLanguage();
   const results =
     mode === 'collection' && collection
       ? resolveCollectionListings(collection, listings, { landmarks, costProfile, synonyms }).map((listing) => ({
@@ -72,7 +74,7 @@ export function CollectionsPage({
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#102A43] hover:text-[#007F64] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          Trang chủ
+          {lang === 'en' ? 'Home' : 'Trang chủ'}
         </button>
         <button
           type="button"
@@ -80,7 +82,7 @@ export function CollectionsPage({
           className="h-9 px-3.5 rounded-lg bg-[#E5F8F2] text-[#007F64] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
           <MapPin className="w-3.5 h-3.5" />
-          Xem trên bản đồ
+          {lang === 'en' ? 'View on map' : 'Xem trên bản đồ'}
         </button>
       </div>
 
@@ -88,7 +90,9 @@ export function CollectionsPage({
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#102A43]">{title}</h1>
         <p className="text-sm text-[#475569] max-w-3xl">{description}</p>
         <div className="text-xs text-[#007F64] font-semibold tabular-nums pt-1">
-          {results.length} phòng đang phù hợp theo dữ liệu trực tiếp
+          {lang === 'en'
+            ? `${results.length} matching ${results.length === 1 ? 'unit' : 'units'} from live data`
+            : `${results.length} phòng đang phù hợp theo dữ liệu trực tiếp`}
         </div>
       </div>
 
@@ -111,7 +115,9 @@ export function CollectionsPage({
         </div>
       ) : (
         <div className="bg-white border border-[#E2E8F0] rounded-2xl p-12 text-center text-sm text-[#64748B]">
-          Hiện chưa có phòng nào khớp hoàn toàn tiêu chí của bộ sưu tập này.
+          {lang === 'en'
+            ? 'No rentals currently match all criteria in this collection.'
+            : 'Hiện chưa có phòng nào khớp hoàn toàn tiêu chí của bộ sưu tập này.'}
         </div>
       )}
     </div>

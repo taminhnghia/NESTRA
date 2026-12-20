@@ -14,8 +14,14 @@ import {
 } from 'lucide-react';
 import type { Landmark, MapBounds, MarketplaceListingView, SearchFilter, UserCostProfile } from '../../types/domain';
 import { executeMarketplaceSearch } from '../../services/searchService';
-import { formatStraightLineDistance } from '../../services/locationService';
-import { formatShortPrice } from '../../utils/format';
+import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  formatDistanceLocalized,
+  formatShortPriceLocalized,
+  getLocalizedDistrict,
+  getLocalizedLandmarkName,
+  getLocalizedListingTitle,
+} from '../../i18n/content';
 import { ListingCard } from '../ListingCard';
 
 export interface MapProviderConfig {
@@ -97,6 +103,7 @@ export default function SmartMapPage({
   onBookListing,
   onBackToList,
 }: SmartMapPageProps) {
+  const { lang, tr } = useLanguage();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
@@ -134,7 +141,6 @@ export default function SmartMapPage({
     onFilterChange(next);
   };
 
-  // Initialize Leaflet map once
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
     const defaultLat = activeLandmark?.latitude ?? 10.7769;
@@ -184,7 +190,6 @@ export default function SmartMapPage({
     };
   }, []);
 
-  // Recenter when landmark or explicit lat/lng changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -195,14 +200,12 @@ export default function SmartMapPage({
     }
   }, [activeLandmark, filter.latitude, filter.longitude]);
 
-  // Resize map on fullscreen toggle
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     window.setTimeout(() => map.invalidateSize(), 120);
   }, [fullscreen]);
 
-  // Sync markers, clusters & radius circle
   useEffect(() => {
     const map = mapRef.current;
     const layer = markerLayerRef.current;
@@ -227,9 +230,10 @@ export default function SmartMapPage({
     }
 
     if (activeLandmark?.latitude && activeLandmark?.longitude) {
+      const landmarkLabel = getLocalizedLandmarkName(activeLandmark, lang).slice(0, 24);
       const lmIcon = L.divIcon({
         className: 'nestra-price-marker',
-        html: `<div style="background:#102A43;color:#fff;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;border:2px solid #00A982;box-shadow:0 3px 10px rgba(0,0,0,0.22);">📍 ${activeLandmark.campusLabel || activeLandmark.name.slice(0, 18)}</div>`,
+        html: `<div style="background:#102A43;color:#fff;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;border:2px solid #00A982;box-shadow:0 3px 10px rgba(0,0,0,0.22);">📍 ${landmarkLabel}</div>`,
         iconSize: [0, 0],
         iconAnchor: [0, 14],
       });
@@ -244,9 +248,13 @@ export default function SmartMapPage({
     for (const c of clusters) {
       if (c.items.length > 1) {
         const minP = Math.min(...c.items.map((x) => x.price));
+        const clusterText =
+          lang === 'en'
+            ? `${c.items.length} units · from ${formatShortPriceLocalized(minP, 'en')}`
+            : `${c.items.length} phòng · từ ${formatShortPriceLocalized(minP, 'vi')}`;
         const clusterIcon = L.divIcon({
           className: 'nestra-price-marker',
-          html: `<div class="nestra-price-pill" style="background:#102A43;color:#fff;border-color:#00A982;">${c.items.length} phòng · từ ${formatShortPrice(minP)}</div>`,
+          html: `<div class="nestra-price-pill" style="background:#102A43;color:#fff;border-color:#00A982;">${clusterText}</div>`,
           iconSize: [0, 0],
           iconAnchor: [0, 12],
         });
@@ -261,7 +269,7 @@ export default function SmartMapPage({
         const statusCls = item.isAgeing ? 'is-ageing' : isActive ? 'is-active' : item.verified ? 'is-verified' : '';
         const icon = L.divIcon({
           className: 'nestra-price-marker',
-          html: `<div class="nestra-price-pill ${statusCls}">${formatShortPrice(item.price)}</div>`,
+          html: `<div class="nestra-price-pill ${statusCls}">${formatShortPriceLocalized(item.price, lang)}</div>`,
           iconSize: [0, 0],
           iconAnchor: [0, 12],
         });
@@ -272,12 +280,17 @@ export default function SmartMapPage({
         marker.addTo(layer);
       }
     }
-  }, [mappableItems, zoom, hoveredId, selectedId, filter.latitude, filter.longitude, filter.radiusKm, activeLandmark]);
+  }, [mappableItems, zoom, hoveredId, selectedId, filter.latitude, filter.longitude, filter.radiusKm, activeLandmark, lang]);
 
   const handleGeolocate = () => {
     setGeoMessage(null);
     if (!navigator.geolocation) {
-      setGeoMessage('Trình duyệt không hỗ trợ định vị. Bạn có thể chọn trường đại học hoặc khu vực thủ công.');
+      setGeoMessage(
+        tr(
+          'Trình duyệt không hỗ trợ định vị. Bạn có thể chọn trường đại học hoặc khu vực thủ công.',
+          'Your browser does not support geolocation. Please choose a university or area manually.'
+        )
+      );
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -289,10 +302,20 @@ export default function SmartMapPage({
           radiusKm: filter.radiusKm || 5,
           bounds: undefined,
         });
-        setGeoMessage('Đã định vị khu vực gần bạn (khoảng cách đường chim bay).');
+        setGeoMessage(
+          tr(
+            'Đã định vị khu vực gần bạn (khoảng cách đường chim bay).',
+            'Centered near your location (straight-line distance).'
+          )
+        );
       },
       () => {
-        setGeoMessage('Bạn đã từ chối quyền định vị. Vui lòng chọn trường đại học hoặc kéo bản đồ để tìm.');
+        setGeoMessage(
+          tr(
+            'Bạn đã từ chối quyền định vị. Vui lòng chọn trường đại học hoặc kéo bản đồ để tìm.',
+            'Location permission denied. Please choose a landmark or pan the map to search.'
+          )
+        );
       },
       { timeout: 8000 }
     );
@@ -314,7 +337,7 @@ export default function SmartMapPage({
               onClick={onBackToList}
               className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#102A43] hover:bg-[#F5F7FA] cursor-pointer"
             >
-              ← Danh sách
+              ← {tr('Danh sách', 'List view')}
             </button>
             <div className="relative flex-1 min-w-[180px] max-w-xs">
               <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -322,7 +345,7 @@ export default function SmartMapPage({
                 type="text"
                 value={filter.keyword || ''}
                 onChange={(e) => updateFilter({ keyword: e.target.value || undefined })}
-                placeholder="Tìm quận, đường, tên tòa nhà..."
+                placeholder={tr('Tìm quận, đường, tên tòa nhà...', 'Search district, street, building...')}
                 className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#F5F7FA] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#00A982]"
               />
             </div>
@@ -338,13 +361,13 @@ export default function SmartMapPage({
                   bounds: undefined,
                 })
               }
-              aria-label="Chọn trường đại học hoặc mốc vị trí"
+              aria-label={tr('Chọn trường đại học hoặc mốc vị trí', 'Select a university or landmark')}
               className="h-9 px-2.5 rounded-lg bg-[#F5F7FA] border border-[#E2E8F0] text-xs text-[#0F172A] max-w-[220px] cursor-pointer"
             >
-              <option value="">Tất cả địa điểm mốc</option>
+              <option value="">{tr('Tất cả địa điểm mốc', 'All landmarks')}</option>
               {landmarks.map((lm) => (
                 <option key={lm.id} value={lm.id}>
-                  {lm.name}
+                  {getLocalizedLandmarkName(lm, lang)}
                 </option>
               ))}
             </select>
@@ -353,14 +376,14 @@ export default function SmartMapPage({
               <select
                 value={filter.radiusKm || 4}
                 onChange={(e) => updateFilter({ radiusKm: Number(e.target.value) })}
-                aria-label="Bán kính tìm kiếm"
+                aria-label={tr('Bán kính tìm kiếm', 'Search radius')}
                 className="h-9 px-2.5 rounded-lg bg-[#E5F8F2] border border-[#00A982]/30 text-xs font-semibold text-[#007F64] cursor-pointer"
               >
-                <option value={1}>Bán kính 1 km</option>
-                <option value={2}>Bán kính 2 km</option>
-                <option value={4}>Bán kính 4 km</option>
-                <option value={6}>Bán kính 6 km</option>
-                <option value={10}>Bán kính 10 km</option>
+                <option value={1}>{tr('Bán kính 1 km', 'Radius 1 km')}</option>
+                <option value={2}>{tr('Bán kính 2 km', 'Radius 2 km')}</option>
+                <option value={4}>{tr('Bán kính 4 km', 'Radius 4 km')}</option>
+                <option value={6}>{tr('Bán kính 6 km', 'Radius 6 km')}</option>
+                <option value={10}>{tr('Bán kính 10 km', 'Radius 10 km')}</option>
               </select>
             )}
 
@@ -370,7 +393,7 @@ export default function SmartMapPage({
               className="h-9 px-3 rounded-lg border border-[#E2E8F0] text-xs font-semibold text-[#102A43] hover:bg-[#F5F7FA] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              Lọc
+              {tr('Bộ lọc', 'Filters')}
             </button>
           </div>
 
@@ -381,12 +404,12 @@ export default function SmartMapPage({
               className="h-9 px-3 rounded-lg bg-[#E5F8F2] text-[#007F64] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#00A982] hover:text-white transition-colors"
             >
               <LocateFixed className="w-3.5 h-3.5" />
-              Vị trí gần tôi
+              {tr('Gần tôi', 'Near me')}
             </button>
             <button
               type="button"
               onClick={() => setFullscreen((p) => !p)}
-              aria-label={fullscreen ? 'Thu gọn bản đồ' : 'Mở toàn màn hình bản đồ'}
+              aria-label={fullscreen ? tr('Thu gọn bản đồ', 'Exit fullscreen') : tr('Mở toàn màn hình bản đồ', 'Fullscreen map')}
               className="h-9 w-9 rounded-lg border border-[#E2E8F0] text-[#102A43] flex items-center justify-center hover:bg-[#F5F7FA] cursor-pointer"
             >
               {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -403,7 +426,7 @@ export default function SmartMapPage({
                 onChange={(e) => updateFilter({ verifiedOnly: e.target.checked || undefined })}
                 className="accent-[#00A982]"
               />
-              Chỉ tin xác thực
+              {tr('Chỉ tin xác thực', 'Verified only')}
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -412,7 +435,7 @@ export default function SmartMapPage({
                 onChange={(e) => updateFilter({ availableOnly: e.target.checked || undefined })}
                 className="accent-[#00A982]"
               />
-              Còn trống ngay
+              {tr('Còn trống ngay', 'Available now')}
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -421,10 +444,10 @@ export default function SmartMapPage({
                 onChange={(e) => updateFilter({ petAllowed: e.target.checked || undefined })}
                 className="accent-[#00A982]"
               />
-              Cho nuôi thú cưng
+              {tr('Cho nuôi thú cưng', 'Pet-friendly')}
             </label>
             <label className="inline-flex items-center gap-1.5">
-              <span>Giá tối đa (tr):</span>
+              <span>{tr('Giá tối đa (triệu):', 'Max rent (M VND):')}</span>
               <input
                 type="number"
                 min={0}
@@ -434,7 +457,7 @@ export default function SmartMapPage({
                   const v = Number(e.target.value);
                   updateFilter({ minRent: 0, maxRent: v > 0 ? Math.round(v * 1_000_000) : undefined });
                 }}
-                placeholder="VD: 5"
+                placeholder={tr('VD: 5', 'e.g. 5')}
                 className="w-20 h-7 px-2 rounded border border-[#E2E8F0] tabular-nums"
               />
             </label>
@@ -447,7 +470,7 @@ export default function SmartMapPage({
                 }}
                 className="text-[#FF6846] font-semibold hover:underline cursor-pointer"
               >
-                Xóa bộ lọc
+                {tr('Xóa bộ lọc', 'Clear filters')}
               </button>
             )}
           </div>
@@ -469,14 +492,19 @@ export default function SmartMapPage({
         <aside className="hidden lg:flex lg:w-[440px] xl:w-[480px] flex-col border-r border-[#E2E8F0] bg-[#F5F7FA] overflow-y-auto max-h-[calc(100vh-8.5rem)] p-4 space-y-3">
           <div className="flex items-center justify-between text-xs text-[#64748B]">
             <span>
-              <strong className="text-[#102A43] tabular-nums">{searchResult.completeItems.length}</strong> phòng phù hợp ·{' '}
-              <span className="tabular-nums">{mappableItems.length}</span> có tọa độ Demo
+              <strong className="text-[#102A43] tabular-nums">{searchResult.completeItems.length}</strong>{' '}
+              {tr('phòng phù hợp', 'matching homes')} ·{' '}
+              <span className="tabular-nums">{mappableItems.length}</span>{' '}
+              {tr('có tọa độ mẫu', 'mapped')}
             </span>
-            <span className="text-[11px]">Khoảng cách: đường chim bay</span>
+            <span className="text-[11px]">{tr('Khoảng cách: đường chim bay', 'Distance: straight line')}</span>
           </div>
           {missingCoordCount > 0 && (
             <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
-              {missingCoordCount} phòng chưa có tọa độ nên không hiển thị ghim trên bản đồ.
+              {tr(
+                `${missingCoordCount} phòng chưa có tọa độ nên không hiển thị ghim trên bản đồ.`,
+                `${missingCoordCount} listing(s) lack coordinates and are hidden from map pins.`
+              )}
             </div>
           )}
           <div className="space-y-3">
@@ -501,7 +529,10 @@ export default function SmartMapPage({
             ))}
             {searchResult.completeItems.length === 0 && (
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-sm text-[#64748B]">
-                Không tìm thấy phòng phù hợp trong khu vực đang chọn. Hãy phóng nhỏ bản đồ hoặc mở rộng bán kính.
+                {tr(
+                  'Không tìm thấy phòng phù hợp trong khu vực đang chọn. Hãy thu nhỏ bản đồ hoặc mở rộng bán kính.',
+                  'No matching homes found in this area. Try zooming out or widening the search radius.'
+                )}
               </div>
             )}
           </div>
@@ -512,8 +543,11 @@ export default function SmartMapPage({
           <div ref={mapContainerRef} className="w-full h-full min-h-[460px] z-0" />
 
           {/* Demo GIS honesty badge */}
-          <div className="absolute top-3 left-3 z-[400] bg-white/95 backdrop-blur border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 text-[11px] text-[#334155] shadow-sm max-w-[280px]">
-            Tọa độ bản đồ ở chế độ <strong>Demo gần đúng</strong> · Khoảng cách tính theo đường chim bay (Haversine).
+          <div className="absolute top-3 left-3 z-[400] bg-white/95 backdrop-blur border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 text-[11px] text-[#334155] shadow-sm max-w-[290px]">
+            {tr(
+              'Tọa độ bản đồ ở chế độ mẫu gần đúng · Khoảng cách tính theo đường chim bay.',
+              'Map pins use approximate demo coordinates · Straight-line distance estimates.'
+            )}
           </div>
 
           {/* Search in current bounds CTA */}
@@ -527,7 +561,7 @@ export default function SmartMapPage({
               className="absolute top-3 right-3 z-[400] h-9 px-3.5 rounded-full bg-[#102A43] hover:bg-[#007F64] text-white text-xs font-semibold shadow-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              Tìm trong khu vực này
+              {tr('Tìm trong khu vực này', 'Search this area')}
             </button>
           )}
 
@@ -536,7 +570,11 @@ export default function SmartMapPage({
             <div className="absolute inset-x-4 bottom-24 z-[450] bg-white border border-amber-300 rounded-xl p-3 shadow-lg flex items-start gap-2.5 text-xs text-amber-900">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <strong>Không tải được nền bản đồ trực tuyến.</strong> Bạn vẫn có thể duyệt danh sách phòng đầy đủ và xem khoảng cách gần đúng ở chế độ Danh sách.
+                <strong>{tr('Không tải được nền bản đồ trực tuyến.', 'Unable to load online map tiles.')}</strong>{' '}
+                {tr(
+                  'Bạn vẫn có thể duyệt danh sách phòng đầy đủ và xem khoảng cách gần đúng ở chế độ Danh sách.',
+                  'You can still browse all listings and approximate distances in List view.'
+                )}
               </div>
             </div>
           )}
@@ -546,29 +584,31 @@ export default function SmartMapPage({
             <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-[340px] z-[420] bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl p-3 flex gap-3 items-start">
               <img
                 src={selectedEntry.listing.images[0]}
-                alt={selectedEntry.listing.title}
+                alt={getLocalizedListingTitle(selectedEntry.listing.id, selectedEntry.listing.title, lang)}
                 className="w-24 h-24 rounded-xl object-cover shrink-0 bg-[#F5F7FA]"
               />
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-sm font-extrabold text-[#102A43] tabular-nums">
-                    {formatShortPrice(selectedEntry.listing.price)}/th
+                    {formatShortPriceLocalized(selectedEntry.listing.price, lang)}/{tr('th', 'mo')}
                   </span>
                   <button
                     type="button"
                     onClick={() => setSelectedId(null)}
-                    aria-label="Đóng xem nhanh"
+                    aria-label={tr('Đóng xem nhanh', 'Close preview')}
                     className="text-[#64748B] hover:text-[#102A43] cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <p className="text-xs font-semibold text-[#0F172A] line-clamp-2">{selectedEntry.listing.title}</p>
+                <p className="text-xs font-semibold text-[#0F172A] line-clamp-2">
+                  {getLocalizedListingTitle(selectedEntry.listing.id, selectedEntry.listing.title, lang)}
+                </p>
                 <div className="text-[11px] text-[#64748B] flex items-center gap-1 truncate">
                   <MapPin className="w-3 h-3 text-[#00A982] shrink-0" />
-                  <span>{selectedEntry.listing.district}</span>
+                  <span>{getLocalizedDistrict(selectedEntry.listing.district, lang)}</span>
                   {selectedEntry.distanceKm !== null && (
-                    <span className="text-[#007F64]">· {formatStraightLineDistance(selectedEntry.distanceKm)}</span>
+                    <span className="text-[#007F64]">· {formatDistanceLocalized(selectedEntry.distanceKm, lang)}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2 pt-1">
@@ -577,14 +617,14 @@ export default function SmartMapPage({
                     onClick={() => onSelectListing(selectedEntry.listing)}
                     className="h-7 px-3 rounded-lg bg-[#00A982] text-white text-[11px] font-semibold cursor-pointer"
                   >
-                    Xem chi tiết
+                    {tr('Xem chi tiết', 'View details')}
                   </button>
                   <button
                     type="button"
                     onClick={() => onBookListing(selectedEntry.listing)}
                     className="h-7 px-2.5 rounded-lg bg-[#E5F8F2] text-[#007F64] text-[11px] font-semibold cursor-pointer"
                   >
-                    Đặt lịch
+                    {tr('Đặt lịch', 'Book visit')}
                   </button>
                 </div>
               </div>
@@ -601,12 +641,22 @@ export default function SmartMapPage({
               onClick={() => onSelectListing(listing)}
               className="w-[240px] shrink-0 text-left bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl p-2 flex gap-2.5 cursor-pointer"
             >
-              <img src={listing.images[0]} alt={listing.title} className="w-16 h-16 rounded-lg object-cover shrink-0" />
+              <img
+                src={listing.images[0]}
+                alt={getLocalizedListingTitle(listing.id, listing.title, lang)}
+                className="w-16 h-16 rounded-lg object-cover shrink-0"
+              />
               <div className="min-w-0">
-                <div className="text-xs font-extrabold text-[#102A43] tabular-nums">{formatShortPrice(listing.price)}/th</div>
-                <div className="text-[11px] font-semibold text-[#0F172A] line-clamp-2">{listing.title}</div>
+                <div className="text-xs font-extrabold text-[#102A43] tabular-nums">
+                  {formatShortPriceLocalized(listing.price, lang)}/{tr('th', 'mo')}
+                </div>
+                <div className="text-[11px] font-semibold text-[#0F172A] line-clamp-2">
+                  {getLocalizedListingTitle(listing.id, listing.title, lang)}
+                </div>
                 <div className="text-[10px] text-[#64748B] truncate">
-                  {distanceKm !== null ? formatStraightLineDistance(distanceKm) : listing.district}
+                  {distanceKm !== null
+                    ? formatDistanceLocalized(distanceKm, lang)
+                    : getLocalizedDistrict(listing.district, lang)}
                 </div>
               </div>
             </button>

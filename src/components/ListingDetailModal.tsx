@@ -20,13 +20,19 @@ import {
 } from 'lucide-react';
 import { calculateTrueCost } from '../utils/costCalculator';
 import type { RentalListing, ViewingAppointment } from '../types/rental';
+import { maskPhoneNumber } from '../utils/format';
+import { useLanguage } from '../contexts/LanguageContext';
+import { formatPostedLabel, getAmenityLabel, getCategoryLabel, getCityLabel } from '../i18n/labels';
 import {
-  AMENITY_LABELS,
-  CATEGORY_LABELS,
-  formatPricePerMonth,
-  formatVND,
-  maskPhoneNumber,
-} from '../utils/format';
+  formatCurrencyLocalized,
+  formatMonthlyRentLocalized,
+  getLocalizedDistrict,
+  getLocalizedListingDescription,
+  getLocalizedListingTitle,
+  translateCostLineLabel,
+  translateFeeString,
+  translateSystemText,
+} from '../i18n/content';
 
 interface ListingDetailModalProps {
   listing: RentalListing | null;
@@ -53,6 +59,7 @@ export function ListingDetailModal({
   onBookViewing,
   onDeleteListing,
 }: ListingDetailModalProps) {
+  const { lang, tr } = useLanguage();
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [mediaTab, setMediaTab] = useState<'photos' | 'video'>(initialTab);
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
@@ -98,14 +105,19 @@ export function ListingDetailModal({
 
   if (!listing) return null;
 
+  const localizedTitle = getLocalizedListingTitle(listing.id, listing.title, lang);
+  const localizedDesc = getLocalizedListingDescription(listing.id, listing.description, lang);
+
   const handleBookingSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!visitorName.trim() || !visitorPhone.trim()) {
-      setFormError('Vui lòng nhập đầy đủ họ tên và số điện thoại liên hệ.');
+      setFormError(
+        tr('Vui lòng nhập đầy đủ họ tên và số điện thoại liên hệ.', 'Please enter your full name and phone number.')
+      );
       return;
     }
     if (visitorPhone.replace(/\D/g, '').length < 9) {
-      setFormError('Số điện thoại chưa hợp lệ. Vui lòng kiểm tra lại.');
+      setFormError(tr('Số điện thoại chưa hợp lệ. Vui lòng kiểm tra lại.', 'Invalid phone number. Please double-check.'));
       return;
     }
     setFormError('');
@@ -138,18 +150,18 @@ export function ListingDetailModal({
         className="relative w-full max-w-5xl h-full sm:h-auto sm:max-h-[92vh] bg-white sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top bar inside modal */}
+        {/* Top bar */}
         <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-3.5 border-b border-[#E2E8F0] shrink-0 bg-white">
           <div className="flex items-center gap-2 text-xs sm:text-sm text-[#64748B] truncate">
-            <span>{CATEGORY_LABELS[listing.category]}</span>
+            <span>{getCategoryLabel(listing.category, lang)}</span>
             <span aria-hidden="true">·</span>
-            <span className="truncate">{listing.district}</span>
+            <span className="truncate">{getLocalizedDistrict(listing.district, lang)}</span>
             {listing.verified && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-[#0057C2] font-medium shrink-0">
+                <span className="inline-flex items-center gap-1 text-[#007F64] font-medium shrink-0">
                   <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  Đã xác thực
+                  {tr('Đã xác thực', 'Verified')}
                 </span>
               </>
             )}
@@ -162,9 +174,9 @@ export function ListingDetailModal({
               className="h-9 px-3 rounded-lg border border-[#E2E8F0] hover:bg-[#F8FAFC] text-xs font-medium text-[#334155] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Heart
-                className={`w-4 h-4 ${isSaved ? 'fill-[#F25C05] text-[#F25C05]' : 'text-[#475569]'}`}
+                className={`w-4 h-4 ${isSaved ? 'fill-[#FF6846] text-[#FF6846]' : 'text-[#475569]'}`}
               />
-              <span className="hidden sm:inline">{isSaved ? 'Đã lưu' : 'Lưu tin'}</span>
+              <span className="hidden sm:inline">{isSaved ? tr('Đã lưu', 'Saved') : tr('Lưu tin', 'Save')}</span>
             </button>
             <button
               type="button"
@@ -172,7 +184,7 @@ export function ListingDetailModal({
               className="h-9 px-3 rounded-lg border border-[#E2E8F0] hover:bg-[#F8FAFC] text-xs font-medium text-[#334155] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Share2 className="w-4 h-4 text-[#475569]" />
-              <span className="hidden sm:inline">Chia sẻ</span>
+              <span className="hidden sm:inline">{tr('Chia sẻ', 'Share')}</span>
             </button>
             {listing.isUserPosted && onDeleteListing && (
               <button
@@ -182,16 +194,16 @@ export function ListingDetailModal({
                   onClose();
                 }}
                 className="h-9 px-3 rounded-lg border border-red-200 hover:bg-red-50 text-xs font-medium text-red-700 flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Xóa tin đăng của bạn"
+                title={tr('Xóa tin đăng của bạn', 'Delete your listing')}
               >
                 <Trash2 className="w-4 h-4" />
-                <span className="hidden sm:inline">Xóa tin</span>
+                <span className="hidden sm:inline">{tr('Xóa tin', 'Delete')}</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Đóng chi tiết phòng"
+              aria-label={tr('Đóng chi tiết phòng', 'Close listing details')}
               className="w-9 h-9 rounded-lg hover:bg-[#F1F5F9] flex items-center justify-center text-[#334155] transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -202,9 +214,7 @@ export function ListingDetailModal({
         {/* Scrollable body */}
         <div className="overflow-y-auto flex-1">
           <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
-            {/* Left Column: Media + Info */}
             <div className="lg:col-span-7 space-y-6">
-              {/* Media switcher if video review available */}
               {listing.hasVideoReview && (
                 <div className="inline-flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg">
                   <button
@@ -216,19 +226,19 @@ export function ListingDetailModal({
                         : 'text-[#475569] hover:text-[#0F172A]'
                     }`}
                   >
-                    Hình ảnh thực tế ({listing.images.length})
+                    {tr('Hình ảnh thực tế', 'Photos')} ({listing.images.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setMediaTab('video')}
                     className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                       mediaTab === 'video'
-                        ? 'bg-white text-[#0057C2] shadow-sm'
+                        ? 'bg-white text-[#007F64] shadow-sm'
                         : 'text-[#475569] hover:text-[#0F172A]'
                     }`}
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    Video review ({listing.videoDuration})
+                    {tr('Video thực tế', 'Video tour')} ({listing.videoDuration})
                   </button>
                 </div>
               )}
@@ -238,7 +248,7 @@ export function ListingDetailModal({
                   <div className="aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#EDF2F7]">
                     <img
                       src={listing.images[activeImageIndex] || listing.images[0]}
-                      alt={`${listing.title} - ảnh ${activeImageIndex + 1}`}
+                      alt={`${localizedTitle} - ${activeImageIndex + 1}`}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
@@ -252,13 +262,13 @@ export function ListingDetailModal({
                           onClick={() => setActiveImageIndex(idx)}
                           className={`relative w-24 aspect-[4/3] rounded-lg overflow-hidden shrink-0 border-2 transition-colors cursor-pointer ${
                             activeImageIndex === idx
-                              ? 'border-[#0057C2]'
+                              ? 'border-[#00A982]'
                               : 'border-transparent opacity-70 hover:opacity-100'
                           }`}
                         >
                           <img
                             src={img}
-                            alt={`Thu nhỏ ${idx + 1}`}
+                            alt={tr(`Ảnh thu nhỏ ${idx + 1}`, `Thumbnail ${idx + 1}`)}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
@@ -269,16 +279,16 @@ export function ListingDetailModal({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#0B2545]">
+                  <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#102A43]">
                     <img
                       src={listing.images[Math.min(activeChapterIdx, listing.images.length - 1)]}
-                      alt={activeChapter?.label || listing.title}
+                      alt={activeChapter?.label || localizedTitle}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover opacity-85"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/15 flex flex-col justify-between p-5 text-white">
                       <div className="flex items-center justify-between text-xs font-medium text-white/90">
-                        <span>Bản quay thực tế NESTRA Reels</span>
+                        <span>{tr('Bản quay thực tế NESTRA', 'NESTRA walkthrough')}</span>
                         <span className="tabular-nums">{activeChapter?.time || '00:00'} / {listing.videoDuration}</span>
                       </div>
                       <div>
@@ -300,11 +310,11 @@ export function ListingDetailModal({
                           onClick={() => setActiveChapterIdx(idx)}
                           className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
                             activeChapterIdx === idx
-                              ? 'border-[#0057C2] bg-[#EEF4FC]'
+                              ? 'border-[#00A982] bg-[#E5F8F2]'
                               : 'border-[#E2E8F0] hover:border-[#CBD5E1] bg-white'
                           }`}
                         >
-                          <div className="text-xs font-semibold text-[#0057C2] tabular-nums">
+                          <div className="text-xs font-semibold text-[#007F64] tabular-nums">
                             {chap.time}
                           </div>
                           <div className="text-xs font-medium text-[#0F172A] mt-0.5 line-clamp-2">
@@ -317,83 +327,88 @@ export function ListingDetailModal({
                 </div>
               )}
 
-              {/* Title & Address */}
               <div>
                 <h2
                   id="detail-modal-title"
                   className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] leading-snug"
                 >
-                  {listing.title}
+                  {localizedTitle}
                 </h2>
                 <p className="mt-2 flex items-start gap-2 text-sm text-[#475569]">
-                  <MapPin className="w-4 h-4 text-[#0057C2] shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{listing.address}, {listing.city}</span>
+                  <MapPin className="w-4 h-4 text-[#00A982] shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{listing.address}, {getCityLabel(listing.city, lang)}</span>
                 </p>
               </div>
 
-              {/* Transparent Utility Costs Table */}
               <div className="border-t border-[#E2E8F0] pt-5">
                 <h3 className="text-base font-semibold text-[#0F172A] mb-3">
-                  Chi phí & thông tin phòng
+                  {tr('Chi phí & thông tin phòng', 'Costs & unit specs')}
                 </h3>
                 <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-4 text-sm">
                   <div>
                     <dt className="text-[#64748B] flex items-center gap-1.5 text-xs mb-1">
                       <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      Diện tích
+                      {tr('Diện tích', 'Area')}
                     </dt>
                     <dd className="font-semibold text-[#0F172A] tabular-nums">{listing.area} m²</dd>
                   </div>
                   <div>
                     <dt className="text-[#64748B] flex items-center gap-1.5 text-xs mb-1">
                       <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                      Ở tối đa
+                      {tr('Ở tối đa', 'Max occupants')}
                     </dt>
-                    <dd className="font-semibold text-[#0F172A] tabular-nums">{listing.maxOccupants} người</dd>
+                    <dd className="font-semibold text-[#0F172A] tabular-nums">
+                      {tr(`${listing.maxOccupants} người`, `${listing.maxOccupants} person(s)`)}
+                    </dd>
                   </div>
                   <div>
-                    <dt className="text-[#64748B] text-xs mb-1">Tiền cọc</dt>
-                    <dd className="font-semibold text-[#0F172A] tabular-nums">{formatVND(listing.deposit)}</dd>
+                    <dt className="text-[#64748B] text-xs mb-1">{tr('Tiền cọc', 'Deposit')}</dt>
+                    <dd className="font-semibold text-[#0F172A] tabular-nums">
+                      {formatCurrencyLocalized(listing.deposit, lang)}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-[#64748B] flex items-center gap-1.5 text-xs mb-1">
                       <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-                      Tiền điện
+                      {tr('Tiền điện', 'Electricity')}
                     </dt>
-                    <dd className="font-medium text-[#0F172A] tabular-nums">{listing.electricityFee}</dd>
+                    <dd className="font-medium text-[#0F172A] tabular-nums">
+                      {translateFeeString(listing.electricityFee, lang)}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-[#64748B] flex items-center gap-1.5 text-xs mb-1">
                       <Droplets className="w-3.5 h-3.5" aria-hidden="true" />
-                      Tiền nước
+                      {tr('Tiền nước', 'Water')}
                     </dt>
-                    <dd className="font-medium text-[#0F172A] tabular-nums">{listing.waterFee}</dd>
+                    <dd className="font-medium text-[#0F172A] tabular-nums">
+                      {translateFeeString(listing.waterFee, lang)}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-[#64748B] flex items-center gap-1.5 text-xs mb-1">
                       <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
-                      Internet
+                      {tr('Mạng không dây', 'Internet')}
                     </dt>
-                    <dd className="font-medium text-[#0F172A]">{listing.internetFee}</dd>
+                    <dd className="font-medium text-[#0F172A]">{translateFeeString(listing.internetFee, lang)}</dd>
                   </div>
                   <div>
                     <dt className="text-[#64748B] flex items-center gap-1.5 text-xs mb-1">
                       <Bike className="w-3.5 h-3.5" aria-hidden="true" />
-                      Giữ xe
+                      {tr('Giữ xe', 'Parking')}
                     </dt>
-                    <dd className="font-medium text-[#0F172A]">{listing.parkingFee}</dd>
+                    <dd className="font-medium text-[#0F172A]">{translateFeeString(listing.parkingFee, lang)}</dd>
                   </div>
                 </dl>
 
-                {/* Interactive True Cost Calculator */}
                 <div className="mt-5 p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3.5">
                   <div className="flex items-center gap-2 text-sm font-semibold text-[#0F172A]">
-                    <Calculator className="w-4 h-4 text-[#0057C2]" aria-hidden="true" />
-                    Tính tổng chi phí thực tế
+                    <Calculator className="w-4 h-4 text-[#00A982]" aria-hidden="true" />
+                    {tr('Tính tổng chi phí thực tế', 'True monthly cost calculator')}
                   </div>
                   <div className="grid grid-cols-3 gap-2.5 text-xs">
                     <label className="space-y-1">
-                      <span className="text-[#64748B] block">Số người ở</span>
+                      <span className="text-[#64748B] block">{tr('Số người ở', 'Occupants')}</span>
                       <input
                         type="number"
                         min={1}
@@ -404,7 +419,7 @@ export function ListingDetailModal({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[#64748B] block">Số xe máy</span>
+                      <span className="text-[#64748B] block">{tr('Số xe máy', 'Motorbikes')}</span>
                       <input
                         type="number"
                         min={0}
@@ -415,7 +430,7 @@ export function ListingDetailModal({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[#64748B] block">Điện (kWh)</span>
+                      <span className="text-[#64748B] block">{tr('Điện (kWh)', 'Electricity (kWh)')}</span>
                       <input
                         type="number"
                         min={0}
@@ -439,32 +454,32 @@ export function ListingDetailModal({
                         {result.lines.map((line) => (
                           <div key={line.label} className="flex items-center justify-between gap-2">
                             <span className="text-[#475569]">
-                              {line.label}
+                              {translateCostLineLabel(line.label.toLowerCase(), line.label, lang)}
                               {line.status === 'unknown' && (
-                                <span className="text-amber-700"> (Chưa rõ)</span>
+                                <span className="text-amber-700"> ({tr('Chưa rõ', 'Unknown')})</span>
                               )}
                             </span>
                             <span className="tabular-nums font-medium text-[#0F172A]">
-                              {line.amount === null ? 'Cần hỏi chủ nhà' : formatVND(line.amount)}
+                              {line.amount === null ? tr('Cần hỏi chủ nhà', 'Ask host') : formatCurrencyLocalized(line.amount, lang)}
                             </span>
                           </div>
                         ))}
                         <div className="pt-2 border-t border-[#E2E8F0] flex items-center justify-between text-sm font-bold">
-                          <span className="text-[#0F172A]">Tổng dự kiến / tháng</span>
-                          <span className="tabular-nums text-[#0057C2]">
-                            {formatVND(result.monthlyEstimatedTotal)}
+                          <span className="text-[#0F172A]">{tr('Tổng dự kiến / tháng', 'Est. total / month')}</span>
+                          <span className="tabular-nums text-[#007F64]">
+                            {formatCurrencyLocalized(result.monthlyEstimatedTotal, lang)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-xs text-[#64748B]">
-                          <span>Bình quân mỗi người</span>
+                          <span>{tr('Bình quân mỗi người', 'Per person')}</span>
                           <span className="tabular-nums font-medium text-[#0F172A]">
-                            {formatVND(result.costPerPerson)}/người
+                            {formatCurrencyLocalized(result.costPerPerson, lang)}/{tr('người', 'person')}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-xs text-[#64748B]">
-                          <span>Chuẩn bị ban đầu (Cọc + tháng đầu)</span>
+                          <span>{tr('Chuẩn bị ban đầu (Cọc + tháng đầu)', 'Upfront (deposit + 1st month)')}</span>
                           <span className="tabular-nums font-medium text-[#0F172A]">
-                            {formatVND(result.initialMoveInCost)}
+                            {formatCurrencyLocalized(result.initialMoveInCost, lang)}
                           </span>
                         </div>
                       </div>
@@ -473,29 +488,26 @@ export function ListingDetailModal({
                 </div>
               </div>
 
-              {/* Description */}
               <div className="border-t border-[#E2E8F0] pt-5">
-                <h3 className="text-base font-semibold text-[#0F172A] mb-2">Mô tả chi tiết</h3>
-                <p className="text-[15px] text-[#334155] leading-relaxed">{listing.description}</p>
+                <h3 className="text-base font-semibold text-[#0F172A] mb-2">{tr('Mô tả chi tiết', 'Description')}</h3>
+                <p className="text-[15px] text-[#334155] leading-relaxed">{localizedDesc}</p>
               </div>
 
-              {/* Amenities */}
               <div className="border-t border-[#E2E8F0] pt-5">
-                <h3 className="text-base font-semibold text-[#0F172A] mb-3">Tiện ích đi kèm</h3>
+                <h3 className="text-base font-semibold text-[#0F172A] mb-3">{tr('Tiện ích đi kèm', 'Amenities')}</h3>
                 <ul className="grid grid-cols-2 gap-y-2.5 gap-x-4 text-sm text-[#334155]">
                   {listing.amenities.map((amenity) => (
                     <li key={amenity} className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#0057C2] shrink-0" aria-hidden="true" />
-                      <span>{AMENITY_LABELS[amenity]}</span>
+                      <CheckCircle2 className="w-4 h-4 text-[#00A982] shrink-0" aria-hidden="true" />
+                      <span>{getAmenityLabel(amenity, lang)}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              {/* Nearby places */}
               {listing.nearbyPlaces.length > 0 && (
                 <div className="border-t border-[#E2E8F0] pt-5">
-                  <h3 className="text-base font-semibold text-[#0F172A] mb-2">Khu vực lân cận</h3>
+                  <h3 className="text-base font-semibold text-[#0F172A] mb-2">{tr('Khu vực lân cận', 'Nearby places')}</h3>
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[#475569]">
                     {listing.nearbyPlaces.map((place, idx) => (
                       <span key={place} className="inline-flex items-center gap-2.5">
@@ -512,22 +524,22 @@ export function ListingDetailModal({
               )}
             </div>
 
-            {/* Right Column: Contiguous Landlord & Booking Module */}
+            {/* Right Column */}
             <div className="lg:col-span-5">
               <div className="lg:sticky lg:top-0 bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-5">
                 <div>
-                  <div className="text-xs text-[#64748B] mb-1">Giá thuê mỗi tháng</div>
-                  <div className="font-display text-2xl sm:text-3xl font-bold text-[#0057C2] tabular-nums">
-                    {formatPricePerMonth(listing.price)}
+                  <div className="text-xs text-[#64748B] mb-1">{tr('Giá thuê mỗi tháng', 'Monthly rent')}</div>
+                  <div className="font-display text-2xl sm:text-3xl font-bold text-[#007F64] tabular-nums">
+                    {formatMonthlyRentLocalized(listing.price, lang)}
                   </div>
                   <div className="text-xs text-[#64748B] mt-1">
-                    {listing.postedLabel} · Đặt cọc {formatVND(listing.deposit)}
+                    {formatPostedLabel(listing.postedLabel, lang)} · {tr('Đặt cọc', 'Deposit')}{' '}
+                    {formatCurrencyLocalized(listing.deposit, lang)}
                   </div>
                 </div>
 
-                {/* Landlord profile */}
                 <div className="pt-4 border-t border-[#E2E8F0] flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-full bg-[#0057C2] text-white font-display font-bold flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-full bg-[#102A43] text-white font-display font-bold flex items-center justify-center shrink-0">
                     {listing.landlordName.split(' ').slice(-1)[0][0]}
                   </div>
                   <div className="min-w-0">
@@ -535,21 +547,20 @@ export function ListingDetailModal({
                       {listing.landlordName}
                     </div>
                     <div className="text-xs text-[#64748B]">
-                      {listing.landlordRole} · {listing.landlordResponseRate}
+                      {translateSystemText(listing.landlordRole, lang)} · {translateSystemText(listing.landlordResponseRate, lang)}
                     </div>
                   </div>
                 </div>
 
-                {/* Phone reveal CTA */}
                 <div className="space-y-2.5">
                   <button
                     type="button"
                     onClick={() => setPhoneRevealed(true)}
-                    className="w-full h-12 rounded-xl bg-[#0057C2] hover:bg-[#004299] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full h-12 rounded-xl bg-[#102A43] hover:bg-[#1E3A5F] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Phone className="w-4 h-4" aria-hidden="true" />
                     <span className="tabular-nums">
-                      {phoneRevealed ? listing.landlordPhone : `${maskPhoneNumber(listing.landlordPhone)} · Hiện số`}
+                      {phoneRevealed ? listing.landlordPhone : `${maskPhoneNumber(listing.landlordPhone)} · ${tr('Hiện số', 'Show number')}`}
                     </span>
                   </button>
 
@@ -557,52 +568,48 @@ export function ListingDetailModal({
                     <button
                       type="button"
                       onClick={() => setBookingOpen((prev) => !prev)}
-                      className="w-full h-12 rounded-xl bg-[#F25C05] hover:bg-[#D44E00] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="w-full h-12 rounded-xl bg-[#FF6846] hover:bg-[#E25334] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Calendar className="w-4 h-4" aria-hidden="true" />
-                      {bookingOpen ? 'Ẩn biểu mẫu đặt lịch' : 'Đặt lịch xem phòng'}
+                      {bookingOpen ? tr('Ẩn biểu mẫu đặt lịch', 'Hide booking form') : tr('Đặt lịch xem phòng', 'Schedule viewing')}
                     </button>
                   ) : (
                     <div className="p-3.5 rounded-xl bg-white border border-emerald-200 text-sm">
-                      <div className="font-semibold text-emerald-800 flex items-center gap-1.5">
+                      <div className="font-semibold text-[#007F64] flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        Đã đặt lịch xem phòng
+                        {tr('Đã đặt lịch xem phòng', 'Viewing scheduled')}
                       </div>
                       <p className="mt-1 text-xs text-[#475569] tabular-nums">
                         {existingAppointment.date} · {existingAppointment.timeSlot}
                       </p>
                       <p className="mt-0.5 text-xs text-[#64748B]">
-                        Người xem: {existingAppointment.visitorName} ({existingAppointment.visitorPhone})
+                        {tr('Người xem', 'Visitor')}: {existingAppointment.visitorName} ({existingAppointment.visitorPhone})
                       </p>
                     </div>
                   )}
                 </div>
 
-                {/* Inline booking form */}
                 {bookingOpen && !existingAppointment && (
-                  <form
-                    onSubmit={handleBookingSubmit}
-                    className="pt-4 border-t border-[#E2E8F0] space-y-3"
-                  >
+                  <form onSubmit={handleBookingSubmit} className="pt-4 border-t border-[#E2E8F0] space-y-3">
                     <div className="text-sm font-semibold text-[#0F172A]">
-                      Thông tin hẹn xem thực tế
+                      {tr('Thông tin hẹn xem thực tế', 'Viewing details')}
                     </div>
                     <div>
                       <label htmlFor="visit-name" className="block text-xs font-medium text-[#475569] mb-1">
-                        Họ và tên
+                        {tr('Họ và tên', 'Full name')}
                       </label>
                       <input
                         id="visit-name"
                         type="text"
                         value={visitorName}
                         onChange={(e) => setVisitorName(e.target.value)}
-                        placeholder="Nguyễn Văn An"
-                        className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm focus:outline-none focus:border-[#0057C2] focus:ring-2 focus:ring-[#0057C2]/15"
+                        placeholder={tr('Nguyễn Văn An', 'Your name')}
+                        className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm focus:outline-none focus:border-[#00A982]"
                       />
                     </div>
                     <div>
                       <label htmlFor="visit-phone" className="block text-xs font-medium text-[#475569] mb-1">
-                        Số điện thoại
+                        {tr('Số điện thoại', 'Phone number')}
                       </label>
                       <input
                         id="visit-phone"
@@ -610,31 +617,31 @@ export function ListingDetailModal({
                         value={visitorPhone}
                         onChange={(e) => setVisitorPhone(e.target.value)}
                         placeholder="0901 234 567"
-                        className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm tabular-nums focus:outline-none focus:border-[#0057C2] focus:ring-2 focus:ring-[#0057C2]/15"
+                        className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm tabular-nums focus:outline-none focus:border-[#00A982]"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <label htmlFor="visit-date" className="block text-xs font-medium text-[#475569] mb-1">
-                          Ngày xem
+                          {tr('Ngày xem', 'Date')}
                         </label>
                         <input
                           id="visit-date"
                           type="date"
                           value={visitDate}
                           onChange={(e) => setVisitDate(e.target.value)}
-                          className="w-full h-10 px-2.5 bg-white border border-[#CBD5E1] rounded-lg text-xs focus:outline-none focus:border-[#0057C2]"
+                          className="w-full h-10 px-2.5 bg-white border border-[#CBD5E1] rounded-lg text-xs focus:outline-none focus:border-[#00A982]"
                         />
                       </div>
                       <div>
                         <label htmlFor="visit-slot" className="block text-xs font-medium text-[#475569] mb-1">
-                          Khung giờ
+                          {tr('Khung giờ', 'Time slot')}
                         </label>
                         <select
                           id="visit-slot"
                           value={timeSlot}
                           onChange={(e) => setTimeSlot(e.target.value)}
-                          className="w-full h-10 px-2 bg-white border border-[#CBD5E1] rounded-lg text-xs focus:outline-none focus:border-[#0057C2]"
+                          className="w-full h-10 px-2 bg-white border border-[#CBD5E1] rounded-lg text-xs focus:outline-none focus:border-[#00A982]"
                         >
                           {TIME_SLOTS.map((slot) => (
                             <option key={slot} value={slot}>
@@ -646,29 +653,32 @@ export function ListingDetailModal({
                     </div>
                     <div>
                       <label htmlFor="visit-note" className="block text-xs font-medium text-[#475569] mb-1">
-                        Ghi chú (không bắt buộc)
+                        {tr('Ghi chú (không bắt buộc)', 'Note (optional)')}
                       </label>
                       <input
                         id="visit-note"
                         type="text"
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
-                        placeholder="Ví dụ: Ở 2 người, chuyển vào đầu tháng"
-                        className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm focus:outline-none focus:border-[#0057C2]"
+                        placeholder={tr('Ví dụ: Ở 2 người, chuyển vào đầu tháng', 'e.g. 2 occupants, moving in next month')}
+                        className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm focus:outline-none focus:border-[#00A982]"
                       />
                     </div>
                     {formError && <p className="text-xs text-red-600">{formError}</p>}
                     <button
                       type="submit"
-                      className="w-full h-11 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-sm font-semibold transition-colors cursor-pointer"
+                      className="w-full h-11 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-white text-sm font-semibold transition-colors cursor-pointer"
                     >
-                      Xác nhận lịch hẹn
+                      {tr('Xác nhận lịch hẹn', 'Confirm booking')}
                     </button>
                   </form>
                 )}
 
                 <p className="text-xs text-[#64748B] leading-relaxed pt-2 border-t border-[#E2E8F0]">
-                  Lưu ý an toàn: Chỉ đặt cọc sau khi đã trực tiếp xem phòng và kiểm tra giấy tờ chính chủ hợp lệ.
+                  {tr(
+                    'Lưu ý an toàn: Chỉ đặt cọc sau khi đã trực tiếp xem phòng và kiểm tra giấy tờ chính chủ hợp lệ.',
+                    'Safety tip: Only pay a deposit after viewing the room in person and verifying ownership documents.'
+                  )}
                 </p>
               </div>
             </div>

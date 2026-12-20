@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { getNotificationsForUser } from '../services/notificationService';
-import { formatRelativeTimeVi } from '../utils/slug';
+import { formatRelativeTimeLocalized } from '../i18n/content';
 
 export function NotificationCenter({ onNavigatePath }: { onNavigatePath: (path: string) => void }) {
   const { db, currentUser, readNotification, readAllNotifications } = useAppStore();
+  const { lang } = useLanguage();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const panelRef = useRef<HTMLDivElement>(null);
@@ -30,7 +32,7 @@ export function NotificationCenter({ onNavigatePath }: { onNavigatePath: (path: 
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Thông báo"
+        aria-label={lang === 'en' ? 'Notifications' : 'Thông báo'}
         aria-expanded={open}
         className="relative w-10 h-10 rounded-lg hover:bg-[#F1F5F9] flex items-center justify-center text-[#334155] transition-colors cursor-pointer"
       >
@@ -46,7 +48,9 @@ export function NotificationCenter({ onNavigatePath }: { onNavigatePath: (path: 
         <div className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-[68px] sm:top-12 sm:w-96 bg-white border border-[#E2E8F0] rounded-2xl shadow-xl z-50 overflow-hidden">
           <div className="px-4 py-3 border-b border-[#E2E8F0] flex items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-[#0F172A]">
-              Thông báo ({unreadCount} chưa đọc)
+              {lang === 'en'
+                ? `Notifications (${unreadCount} unread)`
+                : `Thông báo (${unreadCount} chưa đọc)`}
             </h2>
             {unreadCount > 0 && (
               <button
@@ -55,7 +59,7 @@ export function NotificationCenter({ onNavigatePath }: { onNavigatePath: (path: 
                 className="text-xs font-medium text-[#0057C2] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
-                Đọc tất cả
+                {lang === 'en' ? 'Mark all read' : 'Đọc tất cả'}
               </button>
             )}
           </div>
@@ -68,7 +72,7 @@ export function NotificationCenter({ onNavigatePath }: { onNavigatePath: (path: 
                 filter === 'all' ? 'bg-[#EEF4FC] text-[#0057C2]' : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
-              Tất cả ({items.length})
+              {lang === 'en' ? `All (${items.length})` : `Tất cả (${items.length})`}
             </button>
             <button
               type="button"
@@ -77,7 +81,7 @@ export function NotificationCenter({ onNavigatePath }: { onNavigatePath: (path: 
                 filter === 'unread' ? 'bg-[#EEF4FC] text-[#0057C2]' : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
-              Chưa đọc ({unreadCount})
+              {lang === 'en' ? `Unread (${unreadCount})` : `Chưa đọc (${unreadCount})`}
             </button>
           </div>
 
@@ -97,20 +101,26 @@ export function NotificationCenter({ onNavigatePath }: { onNavigatePath: (path: 
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className={`text-xs ${item.read ? 'font-medium text-[#334155]' : 'font-semibold text-[#0F172A]'}`}>
+                    <span
+                      className={`text-xs ${
+                        item.read ? 'font-medium text-[#334155]' : 'font-semibold text-[#0F172A]'
+                      }`}
+                    >
                       {item.title}
                     </span>
-                    {!item.read && <span className="w-2 h-2 rounded-full bg-[#0057C2] shrink-0 mt-1" />}
+                    {!item.read && (
+                      <span className="w-2 h-2 rounded-full bg-[#0057C2] shrink-0 mt-1" />
+                    )}
                   </div>
                   <p className="mt-1 text-xs text-[#64748B] line-clamp-2">{item.message}</p>
                   <div className="mt-1 text-[11px] text-[#94A3B8]">
-                    {formatRelativeTimeVi(item.createdAt)}
+                    {formatRelativeTimeLocalized(item.createdAt, lang)}
                   </div>
                 </button>
               ))
             ) : (
               <div className="py-10 px-4 text-center text-xs text-[#64748B]">
-                Không có thông báo nào.
+                {lang === 'en' ? 'No notifications yet.' : 'Không có thông báo nào.'}
               </div>
             )}
           </div>

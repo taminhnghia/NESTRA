@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { FolderPlus, Heart, Scale, Trash2, ArrowRight } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import type { MarketplaceListingView } from '../types/domain';
-import { formatPricePerMonth } from '../utils/format';
+import { formatMonthlyRentLocalized, getLocalizedDistrict, getLocalizedListingTitle } from '../i18n/content';
+import { getCityLabel } from '../i18n/labels';
 
 interface FavoritesPageProps {
   onSelectListing: (listing: MarketplaceListingView) => void;
@@ -10,6 +12,7 @@ interface FavoritesPageProps {
 }
 
 export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageProps) {
+  const { lang } = useLanguage();
   const {
     userCollections,
     allListingsIncludingStale,
@@ -34,9 +37,13 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#102A43]">Phòng đã lưu & Danh sách cá nhân</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#102A43]">
+            {lang === 'en' ? 'Saved Rentals & Personal Lists' : 'Phòng đã lưu và danh sách cá nhân'}
+          </h1>
           <p className="text-sm text-[#64748B] mt-1">
-            Phân loại phòng theo mục tiêu, ghi chú riêng và theo dõi biến động giá so với lúc bạn lưu.
+            {lang === 'en'
+              ? 'Organize units by goal, keep private notes, and track price changes since saving.'
+              : 'Phân loại phòng theo mục tiêu, ghi chú riêng và theo dõi biến động giá so với lúc bạn lưu.'}
           </p>
         </div>
         {db.compareListingIds.length > 0 && (
@@ -46,7 +53,9 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
             className="h-10 px-4 rounded-xl bg-[#00A982] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Scale className="w-4 h-4" />
-            So sánh ({db.compareListingIds.length})
+            {lang === 'en'
+              ? `Compare (${db.compareListingIds.length})`
+              : `So sánh (${db.compareListingIds.length})`}
           </button>
         )}
       </div>
@@ -65,7 +74,11 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
           type="text"
           value={newColName}
           onChange={(e) => setNewColName(e.target.value)}
-          placeholder="Tên danh sách mới (VD: Gần chỗ làm Q1)..."
+          placeholder={
+            lang === 'en'
+              ? 'New list name (e.g. Near District 1 office)...'
+              : 'Tên danh sách mới (ví dụ: Gần chỗ làm Quận 1)...'
+          }
           className="flex-1 h-10 px-3 rounded-xl bg-white border border-[#E2E8F0] text-sm"
         />
         <button
@@ -73,7 +86,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
           className="h-10 px-4 rounded-xl bg-[#102A43] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <FolderPlus className="w-4 h-4" />
-          Tạo danh sách
+          {lang === 'en' ? 'Create list' : 'Tạo danh sách'}
         </button>
       </form>
 
@@ -119,7 +132,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                   }}
                   className="h-8 px-3 rounded bg-[#00A982] text-white font-semibold cursor-pointer"
                 >
-                  Lưu
+                  {lang === 'en' ? 'Save' : 'Lưu'}
                 </button>
               </div>
             ) : (
@@ -135,7 +148,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                       }}
                       className="text-[#007F64] hover:underline cursor-pointer"
                     >
-                      Đổi tên
+                      {lang === 'en' ? 'Rename' : 'Đổi tên'}
                     </button>
                     <button
                       type="button"
@@ -143,7 +156,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                       className="text-[#FF6846] hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
-                      Xóa danh sách
+                      {lang === 'en' ? 'Delete list' : 'Xóa danh sách'}
                     </button>
                   </>
                 )}
@@ -157,25 +170,32 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                 const listing = allListingsIncludingStale.find((l) => l.id === item.listingId);
                 if (!listing) return null;
                 const priceChanged = item.savedPrice > 0 && listing.price !== item.savedPrice;
+                const title = getLocalizedListingTitle(listing.id, listing.title, lang);
                 return (
                   <div key={item.listingId} className="bg-white border border-[#E2E8F0] rounded-2xl p-4 space-y-3">
                     <div className="flex gap-3">
-                      <img src={listing.images[0]} alt={listing.title} className="w-24 h-24 rounded-xl object-cover shrink-0" />
+                      <img src={listing.images[0]} alt={title} className="w-24 h-24 rounded-xl object-cover shrink-0" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <button
                           type="button"
                           onClick={() => onSelectListing(listing)}
                           className="text-left font-bold text-sm text-[#102A43] hover:text-[#007F64] line-clamp-2 cursor-pointer"
                         >
-                          {listing.title}
+                          {title}
                         </button>
-                        <div className="text-sm font-extrabold text-[#007F64] tabular-nums">{formatPricePerMonth(listing.price)}</div>
+                        <div className="text-sm font-extrabold text-[#007F64] tabular-nums">
+                          {formatMonthlyRentLocalized(listing.price, lang)}
+                        </div>
                         {priceChanged && (
                           <div className="text-[11px] text-amber-700 font-medium">
-                            Giá đã thay đổi (lúc lưu: {formatPricePerMonth(item.savedPrice)})
+                            {lang === 'en'
+                              ? `Price changed (saved at ${formatMonthlyRentLocalized(item.savedPrice, lang)})`
+                              : `Giá đã thay đổi (lúc lưu: ${formatMonthlyRentLocalized(item.savedPrice, lang)})`}
                           </div>
                         )}
-                        <div className="text-[11px] text-[#64748B]">{listing.district}, {listing.city}</div>
+                        <div className="text-[11px] text-[#64748B]">
+                          {getLocalizedDistrict(listing.district, lang)}, {getCityLabel(listing.city, lang)}
+                        </div>
                       </div>
                     </div>
 
@@ -183,7 +203,11 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                       type="text"
                       value={item.note}
                       onChange={(e) => saveListingToCollection(activeCol.id, item.listingId, e.target.value)}
-                      placeholder="Ghi chú riêng cho phòng này..."
+                      placeholder={
+                        lang === 'en'
+                          ? 'Private note for this rental...'
+                          : 'Ghi chú riêng cho phòng này...'
+                      }
                       className="w-full h-9 px-3 rounded-lg bg-[#F5F7FA] border border-[#E2E8F0] text-xs"
                     />
 
@@ -195,7 +219,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                         }}
                         className="h-8 px-2 rounded border border-[#E2E8F0] text-xs cursor-pointer"
                       >
-                        <option value="">Di chuyển sang...</option>
+                        <option value="">{lang === 'en' ? 'Move to...' : 'Di chuyển sang...'}</option>
                         {userCollections
                           .filter((c) => c.id !== activeCol.id)
                           .map((c) => (
@@ -211,21 +235,21 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                           onClick={() => toggleCompareListing(listing.id)}
                           className="h-8 px-2.5 rounded border border-[#E2E8F0] hover:bg-[#F5F7FA] cursor-pointer"
                         >
-                          So sánh
+                          {lang === 'en' ? 'Compare' : 'So sánh'}
                         </button>
                         <button
                           type="button"
                           onClick={() => removeListingFromCollection(activeCol.id, item.listingId)}
                           className="h-8 px-2.5 rounded border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
                         >
-                          Xóa
+                          {lang === 'en' ? 'Remove' : 'Xóa'}
                         </button>
                         <button
                           type="button"
                           onClick={() => onSelectListing(listing)}
                           className="h-8 px-2.5 rounded bg-[#E5F8F2] text-[#007F64] font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
-                          Mở <ArrowRight className="w-3 h-3" />
+                          {lang === 'en' ? 'Open' : 'Mở'} <ArrowRight className="w-3 h-3" />
                         </button>
                       </div>
                     </div>
@@ -236,8 +260,14 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
           ) : (
             <div className="bg-white border border-[#E2E8F0] rounded-2xl p-12 text-center space-y-2">
               <Heart className="w-8 h-8 text-[#CBD5E1] mx-auto" />
-              <div className="font-semibold text-[#102A43]">Danh sách này chưa có phòng nào</div>
-              <p className="text-xs text-[#64748B]">Nhấn biểu tượng trái tim trên bất kỳ tin đăng nào để lưu vào đây.</p>
+              <div className="font-semibold text-[#102A43]">
+                {lang === 'en' ? 'This list is empty' : 'Danh sách này chưa có phòng nào'}
+              </div>
+              <p className="text-xs text-[#64748B]">
+                {lang === 'en'
+                  ? 'Tap the heart icon on any listing to save it here.'
+                  : 'Nhấn biểu tượng trái tim trên bất kỳ tin đăng nào để lưu vào đây.'}
+              </p>
             </div>
           )}
         </div>

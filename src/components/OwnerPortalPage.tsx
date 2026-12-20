@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Building2, FileText, Landmark, ShieldCheck, Wallet, ArrowLeft } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { resolveOwnerPortalScope } from '../services/ownerService';
+import { useLanguage } from '../contexts/LanguageContext';
+import { getRoomStatusLabel } from '../i18n/labels';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} ₫`;
 const fmtDate = (iso: string) => {
@@ -20,6 +22,7 @@ export default function OwnerPortalPage({
   onNavigatePath: (path: string) => void;
 }) {
   const { db, currentUser } = useAppStore();
+  const { lang, t } = useLanguage();
   const [tab, setTab] = useState<OwnerTab>(() => {
     if (initialSection === 'properties' || initialSection === 'agreements' || initialSection === 'payments' || initialSection === 'settlements' || initialSection === 'documents') {
       return initialSection;
@@ -34,16 +37,16 @@ export default function OwnerPortalPage({
       <div className="max-w-[760px] mx-auto px-4 py-16">
         <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-4">
           <ShieldCheck className="w-10 h-10 text-[#00A982] mx-auto" />
-          <h1 className="text-xl font-bold text-[#102A43]">Cổng Chủ sở hữu (Owner Portal)</h1>
+          <h1 className="text-xl font-bold text-[#102A43]">{t.ownerPortalTitle}</h1>
           <p className="text-sm text-[#64748B]">
-            Tài khoản hiện tại chưa được liên kết với hồ sơ Chủ sở hữu nào. Vui lòng chuyển sang tài khoản Demo Chủ sở hữu (Nguyễn An Demo hoặc Trần Bảo Ngọc Demo).
+            {t.ownerEmptyDesc}
           </p>
           <button
             type="button"
             onClick={() => onNavigatePath('/')}
             className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-[#E2E8F0] text-sm font-medium text-[#102A43] hover:bg-[#F5F7FA] cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" /> Về trang chủ
+            <ArrowLeft className="w-4 h-4" /> {t.backHome}
           </button>
         </div>
       </div>
@@ -51,12 +54,12 @@ export default function OwnerPortalPage({
   }
 
   const tabs: Array<{ key: OwnerTab; label: string }> = [
-    { key: 'overview', label: 'Tổng quan' },
-    { key: 'properties', label: `Bất động sản (${scope.properties.length})` },
-    { key: 'agreements', label: 'Hợp đồng & Thỏa thuận' },
-    { key: 'payments', label: 'Thanh toán & Cọc' },
-    { key: 'settlements', label: 'Đối soát' },
-    { key: 'documents', label: 'Tài liệu' },
+    { key: 'overview', label: t.ownerTabOverview },
+    { key: 'properties', label: t.ownerTabProperties(scope.properties.length) },
+    { key: 'agreements', label: t.ownerTabAgreements },
+    { key: 'payments', label: t.ownerTabPayments },
+    { key: 'settlements', label: t.ownerTabSettlements },
+    { key: 'documents', label: t.ownerTabDocuments },
   ];
 
   return (
@@ -65,27 +68,27 @@ export default function OwnerPortalPage({
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-7 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
-              NESTRA Owner Portal · Demo
+              {t.footerEcoOwner} · {t.ownerPortalBadge}
             </div>
             <h1 className="text-2xl font-bold mt-1">{scope.primaryOwner.displayName}</h1>
             <p className="text-sm text-slate-300 mt-1">
-              Mã chủ sở hữu: {scope.primaryOwner.ownerCode} · Phạm vi dữ liệu bảo mật theo thỏa thuận hợp tác.
+              {t.ownerCodeLabel}: {scope.primaryOwner.ownerCode}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {tabs.map((t) => (
+            {tabs.map((item) => (
               <button
-                key={t.key}
+                key={item.key}
                 type="button"
                 onClick={() => {
-                  setTab(t.key);
-                  onNavigatePath(t.key === 'overview' ? '/owner/dashboard' : `/owner/${t.key}`);
+                  setTab(item.key);
+                  onNavigatePath(item.key === 'overview' ? '/owner/dashboard' : `/owner/${item.key}`);
                 }}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                  tab === t.key ? 'bg-[#00A982] text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  tab === item.key ? 'bg-[#00A982] text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'
                 }`}
               >
-                {t.label}
+                {item.label}
               </button>
             ))}
           </div>
@@ -96,19 +99,17 @@ export default function OwnerPortalPage({
         {/* Privacy banner */}
         <div className="bg-[#E5F8F2] border border-[#00A982]/30 rounded-xl px-4 py-3 text-xs text-[#007F64] flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 shrink-0" />
-          <span>
-            Bảo mật hai phía: Hợp đồng thuê cố định (Master Lease) không hiển thị biên lợi nhuận nội bộ của Operator, hoa hồng môi giới hay thông tin cá nhân khách thuê.
-          </span>
+          <span>{t.ownerPrivacyBanner}</span>
         </div>
 
         {tab === 'overview' && (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {[
-                { label: 'Bất động sản sở hữu', value: String(scope.properties.length), icon: Building2 },
-                { label: 'Khoản dự kiến nhận', value: fmt(scope.expectedReceivable), icon: Wallet },
-                { label: 'Đã nhận', value: fmt(scope.receivedAmount), icon: Landmark },
-                { label: 'Tiền cọc đang giữ', value: fmt(scope.depositsHeld), icon: FileText },
+                { label: lang === 'en' ? 'Owned Properties' : 'Bất động sản sở hữu', value: String(scope.properties.length), icon: Building2 },
+                { label: lang === 'en' ? 'Expected Receivable' : 'Khoản dự kiến nhận', value: fmt(scope.expectedReceivable), icon: Wallet },
+                { label: lang === 'en' ? 'Received Amount' : 'Đã nhận', value: fmt(scope.receivedAmount), icon: Landmark },
+                { label: lang === 'en' ? 'Deposits Held' : 'Tiền cọc đang giữ', value: fmt(scope.depositsHeld), icon: FileText },
               ].map((kpi) => (
                 <div key={kpi.label} className="bg-white border border-[#E2E8F0] rounded-xl p-4">
                   <div className="flex items-center justify-between text-[#64748B] text-xs font-medium">
@@ -150,7 +151,7 @@ export default function OwnerPortalPage({
                             <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                               ml.status === 'EXPIRING_SOON' ? 'bg-amber-50 text-amber-700' : 'bg-[#E5F8F2] text-[#007F64]'
                             }`}>
-                              {ml.status}
+                              {getRoomStatusLabel(ml.status, lang)}
                             </span>
                           </td>
                         </tr>

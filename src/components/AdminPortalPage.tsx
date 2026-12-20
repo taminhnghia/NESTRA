@@ -5,20 +5,34 @@ import { runDatabaseIntegrityCheck, runDataQualityWarnings } from '../services/i
 import { INTEGRATION_REGISTRY } from '../data/demoDatabase';
 import { ECOSYSTEM_MODULES } from '../config/brand';
 import type { BrandOverrides, FeatureFlags } from '../types/saas';
+import { useLanguage } from '../contexts/LanguageContext';
+import { AdminLanguagesPanel } from './admin/AdminLanguagesPanel';
 
-type AdminTab = 'system' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'data';
+type AdminTab = 'system' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
 
-const FLAG_LABELS: Record<keyof FeatureFlags, string> = {
-  ENABLE_AI: 'NESTRA AI (Tìm phòng hội thoại)',
-  ENABLE_MAPS: 'Bản đồ & khám phá khu vực',
-  ENABLE_PAYMENTS: 'Thanh toán hóa đơn (Demo)',
-  ENABLE_VIDEO: 'NESTRA Reels (Video review)',
-  ENABLE_ROOMMATE: 'Tìm người ở ghép',
-  ENABLE_SERVICES: 'Dịch vụ sinh hoạt',
-  ENABLE_DEMO_MODE: 'Chế độ dữ liệu DEMO & đổi vai trò',
+const FLAG_LABELS_I18N: Record<'vi' | 'en', Record<keyof FeatureFlags, string>> = {
+  vi: {
+    ENABLE_AI: 'NESTRA AI (Tìm phòng hội thoại)',
+    ENABLE_MAPS: 'Bản đồ và khám phá khu vực',
+    ENABLE_PAYMENTS: 'Thanh toán hóa đơn (thử nghiệm)',
+    ENABLE_VIDEO: 'Video ngắn đánh giá phòng',
+    ENABLE_ROOMMATE: 'Tìm người ở ghép',
+    ENABLE_SERVICES: 'Dịch vụ sinh hoạt',
+    ENABLE_DEMO_MODE: 'Chế độ dữ liệu thử nghiệm và đổi vai trò',
+  },
+  en: {
+    ENABLE_AI: 'NESTRA AI (Conversational search)',
+    ENABLE_MAPS: 'Maps & area discovery',
+    ENABLE_PAYMENTS: 'Invoice payments (Demo)',
+    ENABLE_VIDEO: 'Short video reviews',
+    ENABLE_ROOMMATE: 'Roommate matching',
+    ENABLE_SERVICES: 'Living services',
+    ENABLE_DEMO_MODE: 'Demo data & role switcher',
+  },
 };
 
 export function AdminPortalPage() {
+  const { lang, t } = useLanguage();
   const {
     db,
     storageBackend,
@@ -80,10 +94,10 @@ export function AdminPortalPage() {
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6">
         <div>
           <div className="text-xs font-medium text-[#64748B] mb-1">
-            {db.brandSettings.name} Super Admin · Lưu trữ cục bộ: {storageBackend.toUpperCase()} · Schema v{db.schemaVersion}
+            {db.brandSettings.name} {t.adminBadge} · {lang === 'en' ? 'Local storage' : 'Lưu trữ cục bộ'}: {storageBackend.toUpperCase()} · {lang === 'en' ? 'Schema' : 'Cấu trúc dữ liệu'} v{db.schemaVersion}
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
-            Quản trị hệ thống & dữ liệu thống nhất
+            {t.adminTitle}
           </h1>
         </div>
 
@@ -91,12 +105,13 @@ export function AdminPortalPage() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[#E2E8F0]">
           {(
             [
-              { id: 'system', label: 'Tính năng & Tích hợp' },
-              { id: 'marketplace', label: 'Marketplace V1.2' },
-              { id: 'verify', label: 'Kiểm duyệt NESTRA Verify' },
-              { id: 'integrity', label: `Toàn vẹn (${integrityIssues.length}) · Cảnh báo (${qualityWarnings.length})` },
-              { id: 'brand', label: 'Cấu hình thương hiệu' },
-              { id: 'data', label: 'Sao lưu & Migration' },
+              { id: 'system', label: t.adminTabSystem },
+              { id: 'marketplace', label: t.adminTabMarketplace },
+              { id: 'verify', label: t.adminTabVerify },
+              { id: 'integrity', label: t.adminTabIntegrity(integrityIssues.length, qualityWarnings.length) },
+              { id: 'brand', label: t.adminTabBrand },
+              { id: 'languages', label: t.adminTabLanguages },
+              { id: 'data', label: t.adminTabData },
             ] as { id: AdminTab; label: string }[]
           ).map((item) => (
             <button
@@ -117,31 +132,31 @@ export function AdminPortalPage() {
         {/* Platform KPIs strictly derived live from state */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">Tổ chức / Tòa nhà</div>
+            <div className="text-xs text-[#64748B]">{t.adminKpiOrgs}</div>
             <div className="mt-1 font-display text-2xl font-bold text-[#0F172A] tabular-nums">
               {db.organizations.length} / {db.buildings.length}
             </div>
           </div>
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">Tổng số phòng</div>
+            <div className="text-xs text-[#64748B]">{t.adminKpiRooms}</div>
             <div className="mt-1 font-display text-2xl font-bold text-[#0F172A] tabular-nums">
               {db.rooms.length}
             </div>
           </div>
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">Hợp đồng</div>
+            <div className="text-xs text-[#64748B]">{t.adminKpiContracts}</div>
             <div className="mt-1 font-display text-2xl font-bold text-[#0F172A] tabular-nums">
               {db.contracts.length}
             </div>
           </div>
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">Tin đã Verify</div>
+            <div className="text-xs text-[#64748B]">{t.adminKpiVerified}</div>
             <div className="mt-1 font-display text-2xl font-bold text-[#0057C2] tabular-nums">
               {allListingsIncludingStale.filter((l) => l.verified).length}/{allListingsIncludingStale.length}
             </div>
           </div>
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">Giao dịch Payment</div>
+            <div className="text-xs text-[#64748B]">{t.adminKpiPayments}</div>
             <div className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums">
               {db.payments.length}
             </div>
@@ -152,14 +167,14 @@ export function AdminPortalPage() {
         {tab === 'system' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <section className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
-              <h2 className="font-display text-lg font-bold text-[#0F172A]">Feature Flags</h2>
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">{t.adminFlagHeading}</h2>
               <div className="divide-y divide-[#F1F5F9]">
                 {(Object.keys(db.featureFlags) as (keyof FeatureFlags)[]).map((key) => {
                   const enabled = db.featureFlags[key];
                   return (
                     <div key={key} className="py-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-[#0F172A]">{FLAG_LABELS[key]}</div>
+                        <div className="text-sm font-medium text-[#0F172A]">{FLAG_LABELS_I18N[lang][key]}</div>
                         <div className="text-[11px] font-mono text-[#64748B]">{key}</div>
                       </div>
                       <button
@@ -171,7 +186,7 @@ export function AdminPortalPage() {
                             : 'bg-[#F1F5F9] text-[#64748B] border border-[#CBD5E1]'
                         }`}
                       >
-                        {enabled ? 'Đang bật' : 'Đã tắt'}
+                        {enabled ? (lang === 'en' ? 'Enabled' : 'Đang bật') : (lang === 'en' ? 'Disabled' : 'Đã tắt')}
                       </button>
                     </div>
                   );
@@ -651,6 +666,9 @@ export function AdminPortalPage() {
             </form>
           </section>
         )}
+
+        {/* LANGUAGES & AUTO-TRANSLATE TAB */}
+        {tab === 'languages' && <AdminLanguagesPanel />}
 
         {/* DATA BACKUP & MIGRATION TAB */}
         {tab === 'data' && (

@@ -30,7 +30,7 @@ export function HostPortalPage({
   onOpenAdmin: () => void;
   onOpenERP?: (section?: string) => void;
 }) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const {
     db,
     currentUser,
@@ -292,7 +292,7 @@ export function HostPortalPage({
             <select
               value={selectedBuildingId}
               onChange={(e) => setSelectedBuildingId(e.target.value)}
-              aria-label="Select building"
+              aria-label={t.hostSelectBuildingAria}
               className="h-10 px-3 bg-white border border-[#E2E8F0] rounded-lg text-sm font-medium text-[#0F172A] cursor-pointer"
             >
               <option value="all">{t.hostAllBuildings(buildings.length)}</option>
@@ -317,7 +317,7 @@ export function HostPortalPage({
               onClick={onOpenAdmin}
               className="h-10 px-3.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-sm font-medium text-[#334155] whitespace-nowrap cursor-pointer"
             >
-              Admin
+              {lang === 'en' ? 'Admin' : 'Quản trị'}
             </button>
           </div>
         </div>

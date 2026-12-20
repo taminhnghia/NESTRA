@@ -8,6 +8,8 @@ import {
   resolveBrokerProfileForUser,
 } from '../services/brokerService';
 import { calculateCommissionForPolicy } from '../services/commissionService';
+import { useLanguage } from '../contexts/LanguageContext';
+import { getRoomStatusLabel } from '../i18n/labels';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} ₫`;
 
@@ -21,6 +23,7 @@ export default function BrokerPortalPage({
   onNavigatePath: (path: string) => void;
 }) {
   const { db, currentUser, commitDbState, showToast } = useAppStore();
+  const { lang, t } = useLanguage();
   const [tab, setTab] = useState<BrokerTab>(() => {
     if (initialSection === 'inventory' || initialSection === 'leads' || initialSection === 'commissions') return initialSection;
     return 'dashboard';
@@ -47,9 +50,9 @@ export default function BrokerPortalPage({
       <div className="max-w-[760px] mx-auto px-4 py-16">
         <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-4">
           <ShieldCheck className="w-10 h-10 text-[#00A982] mx-auto" />
-          <h1 className="text-xl font-bold text-[#102A43]">Cổng Môi giới (Broker Portal)</h1>
+          <h1 className="text-xl font-bold text-[#102A43]">{t.brokerPortalTitle}</h1>
           <p className="text-sm text-[#64748B]">
-            Vui lòng chuyển sang tài khoản Demo Môi giới (Lê Minh Tuấn — BR00001) để trải nghiệm kho phòng phân quyền, đăng ký khách hàng bảo lưu và theo dõi hoa hồng.
+            {t.brokerEmptyDesc}
           </p>
         </div>
       </div>
@@ -98,32 +101,34 @@ export default function BrokerPortalPage({
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-7 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
-              NESTRA Broker Portal · {broker.brokerCode}
+              {t.footerEcoBroker} · {broker.brokerCode}
             </div>
             <h1 className="text-2xl font-bold mt-1">{broker.displayName}</h1>
             <p className="text-sm text-slate-300 mt-1">
-              Split mặc định: {broker.defaultSplitPercent}% cá nhân / {broker.teamLeaderSplitPercent}% trưởng nhóm / {broker.platformFeePercent}% nền tảng.
+              {lang === 'en'
+                ? `Default split: ${broker.defaultSplitPercent}% agent / ${broker.teamLeaderSplitPercent}% team lead / ${broker.platformFeePercent}% platform.`
+                : `Tỷ lệ mặc định: ${broker.defaultSplitPercent}% cá nhân / ${broker.teamLeaderSplitPercent}% trưởng nhóm / ${broker.platformFeePercent}% nền tảng.`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {([
-              { key: 'dashboard', label: 'Tổng quan' },
-              { key: 'inventory', label: `Kho phòng (${inventory.length})` },
-              { key: 'leads', label: `Khách hàng (${myLeads.length})` },
-              { key: 'commissions', label: `Hoa hồng (${myCommissions.length})` },
-            ] as const).map((t) => (
+              { key: 'dashboard', label: t.brokerTabDashboard },
+              { key: 'inventory', label: t.brokerTabInventory(inventory.length) },
+              { key: 'leads', label: t.brokerTabLeads(myLeads.length) },
+              { key: 'commissions', label: t.brokerTabCommissions(myCommissions.length) },
+            ] as const).map((item) => (
               <button
-                key={t.key}
+                key={item.key}
                 type="button"
                 onClick={() => {
-                  setTab(t.key);
-                  onNavigatePath(t.key === 'dashboard' ? '/broker/dashboard' : `/broker/${t.key}`);
+                  setTab(item.key);
+                  onNavigatePath(item.key === 'dashboard' ? '/broker/dashboard' : `/broker/${item.key}`);
                 }}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-                  tab === t.key ? 'bg-[#00A982] text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  tab === item.key ? 'bg-[#00A982] text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'
                 }`}
               >
-                {t.label}
+                {item.label}
               </button>
             ))}
           </div>
@@ -134,10 +139,10 @@ export default function BrokerPortalPage({
         {tab === 'dashboard' && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { label: 'Phòng được phân quyền', value: String(inventory.length), icon: Building2 },
-              { label: 'Khách hàng đang bảo lưu', value: String(myLeads.length), icon: Users },
-              { label: 'Hoa hồng đã nhận', value: fmt(paidComm), icon: Award },
-              { label: 'Hoa hồng chờ trả', value: fmt(owedComm), icon: Link2 },
+              { label: lang === 'en' ? 'Authorized Rooms' : 'Phòng được phân quyền', value: String(inventory.length), icon: Building2 },
+              { label: lang === 'en' ? 'Protected Leads' : 'Khách hàng đang bảo lưu', value: String(myLeads.length), icon: Users },
+              { label: lang === 'en' ? 'Paid Commissions' : 'Hoa hồng đã nhận', value: fmt(paidComm), icon: Award },
+              { label: lang === 'en' ? 'Pending Commissions' : 'Hoa hồng chờ trả', value: fmt(owedComm), icon: Link2 },
             ].map((k) => (
               <div key={k.label} className="bg-white border border-[#E2E8F0] rounded-xl p-4">
                 <div className="flex items-center justify-between text-xs text-[#64748B]">
@@ -181,7 +186,7 @@ export default function BrokerPortalPage({
                         <td className="px-4 py-2.5 font-semibold text-[#102A43]">{room.code}</td>
                         <td className="px-4 py-2.5 text-xs text-[#64748B]">{building.name}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums font-medium">{fmt(room.baseRent)}</td>
-                        <td className="px-4 py-2.5 text-xs">{room.status}</td>
+                        <td className="px-4 py-2.5 text-xs">{getRoomStatusLabel(room.status, lang)}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-[#007F64] font-semibold">
                           {calc ? fmt(calc.totalCommission) : '—'}
                         </td>
@@ -192,7 +197,7 @@ export default function BrokerPortalPage({
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-xs font-medium hover:bg-[#E5F8F2] hover:text-[#007F64] cursor-pointer"
                           >
                             {copiedCode === room.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                            {copiedCode === room.id ? 'Đã chép' : 'Copy Link'}
+                            {copiedCode === room.id ? t.brokerCopied : t.brokerCopyLink}
                           </button>
                         </td>
                       </tr>

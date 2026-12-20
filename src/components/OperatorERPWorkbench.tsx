@@ -25,6 +25,7 @@ import { exportOwnersCsv } from '../services/ownerService';
 import { generateMasterLeasePayablesForPeriod } from '../services/masterLeaseService';
 import { exportReportCsv, generateReport, REPORT_CATALOG } from '../services/reportService';
 import { answerOperatorAIQuestion, type OperatorAIAnswer } from '../services/operatorAIService';
+import { useLanguage } from '../contexts/LanguageContext';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} ₫`;
 
@@ -47,6 +48,7 @@ export default function OperatorERPWorkbench({
   onNavigatePath: (path: string) => void;
 }) {
   const { db, currentUser, commitDbState, showToast } = useAppStore();
+  const { lang, t } = useLanguage();
   const [section, setSection] = useState<ERPSectionKey>(() => {
     const valid: ERPSectionKey[] = ['executive', 'owners', 'master-leases', 'brokers', 'payables', 'finance', 'capex', 'reports', 'operator-ai'];
     return valid.includes(initialSection as ERPSectionKey) ? (initialSection as ERPSectionKey) : 'executive';
@@ -71,15 +73,15 @@ export default function OperatorERPWorkbench({
   const vacancyDemo = compareVacancyCostVsCommission(4_000_000, 30, 50);
 
   const navItems: Array<{ key: ERPSectionKey; label: string; icon: typeof BarChart3 }> = [
-    { key: 'executive', label: 'Điều hành', icon: BarChart3 },
-    { key: 'owners', label: 'Chủ sở hữu', icon: Users },
-    { key: 'master-leases', label: 'Master Lease', icon: Building2 },
-    { key: 'brokers', label: 'Môi giới & HH', icon: HandCoins },
-    { key: 'payables', label: 'Công nợ AP', icon: Wallet },
-    { key: 'finance', label: 'Dòng tiền & Cọc', icon: TrendingUp },
-    { key: 'capex', label: 'Cải tạo CAPEX', icon: FileSpreadsheet },
-    { key: 'reports', label: 'Báo cáo R01–R26', icon: Download },
-    { key: 'operator-ai', label: 'Operator AI', icon: Bot },
+    { key: 'executive', label: t.erpNavExecutive, icon: BarChart3 },
+    { key: 'owners', label: t.erpNavOwners, icon: Users },
+    { key: 'master-leases', label: t.erpNavMasterLeases, icon: Building2 },
+    { key: 'brokers', label: t.erpNavBrokers, icon: HandCoins },
+    { key: 'payables', label: t.erpNavPayables, icon: Wallet },
+    { key: 'finance', label: t.erpNavFinance, icon: TrendingUp },
+    { key: 'capex', label: t.erpNavCapex, icon: FileSpreadsheet },
+    { key: 'reports', label: t.erpNavReports, icon: Download },
+    { key: 'operator-ai', label: t.erpNavAI, icon: Bot },
   ];
 
   const handleDownloadCsv = (filename: string, csvText: string) => {
@@ -99,10 +101,10 @@ export default function OperatorERPWorkbench({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
-                NESTRA V1.3 · Rental Operator ERP (Demo)
+                {t.erpSubtitle}
               </div>
               <h1 className="text-xl sm:text-2xl font-bold mt-1">
-                Quản trị Chủ sở hữu, Master Lease, Môi giới & Tài chính
+                {t.erpTitle}
               </h1>
             </div>
             <button
@@ -110,7 +112,7 @@ export default function OperatorERPWorkbench({
               onClick={() => onNavigatePath('/host')}
               className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
             >
-              ← Về quản lý phòng (Host V1.2)
+              {t.erpBackHost}
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5 mt-5">
@@ -139,14 +141,14 @@ export default function OperatorERPWorkbench({
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {[
-                { label: 'Chủ sở hữu', value: String((db.propertyOwners || []).length) },
-                { label: 'Master Lease hiệu lực', value: String((db.masterLeases || []).filter((m) => ['ACTIVE', 'EXPIRING_SOON'].includes(m.status)).length) },
-                { label: 'Môi giới / Leads', value: `${(db.brokerProfiles || []).length} / ${(db.leads || []).length}` },
-                { label: 'Công nợ phải trả (AP)', value: fmt((db.payables || []).reduce((s, p) => s + p.outstandingAmount, 0)) },
-                { label: 'Cọc đã giao (Owner)', value: fmt(depositSummary.depositsPaid) },
-                { label: 'Cọc đang giữ (Khách)', value: fmt(depositSummary.depositsReceived) },
-                { label: 'Dự báo tiền mặt 30N', value: fmt(forecast30.projectedClosingCash) },
-                { label: 'CAPEX cải tạo (tách riêng)', value: fmt((db.renovationProjects || []).reduce((s, p) => s + p.actualCost, 0)) },
+                { label: lang === 'en' ? 'Owners' : 'Chủ sở hữu', value: String((db.propertyOwners || []).length) },
+                { label: lang === 'en' ? 'Active Master Leases' : 'Hợp đồng thuê gốc hiệu lực', value: String((db.masterLeases || []).filter((m) => ['ACTIVE', 'EXPIRING_SOON'].includes(m.status)).length) },
+                { label: lang === 'en' ? 'Brokers / Leads' : 'Môi giới / Khách tiềm năng', value: `${(db.brokerProfiles || []).length} / ${(db.leads || []).length}` },
+                { label: lang === 'en' ? 'Accounts Payable' : 'Công nợ phải trả', value: fmt((db.payables || []).reduce((s, p) => s + p.outstandingAmount, 0)) },
+                { label: lang === 'en' ? 'Deposits Paid (Owner)' : 'Cọc đã giao (Chủ sở hữu)', value: fmt(depositSummary.depositsPaid) },
+                { label: lang === 'en' ? 'Deposits Held (Tenant)' : 'Cọc đang giữ (Cư dân)', value: fmt(depositSummary.depositsReceived) },
+                { label: lang === 'en' ? '30-Day Cash Forecast' : 'Dự báo tiền mặt 30 ngày', value: fmt(forecast30.projectedClosingCash) },
+                { label: lang === 'en' ? 'CAPEX Renovations' : 'Chi phí cải tạo (tách riêng)', value: fmt((db.renovationProjects || []).reduce((s, p) => s + p.actualCost, 0)) },
               ].map((k) => (
                 <div key={k.label} className="bg-white border border-[#E2E8F0] rounded-xl p-4">
                   <div className="text-xs text-[#64748B] font-medium">{k.label}</div>

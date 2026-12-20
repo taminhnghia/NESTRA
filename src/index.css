@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-sans: "Be Vietnam Pro", "Plus Jakarta Sans", system-ui, sans-serif;
+
+  --color-brand-blue: #0057C2;
+  --color-brand-blue-dark: #004299;
+  --color-brand-blue-deep: #0B2545;
+  --color-brand-blue-soft: #EEF4FC;
+
+  --color-brand-orange: #F25C05;
+  --color-brand-orange-dark: #D44E00;
+  --color-brand-orange-soft: #FFF3EC;
+
+  --color-surface-canvas: #F6F8FB;
+  --color-surface-card: #FFFFFF;
+  --color-border-hairline: #E2E8F0;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

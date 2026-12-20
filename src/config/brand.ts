@@ -1,0 +1,46 @@
+export const BRAND = {
+  name: 'NESTRA',
+  slug: 'nestra',
+  productNameEn: 'NESTRA – Smart Rental & Living Platform',
+  productNameVi: 'Nền tảng tìm thuê và quản lý nhà ở thông minh',
+  taglineEn: 'Smarter Homes. Better Living.',
+  taglineVi: 'Tổ ấm thông minh. Cuộc sống tốt hơn.',
+  seoTitle: 'NESTRA – Nền tảng tìm thuê và quản lý nhà ở thông minh',
+  seoDescription:
+    'NESTRA – Smart Rental & Living Platform. Nền tảng tìm kiếm phòng trọ, nhà nguyên căn, căn hộ mini xác thực thực tế kèm NESTRA Reels và NESTRA Match tại TP. HCM, Hà Nội, Đà Nẵng và Huế.',
+  supportEmail: 'hotro@nestra.vn',
+  hotline: '1900 6868',
+  websiteUrl: 'https://nestra.vn',
+  copyright: '© 2026 NESTRA. Nền tảng tìm thuê và quản lý nhà ở thông minh.',
+  footerSummary:
+    'Nền tảng tìm thuê và quản lý nhà ở thông minh, kết nối trực tiếp người thuê với chủ nhà minh bạch và xác thực thực tế tại Việt Nam.',
+  ecosystem: {
+    home: 'NESTRA Home',
+    ai: 'NESTRA AI',
+    host: 'NESTRA Host',
+    living: 'NESTRA Living',
+    maps: 'NESTRA Maps',
+    match: 'NESTRA Match',
+    verify: 'NESTRA Verify',
+    reels: 'NESTRA Reels',
+    insights: 'NESTRA Insights',
+    services: 'NESTRA Services',
+    partner: 'NESTRA Partner',
+    business: 'NESTRA Business',
+  },
+} as const;
+
+export const ECOSYSTEM_MODULES = [
+  { key: 'home', name: BRAND.ecosystem.home, description: 'Tìm kiếm phòng trọ, nhà nguyên căn và căn hộ' },
+  { key: 'verify', name: BRAND.ecosystem.verify, description: 'Xác thực thực tế tin đăng chính chủ' },
+  { key: 'reels', name: BRAND.ecosystem.reels, description: 'Video review từng không gian phòng' },
+  { key: 'match', name: BRAND.ecosystem.match, description: 'Tự động khớp phòng theo tiêu chí' },
+  { key: 'host', name: BRAND.ecosystem.host, description: 'Đăng tin và quản lý phòng cho chủ nhà' },
+  { key: 'living', name: BRAND.ecosystem.living, description: 'Cẩm nang và tiện ích đời sống cư dân' },
+  { key: 'maps', name: BRAND.ecosystem.maps, description: 'Khám phá chỗ ở theo khu vực lân cận' },
+  { key: 'insights', name: BRAND.ecosystem.insights, description: 'Kinh nghiệm thuê trọ và chi phí minh bạch' },
+  { key: 'ai', name: BRAND.ecosystem.ai, description: 'Trợ lý gợi ý chỗ ở thông minh' },
+  { key: 'services', name: BRAND.ecosystem.services, description: 'Dịch vụ chuyển trọ và hỗ trợ cư dân' },
+  { key: 'partner', name: BRAND.ecosystem.partner, description: 'Kết nối đối tác vận hành nhà ở' },
+  { key: 'business', name: BRAND.ecosystem.business, description: 'Giải pháp cho hệ thống tòa nhà và căn hộ' },
+] as const;

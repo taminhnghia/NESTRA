@@ -1,0 +1,6 @@
+{
+  "name": "NESTRA",
+  "description": "NESTRA – Smart Rental & Living Platform. Nền tảng tìm thuê và quản lý nhà ở thông minh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

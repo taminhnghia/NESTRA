@@ -1,0 +1,16 @@
+{
+  "name": "NESTRA – Smart Rental & Living Platform",
+  "short_name": "NESTRA",
+  "description": "Nền tảng tìm thuê và quản lý nhà ở thông minh. Smarter Homes. Better Living.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F8FB",
+  "theme_color": "#0057C2",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

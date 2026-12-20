@@ -1,5 +1,6 @@
 import { Compass, MapPin, Sparkles, Heart, User } from 'lucide-react';
 import type { RouteName } from '../utils/router';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface MobileBottomNavProps {
   currentRoute: RouteName;
@@ -8,18 +9,19 @@ interface MobileBottomNavProps {
 }
 
 export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: MobileBottomNavProps) {
+  const { t } = useLanguage();
   const items = [
-    { label: 'Khám phá', path: '/', active: currentRoute === 'home' || currentRoute === 'search', icon: Compass },
-    { label: 'Bản đồ', path: '/ban-do', active: currentRoute === 'map', icon: MapPin },
+    { label: t.navExplore, path: '/', active: currentRoute === 'home' || currentRoute === 'search', icon: Compass },
+    { label: t.navMap, path: '/ban-do', active: currentRoute === 'map', icon: MapPin },
     { label: 'NESTRA AI', path: '/tim-bang-ai', active: currentRoute === 'ai', icon: Sparkles },
     {
-      label: savedCount > 0 ? `Đã lưu (${savedCount})` : 'Đã lưu',
+      label: savedCount > 0 ? `${t.navSaved} (${savedCount})` : t.navSaved,
       path: '/da-luu',
       active: currentRoute === 'saved',
       icon: Heart,
     },
     {
-      label: 'Tài khoản',
+      label: t.navAccount,
       path: '/tenant',
       active: currentRoute === 'tenant' || currentRoute === 'host' || currentRoute === 'admin',
       icon: User,

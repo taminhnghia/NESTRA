@@ -210,3 +210,57 @@ export function runDataQualityWarnings(state: UnifiedDatabaseState): IntegrityIs
   }
   return warnings;
 }
+
+/**
+ * V1.3 Extended ERP Data Integrity Checks.
+ */
+export function runV13IntegrityChecks(state: UnifiedDatabaseState): IntegrityIssue[] {
+  const issues: IntegrityIssue[] = [...runDatabaseIntegrityCheck(state)];
+
+  // Ownership shares per building must sum to 100%
+  const byBld = new Map<string, number>();
+  for (const rec of state.ownershipRecords || []) {
+    if (rec.status !== 'ACTIVE') continue;
+    byBld.set(rec.buildingId, (byBld.get(rec.buildingId) || 0) + rec.sharePercentage);
+  }
+  for (const [bldId, sum] of byBld.entries()) {
+    if (Math.abs(Math.round(sum * 100) / 100 - 100) > 0.01) {
+      issues.push({
+        id: `own-sum-${bldId}`,
+        severity: 'error',
+        category: 'Tỷ lệ đồng sở hữu',
+        message: `Tòa nhà ${bldId} có tổng tỷ lệ đồng sở hữu ${sum}% (phải bằng 100%).`,
+      });
+    }
+  }
+
+  // Commission split totals must equal totalCommission
+  for (const com of state.commissionSnapshots || []) {
+    const sumAlloc = com.allocations.reduce((s, a) => s + a.amount, 0);
+    if (sumAlloc !== com.totalCommission) {
+      issues.push({
+        id: `com-split-${com.id}`,
+        severity: 'error',
+        category: 'Chia hoa hồng',
+        message: `Hoa hồng ${com.commissionCode}: tổng phân bổ (${sumAlloc}) ≠ tổng hoa hồng (${com.totalCommission}).`,
+      });
+    }
+  }
+
+  // Duplicate payable idempotency keys
+  const apKeys = new Set<string>();
+  for (const p of state.payables || []) {
+    if (apKeys.has(p.idempotencyKey)) {
+      issues.push({
+        id: `dup-ap-${p.id}`,
+        severity: 'error',
+        category: 'Trùng khoản phải trả',
+        message: `Payable ${p.payableCode} trùng idempotencyKey "${p.idempotencyKey}".`,
+      });
+    }
+    apKeys.add(p.idempotencyKey);
+  }
+
+  return issues;
+}
+

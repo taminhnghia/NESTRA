@@ -1,16 +1,48 @@
 import type { AmenityKey, AutoSearchAlert, RentalCategory, VideoChapter } from './rental';
 import type { BrandOverrides, FeatureFlags, InvoiceStatus, RoomStatus, TicketStatus } from './saas';
+import type {
+  ApprovalRequest,
+  BrokerAgency,
+  BrokerProfile,
+  BrokerPropertyAssignment,
+  BrokerTeam,
+  BusinessEvent,
+  CommissionPayment,
+  CommissionPolicy,
+  CommissionSnapshot,
+  ExtendedRoleKey,
+  Lead,
+  LeadDispute,
+  LeadProtection,
+  ManagementAgreement,
+  MasterLease,
+  MasterLeaseRentScheduleItem,
+  OperatorDepositLedgerEntry,
+  OperatingModel,
+  OwnerSettlement,
+  OwnershipRecord,
+  Payable,
+  PayablePayment,
+  PropertyDocument,
+  PropertyOwner,
+  RecurringExpense,
+  ReferralVisitEvent,
+  RenovationProject,
+  RentalContractModel,
+  RentalDeal,
+  RevenueShareAgreement,
+  RoleAssignment,
+  ServiceChargeCatalogItem,
+  SubleaseAuthorization,
+  TicketVisibilityScope,
+  ViewingResult,
+  CheckInMethod,
+} from './v13';
 
-export type RoleKey =
-  | 'guest'
-  | 'seeker'
-  | 'tenant'
-  | 'landlord'
-  | 'property_manager'
-  | 'accountant'
-  | 'maintenance_staff'
-  | 'admin'
-  | 'super_admin';
+export * from './v13';
+export * from './futureArchitecture';
+
+export type RoleKey = ExtendedRoleKey;
 
 export type PermissionKey =
   | 'marketplace:read'
@@ -27,6 +59,19 @@ export type PermissionKey =
   | 'maintenance:create'
   | 'maintenance:manage'
   | 'tenant:access'
+  | 'owner:access'
+  | 'owners:manage'
+  | 'master_lease:manage'
+  | 'broker:access'
+  | 'brokers:manage'
+  | 'crm:manage'
+  | 'commission:view'
+  | 'commission:approve'
+  | 'commission:pay'
+  | 'payables:manage'
+  | 'payables:approve'
+  | 'finance:reports'
+  | 'capex:manage'
   | 'admin:access'
   | 'verify:moderate'
   | 'brand:manage'
@@ -75,6 +120,11 @@ export interface DemoUser {
   organizationIds: string[];
   avatarInitials: string;
   description: string;
+  // V1.3 Multi-role assignment & scoped switching
+  roleAssignments?: RoleAssignment[];
+  ownerId?: string;
+  brokerId?: string;
+  agencyId?: string;
 }
 
 export interface PropertyBuilding {
@@ -231,6 +281,16 @@ export interface Contract {
   signedMode: 'DEMO_DRAFT'; // Explicitly NOT legally binding e-signature
   createdAt: string;
   updatedAt: string;
+  // V1.3 Sublease & Operating Model link
+  rentalModel?: RentalContractModel;
+  operatingModel?: OperatingModel;
+  masterLeaseId?: string;
+  subleaseAuthorizationId?: string;
+  ownerId?: string;
+  operatorOrganizationId?: string;
+  brokerId?: string;
+  leadId?: string;
+  needsReview?: boolean;
 }
 
 export interface ViewingSlot {
@@ -262,6 +322,17 @@ export interface Appointment {
   scheduledStartIso?: string;
   createdAt: string;
   updatedAt: string;
+  // V1.3 Broker & CRM check-in fields
+  brokerId?: string;
+  leadId?: string;
+  hostStaffId?: string;
+  viewingPurpose?: string;
+  checkInMethod?: CheckInMethod;
+  actualArrivalAt?: string;
+  actualCompletedAt?: string;
+  viewingResult?: ViewingResult;
+  customerFeedback?: string;
+  followUpDate?: string;
 }
 
 export interface Reservation {
@@ -361,6 +432,7 @@ export interface MeterReading {
   id: string;
   organizationId: string;
   roomId: string;
+  contractId?: string; // V1.3 tenant isolation
   meterType: 'ELECTRICITY' | 'WATER';
   period: string; // MM/YYYY
   previousValue: number;
@@ -379,6 +451,9 @@ export interface MaintenanceTicket {
   roomCode: string;
   buildingName: string;
   contractId?: string;
+  tenantProfileId?: string; // V1.3 tenant isolation
+  occupancyId?: string; // V1.3 tenant isolation
+  visibilityScope?: TicketVisibilityScope; // V1.3 tenant isolation
   reporterUserId?: string;
   reporterName: string;
   title: string;
@@ -496,6 +571,44 @@ export interface UnifiedDatabaseState {
   costDefaults?: UserCostProfile;
   seoConfig?: SeoConfig;
   recentSearches?: string[];
+  // V1.3 optional ERP extensions (backward compatible with V1.1 & V1.2)
+  migrationHistory?: Array<{
+    fromVersion: number;
+    toVersion: number;
+    migratedAt: string;
+    summary: string;
+    warnings: string[];
+  }>;
+  propertyOwners?: PropertyOwner[];
+  ownershipRecords?: OwnershipRecord[];
+  propertyDocuments?: PropertyDocument[];
+  masterLeases?: MasterLease[];
+  masterLeaseSchedules?: MasterLeaseRentScheduleItem[];
+  subleaseAuthorizations?: SubleaseAuthorization[];
+  managementAgreements?: ManagementAgreement[];
+  revenueShareAgreements?: RevenueShareAgreement[];
+  ownerSettlements?: OwnerSettlement[];
+  brokerAgencies?: BrokerAgency[];
+  brokerTeams?: BrokerTeam[];
+  brokerProfiles?: BrokerProfile[];
+  brokerAssignments?: BrokerPropertyAssignment[];
+  referralEvents?: ReferralVisitEvent[];
+  leads?: Lead[];
+  leadProtections?: LeadProtection[];
+  leadDisputes?: LeadDispute[];
+  deals?: RentalDeal[];
+  commissionPolicies?: CommissionPolicy[];
+  commissionSnapshots?: CommissionSnapshot[];
+  commissionPayments?: CommissionPayment[];
+  payables?: Payable[];
+  payablePayments?: PayablePayment[];
+  recurringExpenses?: RecurringExpense[];
+  operatorDeposits?: OperatorDepositLedgerEntry[];
+  renovationProjects?: RenovationProject[];
+  serviceChargeCatalog?: ServiceChargeCatalogItem[];
+  businessEvents?: BusinessEvent[];
+  approvalRequests?: ApprovalRequest[];
+  openingCashBalance?: number;
 }
 
 export type LandmarkCategory =

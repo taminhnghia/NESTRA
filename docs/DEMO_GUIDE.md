@@ -1,10 +1,15 @@
-# Hướng dẫn trải nghiệm Demo — NESTRA V1.2.0
+# Demo Guide — NESTRA V1.3.0
 
-## Kịch bản đề xuất
-1. **Trang chủ & Khám phá**: mở `/`, cuộn qua 16 section động (số liệu lấy trực tiếp từ DB), thử tìm kiếm không dấu (`binh thanh`, `sai gon`, `UEH`).
-2. **Bản đồ thông minh**: bấm **Bản đồ** (`/ban-do`), quan sát price pills, cụm marker, vẽ vòng tròn bán kính quanh ĐH Kinh tế (UEH) và bấm "Tìm trong vùng này". Lưu ý mọi khoảng cách là đường chim bay demo (`DEMO_APPROXIMATE`).
-3. **Trang chi tiết độc lập**: mở `/phong/:slug`, xem ảnh/video, thử chọn phòng con trên tin multi-unit, thay đổi số người/xe trong True Cost Calculator V2, đặt lịch xem phòng (thử chọn giờ quá khứ để thấy hệ thống chặn theo giờ VN).
-4. **Danh sách yêu thích & Tour Planner**: lưu nhiều phòng vào `/da-luu`, tạo danh sách riêng và ghi chú; thêm phòng vào `/lich-xem/ke-hoach`, bấm gợi ý thứ tự xem phòng, tích checklist 15 mục và xuất file `.ics`.
-5. **AI Matching V2**: vào `/ai-match`, nhập *"Phòng gần UEH dưới 4 triệu cho 2 người, có máy lạnh, cửa sổ"*, kéo thử 7 thanh trọng số để xem điểm xếp hạng và `dataCompleteness` thay đổi theo thời gian thực.
-6. **Đánh giá xác thực**: chuyển sang `usr-tenant-1` để gửi đánh giá cho phòng đang thuê; chuyển sang `usr-landlord-1` để phản hồi (và kiểm chứng không có nút ẩn đánh giá tiêu cực).
-7. **Quản trị Marketplace V1.2**: chuyển sang `usr-admin`, vào `/admin` -> tab **Marketplace V1.2** để bật/tắt section trang chủ, chỉnh bộ sưu tập, từ đồng nghĩa, policy đặt lịch và xem cảnh báo chất lượng dữ liệu.
+Chuyển vai trò nhanh bằng **DemoAccountSwitcher** ở góc phải Header để kiểm tra từng cổng:
+
+1. **Chủ nhà / Đơn vị vận hành (`landlord` / `rental_operator` / `admin`)**:
+   - Mở `/host` để quản lý phòng, lịch xem, hợp đồng, ghi chỉ số, hóa đơn, bảo trì.
+   - Nhấn nút **`ERP V1.3`** (hoặc truy cập `/host/executive`) để mở **Operator ERP Workbench**: Owners, Master Leases (sinh AP001 idempotent), Brokers (duyệt/chi hoa hồng, so sánh chi phí trống phòng), Payables (sinh định kỳ/chi trả), Finance (tách cọc trả/nhận, dự báo dòng tiền 3 kịch bản), CAPEX, Báo cáo `R01`–`R26` + xuất CSV, Operator AI.
+2. **Chủ sở hữu (`property_owner`)**:
+   - Mở `/owner/dashboard` — chỉ thấy tài sản thuộc quyền sở hữu (`Nguyễn An Demo` và các chủ nhà mẫu), thỏa thuận, lịch thanh toán, đối soát; ẩn margin vận hành và PII khách thuê trên mô hình thuê cố định.
+3. **Môi giới (`broker` / `agency_owner`)**:
+   - Mở `/broker/dashboard` — giỏ hàng theo phân công (`BR00001`–`BR00020`), sao chép link giới thiệu `?ref=...`, đăng ký lead có bảo vệ chống trùng số đã che, xem hoa hồng cá nhân (không thể tự duyệt hoa hồng).
+4. **Cư dân (`tenant`)**:
+   - Mở `/tenant` — chỉ xem hợp đồng, hóa đơn, chỉ số công tơ và ticket thuộc phạm vi riêng của cư dân (đã vá P0.01).
+5. **Khách tìm phòng (`guest` / `seeker`)**:
+   - Mở `/`, `/ban-do`, `/tim-bang-ai`, `/lich-xem/ke-hoach`.

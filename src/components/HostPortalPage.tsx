@@ -19,10 +19,18 @@ import { formatVND } from '../utils/format';
 import type { RoomStatus, TicketStatus } from '../types/saas';
 import type { AppointmentStatus, Room } from '../types/domain';
 import { DemoAccountSwitcher } from './DemoAccountSwitcher';
+import { useLanguage } from '../contexts/LanguageContext';
 
 type HostTab = 'overview' | 'rooms' | 'bookings' | 'contracts' | 'invoices' | 'maintenance';
 
-export function HostPortalPage({ onOpenAdmin }: { onOpenAdmin: () => void }) {
+export function HostPortalPage({
+  onOpenAdmin,
+  onOpenERP,
+}: {
+  onOpenAdmin: () => void;
+  onOpenERP?: (section?: string) => void;
+}) {
+  const { t } = useLanguage();
   const {
     db,
     currentUser,
@@ -258,12 +266,12 @@ export function HostPortalPage({ onOpenAdmin }: { onOpenAdmin: () => void }) {
   };
 
   const tabs: { id: HostTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
-    { id: 'rooms', label: `Phòng (${rooms.length})`, icon: Building2 },
-    { id: 'bookings', label: `Lịch xem (${kpis.pendingBookings})`, icon: Calendar },
-    { id: 'contracts', label: `Hợp đồng (${contracts.length})`, icon: FileText },
-    { id: 'invoices', label: 'Hóa đơn & Thu chi', icon: Receipt },
-    { id: 'maintenance', label: `Bảo trì (${kpis.openTickets})`, icon: Wrench },
+    { id: 'overview', label: t.hostTabOverview, icon: LayoutDashboard },
+    { id: 'rooms', label: t.hostTabRooms(rooms.length), icon: Building2 },
+    { id: 'bookings', label: t.hostTabBookings(kpis.pendingBookings), icon: Calendar },
+    { id: 'contracts', label: t.hostTabContracts(contracts.length), icon: FileText },
+    { id: 'invoices', label: t.hostTabInvoices, icon: Receipt },
+    { id: 'maintenance', label: t.hostTabMaintenance(kpis.openTickets), icon: Wrench },
   ];
 
   return (
@@ -273,10 +281,10 @@ export function HostPortalPage({ onOpenAdmin }: { onOpenAdmin: () => void }) {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <div className="text-xs font-medium text-[#64748B] mb-1">
-              {db.brandSettings.name} Host · Phạm vi: {accessibleOrgIds.length} tổ chức (DEMO)
+              {db.brandSettings.name} {t.hostSubtitle}
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
-              Bảng điều hành chủ nhà
+              {t.hostTitle}
             </h1>
           </div>
 
@@ -284,10 +292,10 @@ export function HostPortalPage({ onOpenAdmin }: { onOpenAdmin: () => void }) {
             <select
               value={selectedBuildingId}
               onChange={(e) => setSelectedBuildingId(e.target.value)}
-              aria-label="Chọn tòa nhà"
+              aria-label="Select building"
               className="h-10 px-3 bg-white border border-[#E2E8F0] rounded-lg text-sm font-medium text-[#0F172A] cursor-pointer"
             >
-              <option value="all">Tất cả tòa nhà ({buildings.length})</option>
+              <option value="all">{t.hostAllBuildings(buildings.length)}</option>
               {buildings.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -295,6 +303,15 @@ export function HostPortalPage({ onOpenAdmin }: { onOpenAdmin: () => void }) {
               ))}
             </select>
             <DemoAccountSwitcher />
+            {onOpenERP && (
+              <button
+                type="button"
+                onClick={() => onOpenERP('executive')}
+                className="h-10 px-3.5 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-sm font-semibold text-white whitespace-nowrap cursor-pointer"
+              >
+                {t.hostBtnERP}
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenAdmin}

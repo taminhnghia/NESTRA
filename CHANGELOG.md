@@ -1,32 +1,23 @@
-# Changelog — NESTRA Platform
+# CHANGELOG — NESTRA Platform
 
-## [1.2.0] — Smart Marketplace & Rental Experience (2026-12-20)
+## [1.3.0] — 2026-12-20
+### Đã sửa (P0 từ V1.2)
+- **P0.01 Tenant Isolation** (`src/services/tenantService.ts`, `src/services/maintenanceService.ts`): Cô lập `tickets` theo `organizationId`, `visibilityScope` (`PROPERTY_INTERNAL`, `BUILDING_PUBLIC`, `ROOM_NOTICE`, `CONTRACT_PRIVATE`), `contractId`, `occupancyId`, `tenantProfileId`, `reporterUserId`; cô lập `meterReadings` & `invoices` theo hợp đồng/kỳ thuê.
+- **P0.02 Reschedule Validation** (`src/services/bookingService.ts`): Dùng chung `validateBookingEligibility` cho tạo lịch, `CONFIRMED`, và `RESCHEDULED`; giữ nguyên slot gốc & không phát thông báo khi bị chặn. Bổ sung phòng thủ `(input.note || '').trim()`.
+- **P0.03 ESM & Dependency** (`package.json`, `vite.config.ts`): Gỡ `esbuild` xung đột trực tiếp với Vite 8; thay `__dirname` bằng `import.meta.dirname`.
+- **P0.04 Code Splitting** (`src/App.tsx`): Tách 11 cổng/trang nặng sang `React.lazy` + `<Suspense>` (`OperatorERPWorkbench`, `HostPortalPage`, `PropertyDetailPage`, `AdminPortalPage`, `GuideCenterPage`, `TenantPortalPage`, `OwnerPortalPage`, `BrokerPortalPage`, `SmartMapPage`, `NestraAIPage`, `CompareModal`).
+- **RBAC Admin ERP Fix** (`src/services/authService.ts`): Bổ sung `master_lease:manage`, `crm:manage`, `commission:pay`, `payables:manage`, `capex:manage` cho role `admin` (phát hiện qua Test 58).
 
-### Fixed (5 P0 Business Fixes)
-- **FIX 01**: Kiểm tra ngày và khung giờ đặt lịch/đổi lịch theo múi giờ `Asia/Ho_Chi_Minh` (`src/utils/vietnamTime.ts`, `src/services/bookingService.ts`). Chặn ngày quá khứ và khung giờ đã qua trong ngày hôm nay.
-- **FIX 02**: Kiểm tra tính khả dụng của phòng, độ mới xác nhận (>7 ngày ẩn tự động), liên kết `ListingUnit`, và bắt buộc truyền `roomId` rõ ràng khi tin đăng có nhiều phòng.
-- **FIX 03**: Đồng bộ atomic `ViewingSlot.bookedCount` từ danh sách `appointments` đang hoạt động (`computeSlotBookedCount` & `syncViewingSlotsBookedCount`). Hủy/từ chối/đổi lịch không bao giờ làm âm hoặc vượt sức chứa slot.
-- **FIX 04**: Áp dụng máy trạng thái nghiêm ngặt `APPOINTMENT_ALLOWED_TRANSITIONS` và kiểm tra phân quyền chủ nhà theo tổ chức; chặn chuyển đổi không hợp lệ (ví dụ `CANCELLED -> CONFIRMED`, `COMPLETED -> CANCELLED`, `PENDING -> COMPLETED`) mà không phát sinh thông báo giả.
-- **FIX 05**: Sửa lỗi `AutoSearchAlert.maxPrice` bằng hàm chuẩn hóa VND idempotent (`normalizeLegacyPriceToVnd`) và chuyển đổi thành khoảng `[0, maxPriceVnd]` (`convertLegacyAlertToSearchFilter`) để không loại nhầm phòng giá thấp hơn.
+### Đã thêm (V1.3 Rental Operator, Owner & Broker Management)
+- Hệ thống vai trò mở rộng U01–U25 & đa vai trò (`roleAssignments`).
+- Migration an toàn idempotent `V13_SCHEMA_VERSION = 3` (`src/repositories/migrationV13.ts`) kèm danh mục phí SV001–SV020.
+- Services mới: `ownerService.ts`, `masterLeaseService.ts`, `settlementService.ts`, `brokerService.ts`, `commissionService.ts`, `financeService.ts`, `reportService.ts`, `operatorAIService.ts`, `futureAdapters.ts`.
+- Dữ liệu mẫu V1.3 (`src/data/seed/v13Seed.ts`): 8 owners (`Nguyễn An Demo`), 10 Master Leases, 3 Agencies, 5 Teams, 20 Brokers (`BR00001`–`BR00020`), 100 Leads, 40 LeadProtections, 25 Deals, 10 Commission Policies, 20 Commission Snapshots, 50 Payables, 20 Recurring Expenses, 5 Renovation Projects.
+- Cổng mới: `OwnerPortalPage.tsx`, `BrokerPortalPage.tsx`, `OperatorERPWorkbench.tsx`.
+- Kiểm thử: Giữ nguyên **Tests 1–45**, bổ sung **Tests 46–91** (tổng **91/91 PASS**).
 
-### Added
-- **Smart Maps (`/ban-do`)**: `SmartMapPage.tsx` (lazy-loaded) tích hợp Leaflet + OpenStreetMap, clustering theo lưới, price pills, tìm kiếm theo vùng bản đồ, vòng tròn bán kính, định vị thiết bị và fallback khi lỗi tile.
-- **Property Detail (`/phong/:slug`)**: `PropertyDetailPage.tsx` độc lập với gallery/lightbox, video review tab, chọn phòng con cho tin multi-unit, True Cost Calculator V2, mini-map địa điểm lân cận, Q&A, đánh giá xác thực, báo cáo tin đăng, so sánh, chia sẻ, và nút thêm vào Tour Planner.
-- **Home & Collections**: `HomeSections.tsx` hiển thị 16 section cấu hình từ Admin (`homepageConfigService.ts`); `CollectionsPage.tsx` hỗ trợ `/bo-suu-tap/:slug`, `/khu-vuc/:slug`, `/gan-truong/:slug` với `collectionService.ts` (20+ bộ sưu tập động).
-- **Search Engine V2**: `searchService.ts` hỗ trợ tìm kiếm không dấu, từ đồng nghĩa tiếng Việt, lọc tổng chi phí tháng tách `completeItems` và `needsConfirmationItems`, và serial hóa filter lên URL.
-- **Favorites V2 (`/da-luu`)**: `FavoritesPage.tsx` + `favoritesService.ts` hỗ trợ danh sách yêu thích cá nhân CRUD, ghi chú, chuyển phòng giữa các danh sách và theo dõi chênh lệch giá.
-- **Tour Planner (`/lich-xem/ke-hoach`)**: `TourPlannerPage.tsx` + `tourPlannerService.ts` cho phép lên lịch nhiều điểm xem, gợi ý thứ tự đường chim bay (Haversine), checklist 15 mục và xuất `.ics` chuẩn RFC 5545.
-- **Verified Reviews & Moderation**: `reviewService.ts` yêu cầu người dùng đã xem phòng xong hoặc có hợp đồng/đang ở; chủ nhà có thể phản hồi nhưng không được ẩn đánh giá tiêu cực.
-- **AI Matching V2**: `aiMatchingService.ts` & `NestraAIPage.tsx` nâng cấp parser tiếng Việt (sửa lỗi regex khớp trên chuỗi không dấu `norm`), 7 trọng số tùy chỉnh, hard/soft constraints và `dataCompleteness`.
-- **Compare Modal V2**: `CompareModal.tsx` dùng `UserCostProfile` và nút "Chỉ hiện điểm khác nhau".
-- **Admin Marketplace V1.2**: bổ sung tab **Marketplace V1.2** trong `AdminPortalPage.tsx` (Homepage Manager, Collection CRUD, Search Synonyms, Booking/Availability Policies, Cost Defaults, SEO Config, Review Moderation và cảnh báo chất lượng dữ liệu `runDataQualityWarnings`).
-- **SEO & PWA**: `src/utils/seo.ts` (dynamic meta/OG/JSON-LD/sitemap XML), `public/manifest.webmanifest`, `public/sw.js` (chỉ cache tài nguyên tĩnh), `public/robots.txt`, 4 icon PNG RGBA hợp lệ (`192`, `512`, `maskable`, `apple-touch-icon`), `OfflineIndicator.tsx`, `PWAInstallButton.tsx`.
-- **Tests**: mở rộng từ 15 lên **45 bài kiểm thử** trong `tests/businessRules.test.ts` (100% PASS).
+## [1.2.0]
+- Marketplace V1.2, Smart Maps (Leaflet), AI Matching V2, Collections, Tour Planner, Verified Reviews, 45/45 tests.
 
-### Changed
-- Cập nhật nhận diện & token thiết kế V1.2 trong `src/config/brand.ts`, `src/index.css`, `src/components/BrandLogo.tsx`.
-- Bổ sung `'INACTIVE'` vào `RoomStatus` (`src/types/saas.ts`) và `ROOM_STATUS_META` (`src/data/demoDatabase.ts`).
-- `package.json`: nâng phiên bản lên `1.2.0`, thêm `leaflet` và `@types/leaflet`.
-
-## [1.1.0] — Core Architecture & Business Integration
-- Chuẩn hóa thương hiệu NESTRA, tách services/repositories/contexts, tích hợp IndexedDB, 15 bài test nghiệp vụ nền tảng.
+## [1.1.0]
+- Rebrand NESTRA, tách kiến trúc service/repository, UnifiedDatabaseState, Demo Mode.

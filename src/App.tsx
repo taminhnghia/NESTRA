@@ -2,24 +2,18 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { SlidersHorizontal, RotateCcw, Phone, Mail, Map as MapIcon } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppStoreProvider, useAppStore } from './contexts/AppStoreContext';
+import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { RoleGuard } from './components/auth/Guards';
 import { Header, type AppView } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { HeroSearch } from './components/HeroSearch';
 import { ListingCard } from './components/ListingCard';
 import { HomeSections } from './components/HomeSections';
-import { PropertyDetailPage } from './components/PropertyDetailPage';
 import { CollectionsPage } from './components/CollectionsPage';
 import { FavoritesPage } from './components/FavoritesPage';
 import { TourPlannerPage } from './components/TourPlannerPage';
 import { AutoFinderSection } from './components/AutoFinderSection';
 import { PostListingModal } from './components/PostListingModal';
-import { GuideCenterPage } from './components/GuideCenterPage';
-import { NestraAIPage } from './components/NestraAIPage';
-import { HostPortalPage } from './components/HostPortalPage';
-import { TenantPortalPage } from './components/TenantPortalPage';
-import { AdminPortalPage } from './components/AdminPortalPage';
-import { CompareModal } from './components/CompareModal';
 import { BookingsPage } from './components/BookingsPage';
 import { BuildingProfilePage } from './components/BuildingProfilePage';
 import { LandlordProfilePage } from './components/LandlordProfilePage';
@@ -44,6 +38,21 @@ import { computeListingReviewSummary } from './services/reviewService';
 import { applyPageSeoMeta } from './utils/seo';
 
 const SmartMapPage = lazy(() => import('./components/maps/SmartMapPage'));
+const PropertyDetailPage = lazy(() => import('./components/PropertyDetailPage').then((m) => ({ default: m.PropertyDetailPage })));
+const GuideCenterPage = lazy(() => import('./components/GuideCenterPage').then((m) => ({ default: m.GuideCenterPage })));
+const NestraAIPage = lazy(() => import('./components/NestraAIPage').then((m) => ({ default: m.NestraAIPage })));
+const HostPortalPage = lazy(() => import('./components/HostPortalPage').then((m) => ({ default: m.HostPortalPage })));
+const TenantPortalPage = lazy(() => import('./components/TenantPortalPage').then((m) => ({ default: m.TenantPortalPage })));
+const AdminPortalPage = lazy(() => import('./components/AdminPortalPage').then((m) => ({ default: m.AdminPortalPage })));
+const CompareModal = lazy(() => import('./components/CompareModal').then((m) => ({ default: m.CompareModal })));
+const OwnerPortalPage = lazy(() => import('./components/OwnerPortalPage'));
+const BrokerPortalPage = lazy(() => import('./components/BrokerPortalPage'));
+const OperatorERPWorkbench = lazy(() => import('./components/OperatorERPWorkbench'));
+
+const RouteFallback = () => {
+  const { t } = useLanguage();
+  return <div className="p-16 text-center text-sm text-[#64748B]">{t.loadingPortal}</div>;
+};
 
 const QUICK_FILTER_AMENITIES: AmenityKey[] = [
   'gac-lung',
@@ -79,7 +88,12 @@ function appViewFromRoute(route: ParsedRoute): AppView {
     case 'ai':
       return 'ai';
     case 'host':
+    case 'host_sub':
       return 'host';
+    case 'owner':
+      return 'owner';
+    case 'broker':
+      return 'broker';
     case 'tenant':
       return 'tenant';
     case 'guide':
@@ -106,6 +120,10 @@ function pathFromAppView(view: AppView): string {
       return '/tim-bang-ai';
     case 'host':
       return '/host';
+    case 'owner':
+      return '/owner/dashboard';
+    case 'broker':
+      return '/broker/dashboard';
     case 'tenant':
       return '/tenant';
     case 'guide':
@@ -130,6 +148,7 @@ function parseLeadingPriceNumber(text: string): number {
 }
 
 function NestraShell() {
+  const { lang, t } = useLanguage();
   const {
     db,
     marketplaceListings,
@@ -463,7 +482,7 @@ function NestraShell() {
         {route.name === 'map' ? (
           <Suspense
             fallback={
-              <div className="p-16 text-center text-sm text-[#64748B]">Đang tải bản đồ thông minh NESTRA Maps...</div>
+              <div className="p-16 text-center text-sm text-[#64748B]">{t.loadingMap}</div>
             }
           >
             <SmartMapPage
@@ -487,13 +506,15 @@ function NestraShell() {
             />
           </Suspense>
         ) : route.name === 'listing_detail' && selectedListing ? (
-          <PropertyDetailPage
-            listing={selectedListing}
-            onBack={() => navigatePath('/')}
-            onSelectListing={openListing}
-            onOpenLandlord={(slug) => navigatePath(`/chu-nha/${encodeURIComponent(slug)}`)}
-            onOpenTourPlanner={() => navigatePath('/lich-xem/ke-hoach')}
-          />
+          <Suspense fallback={<RouteFallback />}>
+            <PropertyDetailPage
+              listing={selectedListing}
+              onBack={() => navigatePath('/')}
+              onSelectListing={openListing}
+              onOpenLandlord={(slug) => navigatePath(`/chu-nha/${encodeURIComponent(slug)}`)}
+              onOpenTourPlanner={() => navigatePath('/lich-xem/ke-hoach')}
+            />
+          </Suspense>
         ) : route.name === 'collection_detail' && selectedCollection ? (
           <CollectionsPage
             mode="collection"
@@ -565,23 +586,76 @@ function NestraShell() {
         ) : route.name === 'tour_planner' ? (
           <TourPlannerPage onOpenListingBySlug={(slug) => navigatePath(`/phong/${encodeURIComponent(slug)}`)} />
         ) : route.name === 'guide' || route.name === 'guide_detail' ? (
-          <GuideCenterPage onBackHome={() => navigatePath('/')} onAction={handleGuideAction} />
+          <Suspense fallback={<RouteFallback />}>
+            <GuideCenterPage onBackHome={() => navigatePath('/')} onAction={handleGuideAction} />
+          </Suspense>
         ) : route.name === 'ai' ? (
-          <NestraAIPage brandName={brandName} listings={marketplaceListings} onSelectListing={openListing} />
+          <Suspense fallback={<RouteFallback />}>
+            <NestraAIPage brandName={brandName} listings={marketplaceListings} onSelectListing={openListing} />
+          </Suspense>
         ) : route.name === 'host' ? (
           <RoleGuard
-            allowedRoles={['landlord', 'property_manager', 'accountant', 'maintenance_staff', 'admin', 'super_admin']}
+            allowedRoles={[
+              'landlord',
+              'rental_operator',
+              'property_manager',
+              'building_manager',
+              'org_admin',
+              'accountant',
+              'maintenance_staff',
+              'admin',
+              'super_admin',
+            ]}
             onGoHome={() => navigatePath('/')}
           >
-            <HostPortalPage onOpenAdmin={() => navigatePath('/admin')} />
+            <Suspense fallback={<RouteFallback />}>
+              <HostPortalPage
+                onOpenAdmin={() => navigatePath('/admin')}
+                onOpenERP={(section) => navigatePath(`/host/${section || 'executive'}`)}
+              />
+            </Suspense>
+          </RoleGuard>
+        ) : route.name === 'host_sub' ? (
+          <RoleGuard
+            allowedRoles={[
+              'rental_operator',
+              'landlord',
+              'property_manager',
+              'building_manager',
+              'accountant',
+              'org_admin',
+              'admin',
+              'super_admin',
+            ]}
+            onGoHome={() => navigatePath('/')}
+          >
+            <Suspense fallback={<RouteFallback />}>
+              <OperatorERPWorkbench initialSection={route.section || 'executive'} onNavigatePath={navigatePath} />
+            </Suspense>
+          </RoleGuard>
+        ) : route.name === 'owner' ? (
+          <RoleGuard allowedRoles={['property_owner', 'landlord', 'admin', 'super_admin']} onGoHome={() => navigatePath('/')}>
+            <Suspense fallback={<RouteFallback />}>
+              <OwnerPortalPage initialSection={route.section} onNavigatePath={navigatePath} />
+            </Suspense>
+          </RoleGuard>
+        ) : route.name === 'broker' ? (
+          <RoleGuard allowedRoles={['broker', 'agency_owner', 'admin', 'super_admin']} onGoHome={() => navigatePath('/')}>
+            <Suspense fallback={<RouteFallback />}>
+              <BrokerPortalPage initialSection={route.section} onNavigatePath={navigatePath} />
+            </Suspense>
           </RoleGuard>
         ) : route.name === 'tenant' ? (
           <RoleGuard allowedRoles={['tenant', 'admin', 'super_admin']} onGoHome={() => navigatePath('/')}>
-            <TenantPortalPage onGoHome={() => navigatePath('/')} />
+            <Suspense fallback={<RouteFallback />}>
+              <TenantPortalPage onGoHome={() => navigatePath('/')} />
+            </Suspense>
           </RoleGuard>
         ) : route.name === 'admin' ? (
           <RoleGuard allowedRoles={['admin', 'super_admin']} onGoHome={() => navigatePath('/')}>
-            <AdminPortalPage />
+            <Suspense fallback={<RouteFallback />}>
+              <AdminPortalPage />
+            </Suspense>
           </RoleGuard>
         ) : route.name === 'bookings' ? (
           <BookingsPage
@@ -612,18 +686,15 @@ function NestraShell() {
                 <div>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#102A43] tracking-tight">
                     {myListingsOnly
-                      ? 'Tin đã đăng của bạn'
+                      ? t.feedMyListings
                       : searchFilter.provinceId
-                      ? `Cho thuê tại ${searchFilter.provinceId}`
+                      ? t.feedRentIn(searchFilter.provinceId)
                       : hasActiveFilters
-                      ? 'Kết quả tìm kiếm'
-                      : 'Tin cho thuê mới nhất'}
+                      ? t.feedSearchResults
+                      : t.feedLatest}
                   </h2>
                   <p className="mt-1 text-sm text-[#64748B] tabular-nums">
-                    Hiển thị {searchOutput.totalCount} phòng phù hợp
-                    {searchOutput.needsConfirmationItems.length > 0 &&
-                      ` · ${searchOutput.needsConfirmationItems.length} phòng cần xác nhận thêm phí`}
-                    {' · Tự ẩn tin quá 7 ngày chưa xác nhận'}
+                    {t.feedSubtitle(searchOutput.totalCount, searchOutput.needsConfirmationItems.length)}
                   </p>
                 </div>
 
@@ -634,7 +705,7 @@ function NestraShell() {
                     className="h-10 px-3.5 rounded-xl border border-[#E2E8F0] bg-white hover:border-[#00A982] text-sm font-medium text-[#102A43] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <MapIcon className="w-4 h-4 text-[#00A982]" />
-                    Bản đồ
+                    {t.btnMap}
                   </button>
 
                   <button
@@ -647,22 +718,22 @@ function NestraShell() {
                     }`}
                   >
                     <SlidersHorizontal className="w-4 h-4" />
-                    Bộ lọc
+                    {t.btnFilter}
                   </button>
 
                   <select
                     value={searchFilter.sortBy || 'newest'}
                     onChange={(e) => applySearchAndScroll({ ...searchFilter, sortBy: e.target.value as SearchSortOption }, false)}
-                    aria-label="Sắp xếp kết quả"
+                    aria-label="Sort results"
                     className="h-10 px-3 rounded-xl border border-[#E2E8F0] bg-white text-sm font-medium text-[#102A43] cursor-pointer"
                   >
-                    <option value="newest">Mới & xác nhận gần đây</option>
-                    <option value="confirmed">Vừa xác nhận còn trống</option>
-                    <option value="price-asc">Giá thuê thấp → cao</option>
-                    <option value="price-desc">Giá thuê cao → thấp</option>
-                    <option value="total-cost-asc">Tổng chi phí thấp → cao</option>
-                    <option value="area-desc">Diện tích lớn nhất</option>
-                    <option value="distance-asc">Gần mốc nhất</option>
+                    <option value="newest">{t.sortNewest}</option>
+                    <option value="confirmed">{t.sortConfirmed}</option>
+                    <option value="price-asc">{t.sortPriceAsc}</option>
+                    <option value="price-desc">{t.sortPriceDesc}</option>
+                    <option value="total-cost-asc">{t.sortTotalCostAsc}</option>
+                    <option value="area-desc">{t.sortAreaDesc}</option>
+                    <option value="distance-asc">{t.sortDistanceAsc}</option>
                   </select>
                 </div>
               </div>
@@ -688,7 +759,7 @@ function NestraShell() {
                           active ? 'bg-[#102A43] text-white' : 'bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#102A43]'
                         }`}
                       >
-                        {CATEGORY_LABELS[tab]}
+                        {t.categories[tab] || CATEGORY_LABELS[tab]}
                       </button>
                     );
                   })}
@@ -701,7 +772,7 @@ function NestraShell() {
                     className="text-sm font-semibold text-[#FF6846] hover:underline inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Xóa bộ lọc
+                    {t.clearFilters}
                   </button>
                 )}
               </div>
@@ -716,7 +787,7 @@ function NestraShell() {
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, verifiedOnly: e.target.checked || undefined }, false)}
                         className="accent-[#00A982]"
                       />
-                      Chỉ tin xác thực
+                      {t.filterVerified}
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
@@ -725,7 +796,7 @@ function NestraShell() {
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, availableOnly: e.target.checked || undefined }, false)}
                         className="accent-[#00A982]"
                       />
-                      Còn trống nhận ngay
+                      {t.filterAvailable}
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
@@ -734,7 +805,7 @@ function NestraShell() {
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, petAllowed: e.target.checked || undefined }, false)}
                         className="accent-[#00A982]"
                       />
-                      Cho nuôi thú cưng
+                      {t.filterPet}
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
@@ -743,11 +814,11 @@ function NestraShell() {
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, onlyCompleteCostInfo: e.target.checked || undefined }, false)}
                         className="accent-[#00A982]"
                       />
-                      Chỉ hiện phòng đủ thông tin phí
+                      {t.filterCompleteCost}
                     </label>
                   </div>
                   <div className="pt-3 border-t border-[#E2E8F0]">
-                    <div className="text-xs font-medium text-[#64748B] mb-2">Tiện ích mong muốn</div>
+                    <div className="text-xs font-medium text-[#64748B] mb-2">{t.filterAmenities}</div>
                     <div className="flex flex-wrap gap-2">
                       {QUICK_FILTER_AMENITIES.map((key) => {
                         const active = searchFilter.requiredAmenities?.includes(key);
@@ -794,17 +865,17 @@ function NestraShell() {
               ) : (
                 <div className="py-16 px-6 bg-white border border-[#E2E8F0] rounded-2xl text-center">
                   <h3 className="font-display text-lg font-semibold text-[#102A43]">
-                    Chưa tìm thấy phòng khớp hoàn toàn bộ lọc hiện tại
+                    {t.emptyTitle}
                   </h3>
                   <p className="mt-2 text-sm text-[#64748B] max-w-md mx-auto">
-                    Thử mở rộng ngân sách, xóa bộ lọc hoặc chuyển sang Bản đồ để khám phá khu vực lân cận.
+                    {t.emptyDesc}
                   </p>
                   <button
                     type="button"
                     onClick={handleResetFilters}
                     className="mt-6 h-10 px-5 rounded-xl bg-[#00A982] text-white text-sm font-semibold cursor-pointer"
                   >
-                    Xem tất cả phòng
+                    {t.emptyBtn}
                   </button>
                 </div>
               )}
@@ -813,7 +884,7 @@ function NestraShell() {
               {searchOutput.needsConfirmationItems.length > 0 && (
                 <div className="mt-10 pt-6 border-t border-amber-200 space-y-4">
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
-                    Các phòng bên dưới chưa đủ thông tin điện/nước/internet/gửi xe để khẳng định nằm trong tổng ngân sách của bạn — hãy hỏi lại chủ nhà trước khi chốt.
+                    {t.needsConfirmNotice}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {searchOutput.needsConfirmationItems.map(({ listing, distanceKm }) => (
@@ -888,18 +959,21 @@ function NestraShell() {
             <PWAInstallButton />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-white mb-3">Hệ sinh thái</h3>
+            <h3 className="text-sm font-semibold text-white mb-3">{t.footerEcosystem}</h3>
             <ul className="space-y-2 text-sm">
               <li><button type="button" onClick={() => navigatePath('/')} className="hover:text-white cursor-pointer">{brandName} Home</button></li>
               <li><button type="button" onClick={() => navigatePath('/ban-do')} className="hover:text-white cursor-pointer">{brandName} Maps</button></li>
               <li><button type="button" onClick={() => navigatePath('/tim-bang-ai')} className="hover:text-white cursor-pointer">{brandName} AI</button></li>
               <li><button type="button" onClick={() => navigatePath('/host')} className="hover:text-white cursor-pointer">{brandName} Host</button></li>
+              <li><button type="button" onClick={() => navigatePath('/host/executive')} className="hover:text-white cursor-pointer">{brandName} Operator ERP</button></li>
+              <li><button type="button" onClick={() => navigatePath('/owner/dashboard')} className="hover:text-white cursor-pointer">{brandName} Owner Portal</button></li>
+              <li><button type="button" onClick={() => navigatePath('/broker/dashboard')} className="hover:text-white cursor-pointer">{brandName} Broker Portal</button></li>
               <li><button type="button" onClick={() => navigatePath('/tenant')} className="hover:text-white cursor-pointer">{brandName} Living</button></li>
-              <li><button type="button" onClick={() => navigatePath('/lich-xem/ke-hoach')} className="hover:text-white cursor-pointer">Kế hoạch đi xem phòng</button></li>
+              <li><button type="button" onClick={() => navigatePath('/lich-xem/ke-hoach')} className="hover:text-white cursor-pointer">{t.footerTourPlan}</button></li>
             </ul>
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-white mb-3">Khu vực nổi bật</h3>
+            <h3 className="text-sm font-semibold text-white mb-3">{t.footerAreas}</h3>
             <ul className="space-y-2 text-sm">
               <li><button type="button" onClick={() => navigatePath('/khu-vuc/tp-ho-chi-minh')} className="hover:text-white cursor-pointer">TP. Hồ Chí Minh</button></li>
               <li><button type="button" onClick={() => navigatePath('/khu-vuc/ha-noi')} className="hover:text-white cursor-pointer">Hà Nội</button></li>
@@ -908,19 +982,19 @@ function NestraShell() {
             </ul>
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-white mb-3">Hỗ trợ</h3>
+            <h3 className="text-sm font-semibold text-white mb-3">{t.footerSupport}</h3>
             <ul className="space-y-2.5 text-sm">
               <li className="flex items-center gap-2 tabular-nums"><Phone className="w-4 h-4 text-[#00A982] shrink-0" /><span>{db.brandSettings.hotline}</span></li>
               <li className="flex items-center gap-2"><Mail className="w-4 h-4 text-[#00A982] shrink-0" /><span>{db.brandSettings.supportEmail}</span></li>
-              <li><button type="button" onClick={() => navigatePath('/huong-dan')} className="hover:text-white cursor-pointer">Trung tâm cẩm nang</button></li>
-              <li><button type="button" onClick={() => setPostModalOpen(true)} className="text-sm font-semibold text-[#FF6846] hover:text-white cursor-pointer">Đăng tin miễn phí</button></li>
+              <li><button type="button" onClick={() => navigatePath('/huong-dan')} className="hover:text-white cursor-pointer">{t.footerGuideCenter}</button></li>
+              <li><button type="button" onClick={() => setPostModalOpen(true)} className="text-sm font-semibold text-[#FF6846] hover:text-white cursor-pointer">{t.footerFreePost}</button></li>
             </ul>
           </div>
         </div>
         <div className="border-t border-white/10">
           <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-white/60">
-            <span>© 2026 {brandName} v{BRAND.version}. {BRAND.productNameVi}.</span>
-            <span>Chế độ Demo cục bộ · TP. HCM · Hà Nội · Đà Nẵng · Huế</span>
+            <span>© 2026 {brandName} v{BRAND.version}. {lang === 'en' ? BRAND.productNameEn : BRAND.productNameVi}.</span>
+            <span>{t.footerDemoNote}</span>
           </div>
         </div>
       </footer>
@@ -929,34 +1003,38 @@ function NestraShell() {
       {db.compareListingIds.length > 0 && (
         <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-40 bg-[#102A43] text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-4 text-sm">
           <span className="tabular-nums whitespace-nowrap">
-            So sánh <strong>{db.compareListingIds.length}</strong>/5 phòng
+            {t.compareLabel(db.compareListingIds.length)}
           </span>
           <button
             type="button"
             onClick={() => setCompareModalOpen(true)}
             className="h-8 px-3.5 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            Xem bảng so sánh
+            {t.compareView}
           </button>
           <button type="button" onClick={clearCompareListings} className="text-xs text-white/75 hover:text-white cursor-pointer whitespace-nowrap">
-            Xóa
+            {t.reset}
           </button>
         </div>
       )}
 
       <MobileBottomNav currentRoute={route.name} savedCount={db.savedListingIds.length} onNavigate={(path) => navigatePath(path)} />
 
-      <CompareModal
-        listings={comparedListings}
-        costProfile={costProfile}
-        isOpen={compareModalOpen}
-        onClose={() => {
-          setCompareModalOpen(false);
-          if (route.name === 'compare') navigatePath('/');
-        }}
-        onRemove={toggleCompareListing}
-        onSelectListing={openListing}
-      />
+      {compareModalOpen && (
+        <Suspense fallback={null}>
+          <CompareModal
+            listings={comparedListings}
+            costProfile={costProfile}
+            isOpen={compareModalOpen}
+            onClose={() => {
+              setCompareModalOpen(false);
+              if (route.name === 'compare') navigatePath('/');
+            }}
+            onRemove={toggleCompareListing}
+            onSelectListing={openListing}
+          />
+        </Suspense>
+      )}
 
       <PostListingModal isOpen={postModalOpen} onClose={() => setPostModalOpen(false)} onCreateListing={handleCreateListingFromModal} />
       <Toast toast={toast} onDismiss={dismissToast} />
@@ -967,9 +1045,11 @@ function NestraShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppStoreProvider>
-        <NestraShell />
-      </AppStoreProvider>
+      <LanguageProvider>
+        <AppStoreProvider>
+          <NestraShell />
+        </AppStoreProvider>
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

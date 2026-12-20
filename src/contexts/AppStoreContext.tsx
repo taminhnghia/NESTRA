@@ -71,6 +71,8 @@ import {
 } from '../services/tourPlannerService';
 import { getVietnamDateString } from '../utils/vietnamTime';
 import { BRAND } from '../config/brand';
+import { migrateStateToV13 } from '../repositories/migrationV13';
+import { hydrateV13DemoData } from '../data/seed/v13Seed';
 
 export interface ToastNotice {
   id: number;
@@ -93,7 +95,7 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
         }
       : b;
   });
-  return {
+  const v12 = {
     ...state,
     buildings,
     landmarks: state.landmarks?.length ? state.landmarks : DEFAULT_LANDMARKS,
@@ -111,6 +113,8 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
     seoConfig: state.seoConfig || DEFAULT_SEO_CONFIG,
     recentSearches: state.recentSearches || [],
   };
+  const { nextState: migrated } = migrateStateToV13(v12);
+  return hydrateV13DemoData(migrated);
 }
 
 interface AppStoreContextValue {
@@ -196,12 +200,14 @@ interface AppStoreContextValue {
   exportBackupJson: () => void;
   importBackupJson: (jsonText: string) => { ok: boolean; error?: string };
   resetDemoData: () => Promise<void>;
+  // V1.3 controlled state mutator for modular ERP services
+  commitDbState: (nextState: UnifiedDatabaseState, toastMessage?: string) => void;
 }
 
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const [db, setDb] = useState<UnifiedDatabaseState>(() => createSeedDatabase());
+  const [db, setDb] = useState<UnifiedDatabaseState>(() => hydrateV12Defaults(createSeedDatabase()));
   const [ready, setReady] = useState(false);
   const [storageBackend, setStorageBackend] = useState<StorageBackend>('indexeddb');
   const [currentUserId, setCurrentUserId] = useState<string>(() => loadCurrentUserId('usr-landlord-1'));
@@ -1018,7 +1024,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nestra-v1.2-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `nestra-v1.3-backup-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Đã xuất bản sao lưu JSON đầy đủ.');
@@ -1045,6 +1051,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setDb(hydrateV12Defaults(fresh));
     showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
   }, [showToast]);
+
+  const commitDbState = useCallback(
+    (nextState: UnifiedDatabaseState, toastMessage?: string) => {
+      setDb(nextState);
+      if (toastMessage) showToast(toastMessage);
+    },
+    [showToast]
+  );
 
   return (
     <AppStoreContext.Provider
@@ -1127,6 +1141,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         exportBackupJson,
         importBackupJson,
         resetDemoData,
+        commitDbState,
       }}
     >
       {children}

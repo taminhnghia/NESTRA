@@ -1,48 +1,34 @@
-# NESTRA — Smart Rental & Living Platform (V1.2.0)
+# NESTRA — Smart Rental & Living Platform (v1.3.0)
 
-> **Tổ ấm thông minh. Cuộc sống tốt hơn.** — *Smarter Homes. Better Living.*  
-> **Tìm đúng nhà. Sống đúng chất.**
+**Tổ ấm thông minh. Cuộc sống tốt hơn.** · *Smarter Homes. Better Living.*
 
-NESTRA V1.2.0 là nền tảng tìm thuê và quản lý nhà ở thông minh chạy **100% ở chế độ FUNCTIONAL DEMO** (React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide React, Leaflet + OpenStreetMap, IndexedDB/localStorage). Không yêu cầu dịch vụ trả phí hay API key để chạy trải nghiệm đầy đủ.
+NESTRA là nền tảng tìm thuê, vận hành nhà ở cho thuê, quản lý chủ sở hữu (Property Owner), đơn vị vận hành (Rental Operator), hợp đồng thuê đầu vào (Master Lease), môi giới & hoa hồng (Broker & Commission Engine) và tài chính/công nợ phải trả (Accounts Payable / Cash Flow / CAPEX) chạy hoàn toàn ở **Chế độ Demo cục bộ (FUNCTIONAL DEMO)** — không yêu cầu API key trả phí, backend thật hay phần cứng IoT.
 
-## Tính năng nổi bật V1.2.0
-
-- **5 bản vá nghiệp vụ P0**: kiểm tra ngày giờ đặt lịch theo `Asia/Ho_Chi_Minh`, kiểm tra `ListingUnit` & phòng khả dụng khi đặt lịch (kể cả tin nhiều phòng), đồng bộ atomic sức chứa `ViewingSlot`, máy trạng thái lịch hẹn nghiêm ngặt (`APPOINTMENT_ALLOWED_TRANSITIONS`), và sửa lỗi lọc `maxPrice` (VND) trong `AutoSearchAlert`.
-- **Smart Marketplace**: 16 section trang chủ cấu hình động từ Admin (`homepageConfigService`), trang chi tiết độc lập `/phong/:slug` với gallery, video tab, chọn từng phòng, True Cost Calculator V2, mini-map, Q&A, đánh giá xác thực và báo cáo tin sai.
-- **Search Engine & Collections**: tìm kiếm không dấu, đồng nghĩa khu vực/thành phố VN, lọc tổng chi phí tháng tách biệt tin thiếu dữ liệu (`needsConfirmation`), đồng bộ filter lên URL, và bộ sưu tập động (`/bo-suu-tap/:slug`, `/khu-vuc/:slug`, `/gan-truong/:slug`).
-- **Smart Maps (Leaflet + OSM)**: bản đồ lazy-loaded `/ban-do` có clustering theo lưới, price pills, tìm kiếm theo vùng bản đồ, bán kính quanh địa điểm/trường học (Haversine đường chim bay — không bao giờ giả lập thời gian di chuyển).
-- **Favorites & Tour Planner**: danh sách yêu thích cá nhân CRUD (`/da-luu`) có ghi chú và theo dõi biến động giá; công cụ lập kế hoạch đi xem nhiều phòng (`/lich-xem/ke-hoach`) gợi ý thứ tự đường chim bay, checklist 15 mục và xuất file `.ics` (RFC 5545).
-- **AI Matching V2 & Verified Reviews**: phân tích prompt tiếng Việt (UEH, ngân sách, số người, tiện ích), 7 trọng số tùy chỉnh, chấm điểm `dataCompleteness`; đánh giá xác thực bắt buộc đã xem phòng xong hoặc đang thuê/có hợp đồng, chủ nhà được phản hồi nhưng không được ẩn đánh giá tiêu cực.
-- **Admin Marketplace V1.2, SEO & PWA**: tab quản trị Marketplace V1.2 trong `/admin`, cảnh báo chất lượng dữ liệu (`runDataQualityWarnings`), metadata/OG/Schema.org động, sitemap XML helper, `manifest.webmanifest`, icon PNG PWA và service worker (`public/sw.js`) chỉ cache tài nguyên tĩnh.
-
-## Chạy cục bộ
+## Chạy nhanh
 
 ```bash
 npm install
-npm run dev      # Dev server (cổng 3000)
-npm test         # 45 bài kiểm thử nghiệp vụ (tsx tests/businessRules.test.ts)
-npm run lint     # Kiểm tra kiểu TypeScript (tsc --noEmit)
-npm run build    # Build production (vite build)
+npm run dev      # Chạy ứng dụng trên cổng 3000
+npm run lint     # Kiểm tra TypeScript (tsc --noEmit)
+npm run build    # Build production với code splitting (Vite 8)
+npm test         # Chạy toàn bộ 91 bài kiểm tra nghiệp vụ (45 cũ + 46 mới V1.3)
 ```
 
-## Tài khoản Demo
+## Các cổng chính (Portals)
 
-Sử dụng **Demo Account Switcher** ngay trên giao diện để chuyển giữa Người tìm thuê (`usr-seeker-1`), Người thuê đang ở (`usr-tenant-1`), Chủ nhà (`usr-landlord-1`) và Quản trị viên (`usr-admin`).
+- `/` — Marketplace tìm phòng công khai, `/ban-do` (NESTRA Maps), `/tim-bang-ai` (NESTRA AI), `/huong-dan`
+- `/host` — Bảng điều hành chủ nhà & vận hành phòng
+- `/host/executive` — **Operator ERP Workbench V1.3** (Chủ sở hữu, Master Lease, Môi giới & Hoa hồng, Công nợ phải trả, Dòng tiền, CAPEX, 26 Báo cáo R01–R26, Operator AI)
+- `/owner/dashboard` — **Owner Portal V1.3** (tách biệt quyền riêng tư, không lộ biên lợi nhuận/PII khách thuê ở mô hình thuê cố định)
+- `/broker/dashboard` — **Broker Portal V1.3** (giỏ hàng theo phân công, link giới thiệu, bảo vệ khách hàng trùng số, hoa hồng)
+- `/tenant` — Cổng cư dân (đã vá triệt để cô lập dữ liệu P0.01)
+- `/admin` — Quản trị hệ thống
 
-## Tài liệu kỹ thuật
+## Tài liệu V1.3
 
-- [`CHANGELOG.md`](./CHANGELOG.md)
-- [`docs/MARKETPLACE_V1.2.md`](./docs/MARKETPLACE_V1.2.md)
-- [`docs/SEARCH_ENGINE.md`](./docs/SEARCH_ENGINE.md)
-- [`docs/SMART_MAPS.md`](./docs/SMART_MAPS.md)
-- [`docs/AI_MATCHING.md`](./docs/AI_MATCHING.md)
-- [`docs/BOOKING_STATE_MACHINE.md`](./docs/BOOKING_STATE_MACHINE.md)
-- [`docs/SEO_STRATEGY.md`](./docs/SEO_STRATEGY.md)
-- [`docs/TEST_RESULTS_V1.2.md`](./docs/TEST_RESULTS_V1.2.md)
-- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)
-- [`docs/BUSINESS_RULES.md`](./docs/BUSINESS_RULES.md)
-- [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md)
-- [`docs/EXTERNAL_SERVICES.md`](./docs/EXTERNAL_SERVICES.md)
-- [`docs/IMPLEMENTATION_STATUS.md`](./docs/IMPLEMENTATION_STATUS.md)
-- [`docs/KNOWN_LIMITATIONS.md`](./docs/KNOWN_LIMITATIONS.md)
-- [`docs/PRODUCTION_CHECKLIST.md`](./docs/PRODUCTION_CHECKLIST.md)
+Xem thư mục `docs/`, đặc biệt `docs/V1.3_OVERVIEW.md`, `docs/MASTER_MODULE_STATUS.md`, `docs/TEST_RESULTS_V1.3.md`, `docs/MIGRATION_V1.3.md`, và `docs/PERMISSION_MATRIX.md`.
+
+## Lưu ý trung thực
+
+- Lưu trữ cục bộ bằng **IndexedDB / local state** trong trình duyệt.
+- Các dịch vụ bên ngoài (Supabase, Gemini API, Payment Gateway, eSign, Smart Lock, Camera, Parking, IoT Meter, NESTRA Mart) đều ở trạng thái **ARCHITECTURE_ONLY (`configured: false`)** — chưa kết nối production.

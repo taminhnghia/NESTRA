@@ -3,15 +3,19 @@ import { Heart, Menu, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { NotificationCenter } from './NotificationCenter';
 import { DemoAccountSwitcher } from './DemoAccountSwitcher';
+import { LanguageToggle } from './LanguageToggle';
 import { BRAND } from '../config/brand';
 import { useAppStore } from '../contexts/AppStoreContext';
-import { hasPermission } from '../services/authService';
+import { useLanguage } from '../contexts/LanguageContext';
+import { hasPermission, hasRole } from '../services/authService';
 
 export type AppView =
   | 'home'
   | 'map'
   | 'ai'
   | 'host'
+  | 'owner'
+  | 'broker'
   | 'tenant'
   | 'guide'
   | 'admin'
@@ -39,8 +43,11 @@ export function Header({
   onResetHome,
 }: HeaderProps) {
   const { db, currentUser } = useAppStore();
+  const { t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const canAccessAdmin = hasPermission(currentUser, 'admin:access');
+  const canAccessOwner = hasRole(currentUser, ['property_owner', 'landlord', 'admin', 'super_admin']);
+  const canAccessBroker = hasRole(currentUser, ['broker', 'agency_owner', 'admin', 'super_admin']);
 
   const navBtn = (active: boolean) =>
     `text-[14px] font-medium whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 transition-colors ${
@@ -68,31 +75,41 @@ export function Header({
         {/* Zone 2: Clean public navigation (no unauthorized admin links) */}
         <nav aria-label="Điều hướng chính" className="hidden lg:flex items-center gap-5">
           <button type="button" onClick={() => onNavigate('home')} className={navBtn(currentView === 'home')}>
-            Tìm thuê
+            {t.navFind}
           </button>
           <button type="button" onClick={() => onNavigate('map')} className={navBtn(currentView === 'map')}>
-            Bản đồ
+            {t.navMap}
           </button>
           <button
             type="button"
             onClick={() => (onQuickCategory ? onQuickCategory('video') : onNavigatePath('/tim-kiem?video=1'))}
             className={navBtn(false)}
           >
-            Video
+            {t.navVideo}
           </button>
           <button
             type="button"
             onClick={() => (onQuickCategory ? onQuickCategory('o-ghep') : onNavigatePath('/tim-kiem?cat=o-ghep'))}
             className={navBtn(false)}
           >
-            Ở ghép
+            {t.navRoommate}
           </button>
           <button type="button" onClick={() => onNavigate('guide')} className={navBtn(currentView === 'guide')}>
-            Cẩm nang
+            {t.navGuide}
           </button>
           <button type="button" onClick={() => onNavigate('host')} className={navBtn(currentView === 'host')}>
-            Dành cho chủ nhà
+            {t.navHost}
           </button>
+          {canAccessOwner && (
+            <button type="button" onClick={() => onNavigate('owner')} className={navBtn(currentView === 'owner')}>
+              {t.navOwner}
+            </button>
+          )}
+          {canAccessBroker && (
+            <button type="button" onClick={() => onNavigate('broker')} className={navBtn(currentView === 'broker')}>
+              {t.navBroker}
+            </button>
+          )}
         </nav>
 
         {/* Zone 3: Saved, Notifications, Account & CTA */}
@@ -113,6 +130,10 @@ export function Header({
 
           <NotificationCenter onNavigatePath={onNavigatePath} />
 
+          <div className="hidden sm:block">
+            <LanguageToggle />
+          </div>
+
           <div className="hidden md:block">
             <DemoAccountSwitcher />
           </div>
@@ -122,14 +143,14 @@ export function Header({
             onClick={onOpenPostModal}
             className="hidden sm:inline-flex px-3.5 py-2 text-sm font-semibold text-white bg-[#FF6846] hover:bg-[#E55333] active:scale-[0.98] rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Đăng tin miễn phí
+            {t.ctaPostListing}
           </button>
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#334155] hover:bg-[#F5F7FA] transition-colors cursor-pointer"
-            aria-label={mobileMenuOpen ? 'Đóng menu' : 'Mở menu'}
+            aria-label={mobileMenuOpen ? t.menuClose : t.menuOpen}
             aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -140,8 +161,11 @@ export function Header({
       {/* Mobile navigation drawer */}
       {mobileMenuOpen && (
         <div className="lg:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 space-y-1">
-          <div className="pb-2.5 mb-2 border-b border-[#E2E8F0] flex items-center justify-between gap-2">
-            <DemoAccountSwitcher compact />
+          <div className="pb-2.5 mb-2 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <DemoAccountSwitcher compact />
+              <LanguageToggle compact />
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -150,18 +174,24 @@ export function Header({
               }}
               className="px-3.5 py-2 text-xs font-semibold text-white bg-[#FF6846] rounded-lg cursor-pointer whitespace-nowrap"
             >
-              Đăng tin miễn phí
+              {t.ctaPostListing}
             </button>
           </div>
           {[
-            { label: 'Tìm thuê', action: () => onNavigate('home'), active: currentView === 'home' },
-            { label: 'Bản đồ thông minh', action: () => onNavigate('map'), active: currentView === 'map' },
+            { label: t.navFind, action: () => onNavigate('home'), active: currentView === 'home' },
+            { label: t.navMap, action: () => onNavigate('map'), active: currentView === 'map' },
             { label: `${brandName} AI`, action: () => onNavigate('ai'), active: currentView === 'ai' },
-            { label: 'Dành cho chủ nhà', action: () => onNavigate('host'), active: currentView === 'host' },
-            { label: 'Cổng cư dân', action: () => onNavigate('tenant'), active: currentView === 'tenant' },
-            { label: 'Lịch xem của tôi', action: () => onNavigate('bookings'), active: currentView === 'bookings' },
-            { label: 'Kế hoạch xem phòng', action: () => onNavigate('tour_planner'), active: currentView === 'tour_planner' },
-            { label: 'Cẩm nang thuê trọ', action: () => onNavigate('guide'), active: currentView === 'guide' },
+            { label: t.navHost, action: () => onNavigate('host'), active: currentView === 'host' },
+            ...(canAccessOwner
+              ? [{ label: t.navOwner, action: () => onNavigate('owner'), active: currentView === 'owner' }]
+              : []),
+            ...(canAccessBroker
+              ? [{ label: t.navBroker, action: () => onNavigate('broker'), active: currentView === 'broker' }]
+              : []),
+            { label: t.navTenant, action: () => onNavigate('tenant'), active: currentView === 'tenant' },
+            { label: t.navBookings, action: () => onNavigate('bookings'), active: currentView === 'bookings' },
+            { label: t.navTourPlanner, action: () => onNavigate('tour_planner'), active: currentView === 'tour_planner' },
+            { label: t.navGuide, action: () => onNavigate('guide'), active: currentView === 'guide' },
           ].map((item) => (
             <button
               key={item.label}
@@ -188,7 +218,7 @@ export function Header({
                 currentView === 'admin' ? 'bg-[#E5F8F2] text-[#007F64] font-semibold' : 'text-[#64748B]'
               }`}
             >
-              Quản trị hệ thống
+              {t.navAdmin}
             </button>
           )}
         </div>

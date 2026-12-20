@@ -6,6 +6,7 @@ import { BRAND } from '../config/brand';
 import type { RentalCategory } from '../types/rental';
 import type { BudgetFilterMode, Landmark, SearchFilter } from '../types/domain';
 import { searchLandmarks } from '../services/locationService';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface HeroSearchProps {
   filter: SearchFilter;
@@ -40,7 +41,23 @@ export function HeroSearch({
   onQuickCitySelect,
   onLocateNearby,
 }: HeroSearchProps) {
+  const { lang, t } = useLanguage();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const suggestions = useMemo<{ label: string; filter: SearchFilter }[]>(
+    () =>
+      lang === 'en'
+        ? [
+            { label: 'Near UEH', filter: { landmarkId: 'lm-ueh-b', radiusKm: 4, keyword: 'UEH' } },
+            { label: 'Studio with balcony', filter: { categoryIds: ['can-ho'], balcony: true } },
+            { label: 'Under 3M VND', filter: { minRent: 0, maxRent: 3_000_000 } },
+            { label: 'Move in now', filter: { availableOnly: true } },
+            { label: 'Pet-friendly', filter: { petAllowed: true } },
+            { label: 'Air-conditioned', filter: { airConditioner: true } },
+            { label: 'Near Metro', filter: { landmarkId: 'lm-metro-vanthanh', radiusKm: 3.5 } },
+          ]
+        : QUICK_SUGGESTIONS,
+    [lang]
+  );
   const [keyword, setKeyword] = useState(filter.keyword || '');
   const [category, setCategory] = useState<RentalCategory>(filter.categoryIds?.[0] || 'all');
   const [maxBudgetMillion, setMaxBudgetMillion] = useState(
@@ -99,10 +116,10 @@ export function HeroSearch({
             className="font-display font-bold text-white tracking-tight text-balance leading-[1.12]"
             style={{ fontSize: 'clamp(2.1rem, 4.4vw, 3.5rem)' }}
           >
-            {BRAND.marketingHeadline}
+            {lang === 'en' ? t.heroHeadline : BRAND.marketingHeadline}
           </h1>
           <p className="mt-3.5 text-base md:text-lg text-white/90 font-normal max-w-2xl mx-auto leading-relaxed">
-            {BRAND.marketingSubheadline}
+            {lang === 'en' ? t.heroSubheadline : BRAND.marketingSubheadline}
           </p>
         </div>
 
@@ -129,7 +146,7 @@ export function HeroSearch({
                         : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F5F7FA]'
                     }`}
                   >
-                    {CATEGORY_LABELS[cat]}
+                    {t.categories[cat] || CATEGORY_LABELS[cat]}
                   </button>
                 );
               })}
@@ -142,7 +159,7 @@ export function HeroSearch({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E5F8F2] text-[#007F64] font-semibold hover:bg-[#00A982] hover:text-white transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                Tìm bằng AI
+                {t.heroAI}
               </button>
               <button
                 type="button"
@@ -150,7 +167,7 @@ export function HeroSearch({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F7FA] text-[#102A43] font-semibold hover:bg-[#E2E8F0] transition-colors cursor-pointer"
               >
                 <MapIcon className="w-3.5 h-3.5" />
-                Bản đồ
+                {t.heroMap}
               </button>
               {onLocateNearby && (
                 <button
@@ -159,7 +176,7 @@ export function HeroSearch({
                   className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F7FA] text-[#102A43] font-semibold hover:bg-[#E2E8F0] transition-colors cursor-pointer"
                 >
                   <LocateFixed className="w-3.5 h-3.5" />
-                  Quanh đây
+                  {t.heroNearMe}
                 </button>
               )}
             </div>
@@ -179,8 +196,8 @@ export function HeroSearch({
                   setKeyword(e.target.value);
                   setShowSuggestions(true);
                 }}
-                placeholder="Địa điểm, trường ĐH (UEH, Bách Khoa...), quận..."
-                aria-label="Địa điểm hoặc từ khóa tìm phòng"
+                placeholder={t.heroPlaceholder}
+                aria-label={t.heroPlaceholder}
                 className="w-full h-11 pl-9 pr-3 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#00A982] focus:ring-2 focus:ring-[#00A982]/15"
               />
               {showSuggestions && (autocompleteLandmarks.length > 0 || recentSearches.length > 0) && (
@@ -202,7 +219,7 @@ export function HeroSearch({
                   ))}
                   {autocompleteLandmarks.length === 0 && recentSearches.length > 0 && (
                     <>
-                      <div className="px-3 py-1 text-[11px] font-semibold text-[#64748B]">Tìm kiếm gần đây</div>
+                      <div className="px-3 py-1 text-[11px] font-semibold text-[#64748B]">{t.heroRecent}</div>
                       {recentSearches.slice(0, 4).map((term) => (
                         <button
                           key={term}
@@ -228,12 +245,12 @@ export function HeroSearch({
               <select
                 value={budgetMode}
                 onChange={(e) => setBudgetMode(e.target.value as BudgetFilterMode)}
-                aria-label="Chế độ ngân sách"
+                aria-label="Budget mode"
                 className="w-[105px] shrink-0 h-11 px-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-xs font-medium text-[#0F172A] cursor-pointer"
               >
-                <option value="rent">Giá thuê</option>
-                <option value="total_monthly">Tổng/tháng</option>
-                <option value="per_person">Mỗi người</option>
+                <option value="rent">{t.heroBudgetRent}</option>
+                <option value="total_monthly">{t.heroBudgetTotal}</option>
+                <option value="per_person">{t.heroBudgetPerson}</option>
               </select>
               <input
                 type="number"
@@ -241,8 +258,8 @@ export function HeroSearch({
                 step={0.5}
                 value={maxBudgetMillion}
                 onChange={(e) => setMaxBudgetMillion(e.target.value)}
-                placeholder="Tối đa (triệu)"
-                aria-label="Ngân sách tối đa (triệu VND)"
+                placeholder={t.heroBudgetPlaceholder}
+                aria-label={t.heroBudgetPlaceholder}
                 className="w-full h-11 px-3 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] tabular-nums focus:outline-none focus:bg-white focus:border-[#00A982]"
               />
             </div>
@@ -283,7 +300,7 @@ export function HeroSearch({
                 className="w-full h-11 bg-[#00A982] hover:bg-[#007F64] text-white font-semibold text-sm rounded-xl transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Search className="w-4 h-4" />
-                Tìm phòng
+                {t.heroSearchBtn}
               </button>
             </div>
           </div>
@@ -291,7 +308,7 @@ export function HeroSearch({
 
         {/* Quick suggestions */}
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
-          {QUICK_SUGGESTIONS.map((s) => (
+          {suggestions.map((s) => (
             <button
               key={s.label}
               type="button"
@@ -305,7 +322,7 @@ export function HeroSearch({
 
         {/* City quick links */}
         <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-white/80">
-          <span>Khu vực:</span>
+          <span>{t.heroPopularAreas}</span>
           {CITIES.map((c, idx) => (
             <span key={c.name} className="inline-flex items-center gap-3">
               <button

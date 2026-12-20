@@ -9,6 +9,9 @@ export interface CreateTicketInput {
   priority: MaintenanceTicket['priority'];
   description: string;
   contractId?: string;
+  tenantProfileId?: string;
+  occupancyId?: string;
+  visibilityScope?: MaintenanceTicket['visibilityScope'];
 }
 
 export function createMaintenanceTicket(
@@ -22,13 +25,25 @@ export function createMaintenanceTicket(
   const bld = state.buildings.find((b) => b.id === room.buildingId);
   if (!input.title.trim()) return { ok: false, error: 'Vui lòng nhập tiêu đề sự cố.' };
 
+  const activeContract = input.contractId
+    ? state.contracts.find((c) => c.id === input.contractId)
+    : state.contracts.find(
+        (c) => c.roomId === room.id && (c.status === 'ACTIVE' || c.status === 'EXPIRING_SOON')
+      );
+  const activeOccupancy = activeContract
+    ? state.occupancies.find((o) => o.contractId === activeContract.id && o.status === 'ACTIVE')
+    : undefined;
+
   const ticket: MaintenanceTicket = {
-    id: `tkt-${Date.now()}`,
+    id: `tkt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     organizationId: room.organizationId,
     roomId: room.id,
     roomCode: room.code,
     buildingName: bld?.name || '',
-    contractId: input.contractId,
+    contractId: input.contractId ?? activeContract?.id,
+    tenantProfileId: input.tenantProfileId ?? activeContract?.tenantProfileId,
+    occupancyId: input.occupancyId ?? activeOccupancy?.id,
+    visibilityScope: input.visibilityScope ?? (activeContract ? 'CONTRACT_PRIVATE' : 'PROPERTY_INTERNAL'),
     reporterUserId: actor.id,
     reporterName: actor.fullName,
     title: input.title.trim(),

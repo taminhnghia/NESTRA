@@ -86,14 +86,74 @@ export function resolveTenantPortalScope(
   }
 
   const room = state.rooms.find((r) => r.id === selectedContract.roomId) || null;
+  const selectedOccupancyIds = new Set(
+    state.occupancies
+      .filter(
+        (o) =>
+          o.contractId === selectedContract.id &&
+          o.tenantProfileId === tenantProfile.id &&
+          o.organizationId === selectedContract.organizationId
+      )
+      .map((o) => o.id)
+  );
+
   const invoices = state.invoices
-    .filter((inv) => inv.contractId === selectedContract.id)
+    .filter(
+      (inv) =>
+        inv.organizationId === selectedContract.organizationId &&
+        inv.contractId === selectedContract.id &&
+        inv.tenantProfileId === selectedContract.tenantProfileId
+    )
     .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
+
+  // P0.01 — Strict tenant isolation: never filter solely by roomId!
   const tickets = state.tickets
-    .filter((t) => t.roomId === selectedContract.roomId)
+    .filter((t) => {
+      if (t.organizationId !== selectedContract.organizationId) return false;
+      const scope = t.visibilityScope;
+      // Management/owner-only property tickets are never exposed to tenants
+      if (scope === 'PROPERTY_INTERNAL') return false;
+      // Building-wide public incident notices for the same building
+      if (scope === 'BUILDING_PUBLIC' && room) {
+        const tRoom = state.rooms.find((r) => r.id === t.roomId);
+        return tRoom?.buildingId === room.buildingId;
+      }
+      // Room-wide non-private notice within same occupancy/contract
+      if (scope === 'ROOM_NOTICE' && t.roomId === selectedContract.roomId) {
+        if (t.contractId) return t.contractId === selectedContract.id;
+        return t.createdAt >= selectedContract.startDate;
+      }
+      // Explicitly scoped by contractId (preferred)
+      if (t.contractId) {
+        return t.contractId === selectedContract.id;
+      }
+      // Explicitly scoped by occupancyId
+      if (t.occupancyId && selectedOccupancyIds.has(t.occupancyId)) {
+        return true;
+      }
+      // Explicitly scoped by tenantProfileId
+      if (t.tenantProfileId) {
+        return t.tenantProfileId === tenantProfile.id;
+      }
+      // Explicitly scoped by reporterUserId matching this tenant user
+      if (t.reporterUserId && t.reporterUserId === user.id) {
+        return t.roomId === selectedContract.roomId;
+      }
+      // Legacy tickets missing contractId/tenantProfileId/occupancyId/reporterUserId:
+      // Hide from tenant by default to prevent exposing previous tenant's private data.
+      return false;
+    })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  // Scope meter readings to same org and contract period (never expose pre-contract readings with previous tenant details)
   const meterReadings = state.meterReadings
-    .filter((mr) => mr.roomId === selectedContract.roomId)
+    .filter((mr) => {
+      if (mr.organizationId !== selectedContract.organizationId) return false;
+      if (mr.roomId !== selectedContract.roomId) return false;
+      if (mr.contractId) return mr.contractId === selectedContract.id;
+      const readingDate = mr.recordedAt.slice(0, 10);
+      return readingDate >= selectedContract.startDate && readingDate <= selectedContract.endDate;
+    })
     .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
 
   return {

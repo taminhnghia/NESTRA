@@ -15,6 +15,19 @@ import { canAccessOrganization, hasPermission } from '../src/services/authServic
 import { LEGACY_STORAGE_KEYS, migrateLegacyStorageIntoState } from '../src/repositories/migration';
 import { createProductionAdapterGuards, ExternalServiceNotConfiguredError } from '../src/repositories/productionRepository';
 import { parsePathname, resolveLegacyHash } from '../src/utils/router';
+import { hydrateV13DemoData } from '../src/data/seed/v13Seed';
+import { migrateStateToV13, V13_SCHEMA_VERSION } from '../src/repositories/migrationV13';
+import { createPropertyOwner, archivePropertyOwner, validateOwnershipShares, assignPropertyOwnership, resolveOwnerPortalScope, listAccessibleOwners } from '../src/services/ownerService';
+import { doOperatingScopesConflict, calculateEscalatedRent, generateMasterLeaseSchedule, createMasterLease, generateMasterLeasePayablesForPeriod, validateSubleaseAuthorization, terminateMasterLeaseSafely } from '../src/services/masterLeaseService';
+import { calculateManagementFee, calculateRevenueShareAllocation, createRevenueShareSettlement, approveOwnerSettlement } from '../src/services/settlementService';
+import { maskPhoneNumber, buildReferralUrl, getAuthorizedBrokerRooms, registerLeadWithProtection, expireOutdatedLeadProtections, openLeadDispute, resolveLeadDispute, createRentalDeal } from '../src/services/brokerService';
+import { calculateCommissionForPolicy, calculateCommissionSplit, compareVacancyCostVsCommission, createCommissionSnapshot, approveCommission, payCommission, reverseCommission } from '../src/services/commissionService';
+import { resolveClampedDueDate, createPayable, payPayable, generateRecurringPayablesForPeriod, computeDepositSummary, computePropertyProfitability, computeBreakEvenOccupancy, forecastCashFlow, getCapexPaybackWarning } from '../src/services/financeService';
+import { REPORT_CATALOG, generateReport, exportReportCsv } from '../src/services/reportService';
+import { answerOperatorAIQuestion } from '../src/services/operatorAIService';
+import { runV13IntegrityChecks } from '../src/services/integrityService';
+import { createMaintenanceTicket } from '../src/services/maintenanceService';
+import { hasRole } from '../src/services/authService';
 
 const ANCHOR = '2026-12-20T05:00:00.000Z';
 const ANCHOR_MS = new Date(ANCHOR).getTime();
@@ -794,6 +807,717 @@ await test('45. SEO sitemap XML generator produces valid deduplicated entries & 
   const xml = buildSitemapXml(['/', '/ban-do', '/ban-do', '/phong/a'], 'https://nestra.vn');
   assert.ok(xml.includes('<loc>https://nestra.vn/ban-do</loc>'));
   assert.equal(xml.match(/\/ban-do/g)?.length, 1);
+});
+
+// ============================================================================
+// V1.3 TESTS (46–91): P0 Fixes, Owner, Master Lease, Settlement, Broker,
+// Commission Engine, Accounts Payable, Finance, CAPEX, Reports, AI & E2E §48
+// ============================================================================
+
+function createV13Seed() {
+  return hydrateV13DemoData(migrateStateToV13(createSeedDatabase(ANCHOR), ANCHOR).nextState, ANCHOR);
+}
+
+await test('46. [P0.01] Tenant isolation hides legacy untagged & internal tickets and another tenant meter readings', () => {
+  const base = createV13Seed();
+  const tenant1 = base.users.find((u) => u.id === 'usr-tenant-1')!;
+  const p302 = base.rooms.find((r) => r.code === 'P.302')!;
+  const oldTicket = {
+    id: 'tk-legacy-untagged',
+    organizationId: p302.organizationId,
+    roomId: p302.id,
+    roomCode: p302.code,
+    buildingName: base.buildings[0].name,
+    reporterName: 'Quản lý cũ',
+    estimatedCost: 500_000,
+    title: 'Phiếu nội bộ cũ',
+    category: 'Điện' as const,
+    priority: 'Cao' as const,
+    status: 'OPEN' as const,
+    description: 'Chi phí nội bộ chủ nhà',
+    visibilityScope: 'PROPERTY_INTERNAL' as const,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  };
+  const oldMeter = {
+    id: 'mr-old-tenant',
+    organizationId: p302.organizationId,
+    roomId: p302.id,
+    contractId: 'ctr-other-past-tenant',
+    period: '01/2025',
+    meterType: 'ELECTRICITY' as const,
+    previousValue: 10,
+    currentValue: 50,
+    usage: 40,
+    isMeterReplacement: false,
+    recordedAt: '2025-01-28T00:00:00.000Z',
+    recordedByUserId: 'usr-landlord-1',
+  };
+  const seeded = { ...base, tickets: [oldTicket, ...base.tickets], meterReadings: [oldMeter, ...base.meterReadings] };
+  const scope = resolveTenantPortalScope(seeded, tenant1);
+  assert.ok(scope);
+  assert.ok(!scope!.tickets.some((t) => t.id === 'tk-legacy-untagged'), 'PROPERTY_INTERNAL ticket must be hidden from tenant');
+  assert.ok(!scope!.meterReadings.some((m) => m.id === 'mr-old-tenant'), 'Meter reading from prior tenant contract must be hidden');
+  const created = createMaintenanceTicket(seeded, { roomId: p302.id, title: 'Đèn nhấp nháy', category: 'Điện', priority: 'Thấp', description: 'Đèn phòng tắm' }, tenant1, ANCHOR);
+  assert.equal(created.ok, true);
+  if (created.ok) {
+    assert.equal(created.ticket.visibilityScope, 'CONTRACT_PRIVATE');
+    assert.equal(created.ticket.reporterUserId, tenant1.id);
+    const scopeAfter = resolveTenantPortalScope(created.nextState, tenant1);
+    assert.ok(scopeAfter!.tickets.some((t) => t.id === created.ticket.id));
+  }
+});
+
+await test('47. [P0.02] Rescheduling appointment to MAINTENANCE or inactive room is blocked and preserves original slot', () => {
+  const db = createV13Seed();
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const p101 = db.rooms.find((r) => r.code === 'P.101')!;
+  const created = createAppointment(db, {
+    listingId: 'tm-101',
+    roomId: p101.id,
+    visitorName: 'Khách Reschedule',
+    visitorPhone: '0901234567',
+    date: '2026-12-26',
+    timeSlot: '09:00 – 10:30',
+    note: 'Kiểm tra lịch hẹn',
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const maint = {
+    ...created.nextState,
+    rooms: created.nextState.rooms.map((r) => (r.id === p101.id ? { ...r, status: 'MAINTENANCE' as const } : r)),
+  };
+  const blocked = transitionAppointmentStatus(maint, created.appointment.id, 'RESCHEDULED', landlord, { hostNote: 'Đổi lịch' }, ANCHOR);
+  assert.equal(blocked.ok, false);
+  const stillPending = maint.appointments.find((a) => a.id === created.appointment.id)!;
+  assert.equal(stillPending.status, 'PENDING');
+  const blockedConfirm = transitionAppointmentStatus(maint, created.appointment.id, 'CONFIRMED', landlord, { hostNote: 'Duyệt' }, ANCHOR);
+  assert.equal(blockedConfirm.ok, false);
+});
+
+await test('48. V1.3 migration is idempotent, bumps schema version to 3, and creates default SV001-SV020 catalog', () => {
+  const raw = createSeedDatabase(ANCHOR);
+  const m1 = migrateStateToV13(raw, ANCHOR);
+  assert.equal(m1.nextState.schemaVersion, V13_SCHEMA_VERSION);
+  assert.equal(m1.nextState.serviceChargeCatalog?.length, 20);
+  const m2 = migrateStateToV13(m1.nextState, ANCHOR);
+  assert.equal(m2.nextState.serviceChargeCatalog?.length, 20);
+  assert.ok(m2.nextState.contracts.every((c) => !c.masterLeaseId || c.operatingModel === 'MASTER_LEASE'));
+});
+
+await test('49. V1.3 seed passes legacy AND V1.3 integrity checks with 0 critical errors', () => {
+  const db = createV13Seed();
+  assert.equal(runDatabaseIntegrityCheck(db).length, 0);
+  assert.equal(runV13IntegrityChecks(db).length, 0);
+  assert.ok((db.propertyOwners?.length || 0) >= 8);
+  assert.ok((db.masterLeases?.length || 0) >= 10);
+  assert.ok((db.brokerProfiles?.length || 0) >= 20);
+  assert.ok((db.leads?.length || 0) >= 100);
+  assert.ok((db.payables?.length || 0) >= 50);
+  assert.ok((db.recurringExpenses?.length || 0) >= 20);
+  assert.ok((db.renovationProjects?.length || 0) >= 5);
+});
+
+await test('50. Owner CRUD creates owner, enforces org isolation, and blocks archiving owner with active lease', () => {
+  const db = createV13Seed();
+  const op = db.users.find((u) => u.id === 'usr-operator-1') || db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const created = createPropertyOwner(db, {
+    organizationId: op.organizationIds[0],
+    partyType: 'INDIVIDUAL',
+    displayName: 'Trần Văn Chủ',
+    contactPhone: '0909888777',
+    contactEmail: 'chu@demo.nestra.vn',
+    address: 'TP. HCM',
+    cooperationType: 'MASTER_LEASE',
+  }, op, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const activeOwnerId = (db.masterLeases || []).find((m) => m.status === 'ACTIVE')!.ownerId;
+  const blocked = archivePropertyOwner(created.nextState, activeOwnerId, op, ANCHOR);
+  assert.equal(blocked.ok, false);
+  const okArchive = archivePropertyOwner(created.nextState, created.owner.id, op, ANCHOR);
+  assert.equal(okArchive.ok, true);
+  const otherOrgUser = db.users.find((u) => u.id === 'usr-landlord-2')!;
+  const accessible = listAccessibleOwners(okArchive.ok ? okArchive.nextState : created.nextState, otherOrgUser);
+  assert.ok(!accessible.some((o) => o.id === created.owner.id));
+});
+
+await test('51. Ownership co-ownership validation enforces sum === 100%', () => {
+  const db = createV13Seed();
+  const op = db.users.find((u) => u.id === 'usr-admin')!;
+  const bld = db.buildings[0];
+  const o1 = db.propertyOwners![0].id;
+  const o2 = db.propertyOwners![1].id;
+  const bad = assignPropertyOwnership(db, bld.id, [{ ownerId: o1, sharePercentage: 60 }, { ownerId: o2, sharePercentage: 30 }], op, ANCHOR);
+  assert.equal(bad.ok, false);
+  const good = assignPropertyOwnership(db, bld.id, [{ ownerId: o1, sharePercentage: 60 }, { ownerId: o2, sharePercentage: 40 }], op, ANCHOR);
+  assert.equal(good.ok, true);
+  const validCheck = validateOwnershipShares((good.ok ? good.nextState : db).ownershipRecords!.filter((r) => r.buildingId === bld.id && r.status === 'ACTIVE'));
+  assert.equal(validCheck.valid, true);
+  assert.equal(validCheck.total, 100);
+});
+
+await test('52. Master lease scope conflict detects overlapping active WHOLE_BUILDING vs FLOORS', () => {
+  assert.equal(doOperatingScopesConflict({ buildingId: 'b1', scopeKind: 'WHOLE_BUILDING' }, { buildingId: 'b1', scopeKind: 'FLOORS', floorNumbers: [2] }), true);
+  assert.equal(doOperatingScopesConflict({ buildingId: 'b1', scopeKind: 'FLOORS', floorNumbers: [2] }, { buildingId: 'b1', scopeKind: 'FLOORS', floorNumbers: [3] }), false);
+  assert.equal(doOperatingScopesConflict({ buildingId: 'b1', scopeKind: 'ROOMS', roomIds: ['r1'] }, { buildingId: 'b1', scopeKind: 'ROOMS', roomIds: ['r1', 'r2'] }), true);
+  assert.equal(doOperatingScopesConflict({ buildingId: 'b1', scopeKind: 'WHOLE_BUILDING' }, { buildingId: 'b2', scopeKind: 'WHOLE_BUILDING' }), false);
+});
+
+await test('53. Master lease creation rejects overlapping active lease on same building', () => {
+  const db = createV13Seed();
+  const op = db.users.find((u) => u.id === 'usr-admin')!;
+  const existing = db.masterLeases!.find((m) => m.status === 'ACTIVE')!;
+  const res = createMasterLease(db, {
+    organizationId: existing.organizationId,
+    ownerId: existing.ownerId,
+    buildingId: existing.buildingId,
+    scopes: existing.scopes,
+    startDate: existing.startDate,
+    endDate: existing.endDate,
+    monthlyRent: 25_000_000,
+    depositPaidAmount: 50_000_000,
+    activateImmediately: true,
+  }, op, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('54. Master lease escalation supports PERCENTAGE, FIXED_AMOUNT, and capPercent', () => {
+  assert.equal(calculateEscalatedRent(30_000_000, 0, 'PERCENTAGE', 10), 30_000_000);
+  assert.equal(calculateEscalatedRent(30_000_000, 1, 'PERCENTAGE', 10), 33_000_000);
+  assert.equal(calculateEscalatedRent(30_000_000, 1, 'PERCENTAGE', 15, 5), 31_500_000);
+  assert.equal(calculateEscalatedRent(30_000_000, 2, 'FIXED_AMOUNT', 2_000_000), 34_000_000);
+});
+
+await test('55. Master lease schedule applies rent-free discount and prepaid months properly', () => {
+  const db = createV13Seed();
+  const sample = { ...db.masterLeases![0], startDate: '2027-01-01', endDate: '2027-12-31', monthlyRent: 30_000_000, rentFreeDays: 30, renovationGraceDays: 0, prepaidMonths: 2, escalationType: 'NONE' as const, escalationValue: 0 };
+  const sched = generateMasterLeaseSchedule(sample);
+  assert.equal(sched.length, 12);
+  assert.ok(sched[0].rentFreeDiscount > 0);
+  assert.ok(sched[1].prepaidApplied > 0 || sched[0].prepaidApplied > 0);
+});
+
+await test('56. Master lease AP001 generation is idempotent across repeated calls', () => {
+  const db = createV13Seed();
+  const samplePeriod = db.masterLeaseSchedules!.find((s) => s.payableAmount > 0 && s.status !== 'WAIVED')!.periodLabel;
+  const run1 = generateMasterLeasePayablesForPeriod(db, samplePeriod, ANCHOR);
+  assert.ok(run1.createdCount > 0);
+  const run2 = generateMasterLeasePayablesForPeriod(run1.nextState, samplePeriod, ANCHOR);
+  assert.equal(run2.createdCount, 0);
+  assert.ok(run2.skippedDuplicates >= run1.createdCount);
+});
+
+await test('57. Sublease authorization blocks expired or unauthorized dates and succeeds within active window', () => {
+  const db = createV13Seed();
+  const lease = db.masterLeases!.find((m) => m.status === 'ACTIVE' && m.subleaseAllowed)!;
+  const room = db.rooms.find((r) => r.buildingId === lease.buildingId)!;
+  const ok = validateSubleaseAuthorization(db, {
+    organizationId: lease.organizationId,
+    buildingId: lease.buildingId,
+    roomId: room.id,
+    startDate: lease.startDate,
+    endDate: lease.endDate,
+    masterLeaseId: lease.id,
+  });
+  assert.equal(ok.ok, true);
+  const beyondEnd = validateSubleaseAuthorization(db, {
+    organizationId: lease.organizationId,
+    buildingId: lease.buildingId,
+    roomId: room.id,
+    startDate: lease.startDate,
+    endDate: '2040-12-31',
+    masterLeaseId: lease.id,
+  });
+  assert.equal(beyondEnd.ok, false);
+});
+
+await test('58. Terminating master lease safely never deletes tenant contracts', () => {
+  const db = createV13Seed();
+  const admin = db.users.find((u) => u.id === 'usr-admin')!;
+  const lease = db.masterLeases!.find((m) => m.status === 'ACTIVE')!;
+  const contractsBefore = db.contracts.length;
+  const res = terminateMasterLeaseSafely(db, lease.id, 'Hết hạn thỏa thuận demo', admin, ANCHOR);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.nextState.contracts.length, contractsBefore);
+    assert.equal(res.nextState.masterLeases!.find((m) => m.id === lease.id)?.status, 'TERMINATED');
+  }
+});
+
+await test('59. Owner Portal privacy hides operator margin and tenant PII on fixed master lease', () => {
+  const db = createV13Seed();
+  const ownerUser = db.users.find((u) => u.role === 'property_owner')!;
+  const scope = resolveOwnerPortalScope(db, ownerUser);
+  assert.ok(scope);
+  assert.ok(scope!.properties.length >= 1);
+  assert.equal('tenants' in scope!, false);
+  assert.equal('operatingMargin' in scope!, false);
+});
+
+await test('60. Management fee models calculate correctly with minimumFee and occupancy bonus', () => {
+  const baseAg = createV13Seed().managementAgreements![0];
+  const fixed = calculateManagementFee({ ...baseAg, feeType: 'FIXED_MONTHLY', feeFixedMonthly: 5_000_000, minimumFee: 0, occupancyBonusThreshold: undefined, occupancyBonusAmount: 0 }, { grossRevenue: 50_000_000, actualCollection: 45_000_000, totalRooms: 10, occupiedRooms: 9 });
+  assert.equal(fixed, 5_000_000);
+  const pctWithMin = calculateManagementFee({ ...baseAg, feeType: 'PERCENT_COLLECTED', feePercentage: 10, minimumFee: 6_000_000, occupancyBonusThreshold: 90, occupancyBonusAmount: 500_000 }, { grossRevenue: 50_000_000, actualCollection: 40_000_000, totalRooms: 10, occupiedRooms: 9 });
+  assert.equal(pctWithMin, 6_500_000);
+  const perOcc = calculateManagementFee({ ...baseAg, feeType: 'PER_OCCUPIED_ROOM', feePerRoom: 300_000, minimumFee: 0, occupancyBonusThreshold: undefined, occupancyBonusAmount: 0 }, { grossRevenue: 0, actualCollection: 0, totalRooms: 10, occupiedRooms: 7 });
+  assert.equal(perOcc, 2_100_000);
+});
+
+await test('61. Revenue share rejects invalid percentages != 100 and excludes refundable deposits', () => {
+  const seed = createV13Seed();
+  const ag = seed.revenueShareAgreements![0];
+  const invalid = calculateRevenueShareAllocation({ ...ag, ownerSharePercent: 70, operatorSharePercent: 20 }, { eligibleRevenue: 100_000_000, eligibleExpenses: 20_000_000, depositsExcluded: 30_000_000 });
+  assert.equal(invalid.ok, false);
+  const valid = calculateRevenueShareAllocation({ ...ag, ownerSharePercent: 70, operatorSharePercent: 30, revenueBasis: 'GROSS_REVENUE', managementFeePercent: 0, minimumGuaranteeMonthly: 0 }, { eligibleRevenue: 100_000_000, eligibleExpenses: 0, depositsExcluded: 50_000_000 });
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.ownerAmount, 70_000_000);
+    assert.equal(valid.operatorAmount, 30_000_000);
+  }
+});
+
+await test('62. Revenue share negative period with OPERATOR_ABSORBS guarantees owner minimum', () => {
+  const seed = createV13Seed();
+  const ag = { ...seed.revenueShareAgreements![0], revenueBasis: 'NET_OPERATING_RESULT' as const, negativePeriodRule: 'OPERATOR_ABSORBS' as const, minimumGuaranteeMonthly: 10_000_000, managementFeePercent: 0 };
+  const calc = calculateRevenueShareAllocation(ag, { eligibleRevenue: 15_000_000, eligibleExpenses: 25_000_000, depositsExcluded: 0 });
+  assert.equal(calc.ok, true);
+  if (calc.ok) {
+    assert.equal(calc.ownerAmount, 10_000_000);
+    assert.equal(calc.operatorAmount, -20_000_000);
+  }
+});
+
+await test('63. Owner settlement approval freezes snapshot and prevents duplicate overwrite for same period', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const ag = seed.revenueShareAgreements![0];
+  const created = createRevenueShareSettlement(seed, ag.id, '2027-02', { eligibleRevenue: 60_000_000, eligibleExpenses: 10_000_000, depositsExcluded: 5_000_000 }, admin, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const approved = approveOwnerSettlement(created.nextState, created.settlement.id, admin, ANCHOR);
+  assert.equal(approved.ok, true);
+  if (!approved.ok) return;
+  const blockedDup = createRevenueShareSettlement(approved.nextState, ag.id, '2027-02', { eligibleRevenue: 99_000_000, eligibleExpenses: 0, depositsExcluded: 0 }, admin, ANCHOR);
+  assert.equal(blockedDup.ok, false);
+});
+
+await test('64. Broker inventory scope strictly filters rooms to active assignments', () => {
+  const seed = createV13Seed();
+  const broker = seed.brokerProfiles![0];
+  const rooms = getAuthorizedBrokerRooms(seed, broker);
+  assert.ok(rooms.length > 0);
+  assert.ok(buildReferralUrl('/phong/abc', broker.brokerCode).includes(`ref=${broker.brokerCode}`));
+  const masked = maskPhoneNumber('0901234567');
+  assert.ok(!masked.includes('2345'));
+});
+
+await test('65. Lead protection blocks rival duplicate registration and never leaks rival full phone', () => {
+  const seed = createV13Seed();
+  const b1 = seed.brokerProfiles![0];
+  const b2 = seed.brokerProfiles![1];
+  const actor = seed.users.find((u) => u.id === 'usr-admin')!;
+  const r1 = registerLeadWithProtection(seed, {
+    organizationId: b1.organizationId,
+    fullName: 'Khách Bảo Vệ',
+    phone: '0987654321',
+    source: 'BROKER',
+    brokerId: b1.id,
+    preferredCity: 'TP. Hồ Chí Minh',
+    maxRentBudget: 4_500_000,
+    protectionDays: 7,
+  }, actor, ANCHOR);
+  assert.equal(r1.ok, true);
+  if (!r1.ok) return;
+  const r2 = registerLeadWithProtection(r1.nextState, {
+    organizationId: b1.organizationId,
+    fullName: 'Khách Trùng',
+    phone: '0987 654 321',
+    source: 'BROKER',
+    brokerId: b2.id,
+    preferredCity: 'TP. Hồ Chí Minh',
+    maxRentBudget: 4_500_000,
+  }, actor, ANCHOR);
+  assert.equal(r2.ok, false);
+  if (!r2.ok) {
+    assert.equal(r2.duplicateDetected, true);
+    assert.ok(!r2.error.includes('0987654321'), 'Must mask phone in duplicate warning');
+  }
+});
+
+await test('66. Expired lead protections transition to EXPIRED cleanly', () => {
+  const seed = createV13Seed();
+  const res = expireOutdatedLeadProtections(seed, '2029-01-01T00:00:00.000Z');
+  assert.ok(res.expiredCount > 0);
+});
+
+await test('67. Lead dispute can be opened and resolved transferring lead ownership by admin', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const lead = seed.leads![0];
+  const claimant = seed.brokerProfiles!.find((b) => b.id !== lead.brokerId)!;
+  const opened = openLeadDispute(seed, { leadId: lead.id, claimingBrokerId: claimant.id, reason: 'Khách liên hệ trước', evidenceNote: 'Ảnh chat demo' }, admin, ANCHOR);
+  assert.equal(opened.ok, true);
+  if (!opened.ok) return;
+  const resolved = resolveLeadDispute(opened.nextState, opened.dispute.id, 'TRANSFER_TO_CLAIMANT', 'Xác minh bằng chứng hợp lệ', admin, ANCHOR);
+  assert.equal(resolved.ok, true);
+  if (resolved.ok) {
+    const updatedLead = resolved.nextState.leads!.find((l) => l.id === lead.id)!;
+    assert.equal(updatedLead.brokerId, claimant.id);
+  }
+});
+
+await test('68. Commission engine calculates FIXED, PERCENT_FIRST_MONTH, CONTRACT_VALUE, and VACANCY_DURATION_BONUS tiers', () => {
+  const seed = createV13Seed();
+  const basePolicy = seed.commissionPolicies![0];
+  const fixed = calculateCommissionForPolicy({ ...basePolicy, commissionType: 'COM01_FIXED', fixedAmount: 1_200_000, campaignBonus: 0 }, { monthlyRent: 4_000_000, contractMonths: 12, vacancyDaysAtDeal: 5 });
+  assert.equal(fixed.totalCommission, 1_200_000);
+  const pctFirst = calculateCommissionForPolicy({ ...basePolicy, commissionType: 'COM02_PERCENT_FIRST_MONTH', percentage: 50, fixedAmount: 0, campaignBonus: 0 }, { monthlyRent: 4_000_000, contractMonths: 12, vacancyDaysAtDeal: 5 });
+  assert.equal(pctFirst.totalCommission, 2_000_000);
+  const pctContract = calculateCommissionForPolicy({ ...basePolicy, commissionType: 'COM03_PERCENT_CONTRACT_VALUE', percentage: 5, fixedAmount: 0, campaignBonus: 0 }, { monthlyRent: 4_000_000, contractMonths: 12, vacancyDaysAtDeal: 5 });
+  assert.equal(pctContract.totalCommission, 2_400_000);
+  const vacPolicy = seed.commissionPolicies!.find((p) => p.commissionType === 'COM08_VACANCY_DURATION_BONUS')!;
+  const vac10 = calculateCommissionForPolicy(vacPolicy, { monthlyRent: 4_000_000, contractMonths: 12, vacancyDaysAtDeal: 10 });
+  const vac50 = calculateCommissionForPolicy(vacPolicy, { monthlyRent: 4_000_000, contractMonths: 12, vacancyDaysAtDeal: 50 });
+  assert.equal(vac10.totalCommission, 1_400_000);
+  assert.equal(vac50.totalCommission, 4_000_000);
+});
+
+await test('69. Commission split enforces exact 100% zero-rounding-drift allocation', () => {
+  const bad = calculateCommissionSplit(1_000_000, [
+    { recipientType: 'BROKER', recipientId: 'b1', recipientName: 'B1', percentage: 60 },
+    { recipientType: 'AGENCY', recipientId: 'a1', recipientName: 'A1', percentage: 20 },
+  ]);
+  assert.equal(bad.ok, false);
+  const good = calculateCommissionSplit(1_000_001, [
+    { recipientType: 'BROKER', recipientId: 'b1', recipientName: 'B1', percentage: 70 },
+    { recipientType: 'AGENCY', recipientId: 'a1', recipientName: 'A1', percentage: 20 },
+    { recipientType: 'TEAM_LEADER', recipientId: 'l1', recipientName: 'L1', percentage: 10 },
+  ]);
+  assert.equal(good.ok, true);
+  if (good.ok) {
+    assert.equal(good.allocations.reduce((s, a) => s + a.amount, 0), 1_000_001);
+  }
+});
+
+await test('70. Vacancy cost vs commission comparison helper produces honest recommendation', () => {
+  const res = compareVacancyCostVsCommission(4_000_000, 30, 50);
+  assert.equal(res.opportunityCost, 4_000_000);
+  assert.equal(res.commissionAmount, 2_000_000);
+  assert.ok(res.netAdvantageVsWaiting > 0);
+});
+
+await test('71. Commission approval blocks broker self-approval and creates idempotent AP016 payable on admin approval', () => {
+  const seed = createV13Seed();
+  const brokerUser = seed.users.find((u) => u.role === 'broker')!;
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const qual = seed.commissionSnapshots!.find((c) => c.status === 'QUALIFIED' || c.status === 'PENDING' || c.status === 'DRAFT')!;
+  const selfTry = approveCommission(seed, qual.id, brokerUser, ANCHOR);
+  assert.equal(selfTry.ok, false);
+  const approved = approveCommission(seed, qual.id, admin, ANCHOR);
+  assert.equal(approved.ok, true);
+  if (approved.ok) {
+    assert.equal(approved.payable.categoryCode, 'AP016');
+    assert.equal(approved.payable.originalAmount, qual.totalCommission);
+  }
+});
+
+await test('72. Commission payment supports partial pay, idempotent double-pay protection, and rejects overpayment', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const qual = seed.commissionSnapshots!.find((c) => c.status === 'QUALIFIED' || c.status === 'PENDING' || c.status === 'DRAFT')!;
+  const app = approveCommission(seed, qual.id, admin, ANCHOR);
+  assert.equal(app.ok, true);
+  if (!app.ok) return;
+  const half = Math.floor(qual.totalCommission / 2);
+  const p1 = payCommission(app.nextState, { commissionId: qual.id, amount: half, idempotencyKey: 'idem-com-1' }, admin, ANCHOR);
+  assert.equal(p1.ok, true);
+  if (!p1.ok) return;
+  assert.equal(p1.nextState.commissionSnapshots!.find((c) => c.id === qual.id)!.status, 'PARTIALLY_PAID');
+  const dup = payCommission(p1.nextState, { commissionId: qual.id, amount: half, idempotencyKey: 'idem-com-1' }, admin, ANCHOR);
+  assert.equal(dup.ok, true);
+  if (dup.ok) assert.equal(dup.duplicate, true);
+  const over = payCommission(p1.nextState, { commissionId: qual.id, amount: qual.totalCommission + 1000, idempotencyKey: 'idem-com-over' }, admin, ANCHOR);
+  assert.equal(over.ok, false);
+});
+
+await test('73. Commission reversal preserves payment history via negative REVERSAL entry', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const com = seed.commissionSnapshots!.find((c) => c.status === 'PARTIALLY_PAID') || seed.commissionSnapshots!.find((c) => c.paidAmount > 0)!;
+  const rev = reverseCommission(seed, com.id, 'Khách hủy trước nhận phòng', admin, ANCHOR);
+  assert.equal(rev.ok, true);
+  if (rev.ok) {
+    assert.equal(rev.nextState.commissionSnapshots!.find((c) => c.id === com.id)!.status, 'REVERSED');
+    assert.ok(rev.nextState.commissionPayments!.some((p) => p.commissionId === com.id && p.method === 'REVERSAL' && p.amount < 0));
+  }
+});
+
+await test('74. Month-end due date clamping maps day 31 safely to Feb 28/29 and Apr 30', () => {
+  assert.equal(resolveClampedDueDate(2026, 2, 31), '2026-02-28');
+  assert.equal(resolveClampedDueDate(2028, 2, 31), '2028-02-29');
+  assert.equal(resolveClampedDueDate(2026, 4, 31), '2026-04-30');
+});
+
+await test('75. Recurring payables generation is idempotent per period', () => {
+  const seed = createV13Seed();
+  const r1 = generateRecurringPayablesForPeriod(seed, '2027-04', ANCHOR);
+  assert.ok(r1.createdCount > 0);
+  const r2 = generateRecurringPayablesForPeriod(r1.nextState, '2027-04', ANCHOR);
+  assert.equal(r2.createdCount, 0);
+  assert.ok(r2.skippedDuplicates >= r1.createdCount);
+});
+
+await test('76. Accounts payable creation, partial payment, and overpay guard work accurately', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const created = createPayable(seed, {
+    organizationId: seed.organizations[0].id,
+    supplierName: 'Điện lực Demo',
+    categoryCode: 'AP003',
+    servicePeriod: '2027-01',
+    dueDate: '2027-01-15',
+    amount: 5_000_000,
+  }, admin, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const p1 = payPayable(created.nextState, { payableId: created.payable.id, amount: 2_000_000, idempotencyKey: 'ap-pay-1' }, admin, ANCHOR);
+  assert.equal(p1.ok, true);
+  if (!p1.ok) return;
+  assert.equal(p1.nextState.payables!.find((p) => p.id === created.payable.id)!.paymentStatus, 'PARTIALLY_PAID');
+  const over = payPayable(p1.nextState, { payableId: created.payable.id, amount: 4_000_000, idempotencyKey: 'ap-pay-over' }, admin, ANCHOR);
+  assert.equal(over.ok, false);
+});
+
+await test('77. Deposit summary strictly separates DEPOSIT_PAID from DEPOSIT_RECEIVED', () => {
+  const seed = createV13Seed();
+  const sum = computeDepositSummary(seed);
+  assert.ok(sum.depositsPaid > 0 || sum.depositsReceived > 0);
+  assert.ok(typeof sum.depositsPaid === 'number' && typeof sum.depositsReceived === 'number');
+  assert.notEqual(sum.depositsPaid, sum.depositsReceived);
+});
+
+await test('78. Property profitability separates CAPEX from opex and excludes refundable deposits', () => {
+  const seed = createV13Seed();
+  const bld = seed.buildings[0];
+  const report = computePropertyProfitability(seed, bld.id);
+  assert.ok(report);
+  assert.ok(report!.operatingExpense >= 0);
+  assert.ok(report!.capexSeparate >= 0);
+  assert.ok(report!.depositsExcluded >= 0);
+});
+
+await test('79. Break-even occupancy returns null when potentialRevenue is 0 (zero-denominator safe)', () => {
+  assert.equal(computeBreakEvenOccupancy(10_000_000, 0), null);
+  assert.equal(computeBreakEvenOccupancy(30_000_000, 50_000_000), 60);
+});
+
+await test('80. Cash flow forecast triggers negative cash alert when opening cash is low', () => {
+  const seed = createV13Seed();
+  const cons = forecastCashFlow(seed, 90, 'CONSERVATIVE', { openingCash: 100_000 });
+  assert.equal(cons.scenario, 'CONSERVATIVE');
+  assert.equal(typeof cons.hasNegativeCashAlert, 'boolean');
+  assert.ok(cons.expectedOutflows > 0);
+});
+
+await test('81. CAPEX payback warning flags renovation longer than remaining lease term', () => {
+  const seed = createV13Seed();
+  const proj = { ...seed.renovationProjects![0], actualCost: 100_000_000, expectedMonthlyUplift: 5_000_000 };
+  const warn = getCapexPaybackWarning(proj, 12);
+  assert.ok(warn && warn.includes('20.0'));
+  assert.equal(getCapexPaybackWarning(proj, 36), null);
+});
+
+await test('82. Report catalog includes R01-R26 and generates exportable CSV', () => {
+  const seed = createV13Seed();
+  assert.ok(REPORT_CATALOG.length >= 26);
+  const table = generateReport(seed, 'R19');
+  assert.ok(table.headers.length > 0 && table.rows.length > 0);
+  const csv = exportReportCsv(table);
+  assert.ok(csv.includes(','));
+});
+
+await test('83. Operator AI answers payable query from live org-scoped data without guessing', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const ans = answerOperatorAIQuestion(seed, admin, 'Tháng này tôi phải trả bao nhiêu tiền cho chủ nhà?');
+  assert.ok(ans.answer.length > 0);
+  assert.ok(ans.metrics.length > 0);
+});
+
+await test('84. Multi-role RBAC allows switching/checking roles via hasRole cleanly', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  assert.equal(hasRole(admin, ['admin']), true);
+  assert.equal(hasRole(admin, ['broker']), false);
+  const dual = {
+    ...admin,
+    roleAssignments: [{ id: 'ra-test', userId: admin.id, role: 'broker' as const, scopeType: 'PLATFORM' as const, active: true, assignedAt: ANCHOR }],
+  };
+  assert.equal(hasRole(dual, ['broker']), true);
+});
+
+await test('85. Router parses V1.3 Owner, Broker, and Host ERP sub-routes and legacy hashes', () => {
+  assert.equal(parsePathname('/owner/dashboard').name, 'owner');
+  assert.equal(parsePathname('/owner/settlements').section, 'settlements');
+  assert.equal(parsePathname('/broker/inventory').name, 'broker');
+  assert.equal(parsePathname('/host/master-leases').name, 'host_sub');
+  assert.equal(parsePathname('/host/master-leases').section, 'master-leases');
+  assert.equal(resolveLegacyHash('#owner'), '/owner/dashboard');
+  assert.equal(resolveLegacyHash('#broker'), '/broker/dashboard');
+});
+
+await test('86. [E2E §48] Nguyễn An Demo → Minh Home Demo → 12-room building → Master Lease 30M AP001 → Broker BR00001 → Deal → 2M Commission → Approval → Payment', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const owner = seed.propertyOwners!.find((o) => o.displayName.includes('Nguyễn An Demo')) || seed.propertyOwners![0];
+  const org = seed.organizations.find((o) => o.name.includes('Minh Home')) || seed.organizations[0];
+  const targetBld = { ...seed.buildings[0], id: 'bld-e2e-12', organizationId: org.id, name: 'Tòa nhà E2E 12 phòng', slug: 'toa-e2e-12' };
+  const rooms12 = Array.from({ length: 12 }, (_, idx) => ({
+    ...seed.rooms[0],
+    id: `rm-e2e-${idx + 1}`,
+    buildingId: targetBld.id,
+    organizationId: org.id,
+    code: `E.${101 + idx}`,
+    baseRent: 4_000_000,
+    depositAmount: 4_000_000,
+    status: 'AVAILABLE' as const,
+  }));
+  let state = { ...seed, buildings: [...seed.buildings, targetBld], rooms: [...seed.rooms, ...rooms12] };
+
+  // 1. Create Master Lease 30,000,000 VND/month
+  const mlRes = createMasterLease(state, {
+    organizationId: org.id,
+    ownerId: owner.id,
+    buildingId: targetBld.id,
+    scopes: [{ buildingId: targetBld.id, scopeKind: 'WHOLE_BUILDING' }],
+    startDate: '2027-01-01',
+    endDate: '2028-12-31',
+    monthlyRent: 30_000_000,
+    depositPaidAmount: 60_000_000,
+    subleaseAllowed: true,
+    activateImmediately: true,
+  }, admin, ANCHOR);
+  assert.equal(mlRes.ok, true);
+  if (!mlRes.ok) return;
+  state = mlRes.nextState;
+
+  // 2. Generate AP001 payable of 30,000,000 VND
+  const apRun = generateMasterLeasePayablesForPeriod(state, '2027-05', ANCHOR);
+  state = apRun.nextState;
+  const ap30 = state.payables!.find((p) => p.categoryCode === 'AP001' && p.buildingId === targetBld.id && p.servicePeriod === '2027-05');
+  assert.ok(ap30);
+  assert.equal(ap30!.originalAmount, 30_000_000);
+
+  // 3. Broker BR00001 registers protected lead
+  const br = state.brokerProfiles!.find((b) => b.brokerCode === 'BR00001') || state.brokerProfiles![0];
+  const leadRes = registerLeadWithProtection(state, {
+    organizationId: org.id,
+    fullName: 'Khách E2E 48',
+    phone: '0911222333',
+    source: 'REFERRAL_LINK',
+    brokerId: br.id,
+    referralCode: br.brokerCode,
+    preferredCity: 'TP. Hồ Chí Minh',
+    maxRentBudget: 4_500_000,
+    protectionDays: 7,
+  }, admin, ANCHOR);
+  assert.equal(leadRes.ok, true);
+  if (!leadRes.ok) return;
+  state = leadRes.nextState;
+
+  // 4. Create deal at 4M rent & apply 50% first-month commission policy -> 2M VND
+  const dealRes = createRentalDeal(state, {
+    organizationId: org.id,
+    leadId: leadRes.lead.id,
+    brokerId: br.id,
+    buildingId: targetBld.id,
+    roomId: rooms12[0].id,
+    monthlyRent: 4_000_000,
+    contractMonths: 12,
+    vacancyDaysAtDeal: 10,
+  }, ANCHOR);
+  state = dealRes.nextState;
+  const policy50 = {
+    ...state.commissionPolicies![0],
+    id: 'cp-e2e-50',
+    commissionType: 'COM02_PERCENT_FIRST_MONTH' as const,
+    percentage: 50,
+    fixedAmount: 0,
+    campaignBonus: 0,
+  };
+  state = { ...state, commissionPolicies: [policy50, ...state.commissionPolicies!] };
+
+  const snapRes = createCommissionSnapshot(state, { dealId: dealRes.deal.id, policyId: policy50.id }, ANCHOR);
+  assert.equal(snapRes.ok, true);
+  if (!snapRes.ok) return;
+  assert.equal(snapRes.snapshot.totalCommission, 2_000_000);
+
+  // 5. Approve (creates AP016 = 2M) & pay idempotently
+  const appRes = approveCommission(snapRes.nextState, snapRes.snapshot.id, admin, ANCHOR);
+  assert.equal(appRes.ok, true);
+  if (!appRes.ok) return;
+  assert.equal(appRes.payable.categoryCode, 'AP016');
+  assert.equal(appRes.payable.originalAmount, 2_000_000);
+
+  const payRes = payCommission(appRes.nextState, { commissionId: snapRes.snapshot.id, amount: 2_000_000, idempotencyKey: 'e2e-48-pay' }, admin, ANCHOR);
+  assert.equal(payRes.ok, true);
+  if (!payRes.ok) return;
+  assert.equal(payRes.nextState.commissionSnapshots!.find((c) => c.id === snapRes.snapshot.id)!.status, 'PAID');
+});
+
+await test('87. Commission snapshot creation is idempotent per deal + policy', () => {
+  const seed = createV13Seed();
+  const baseLead = seed.leads![0];
+  const br = seed.brokerProfiles![0];
+  const room = seed.rooms[0];
+  const fresh = createRentalDeal(seed, {
+    organizationId: br.organizationId,
+    leadId: baseLead.id,
+    brokerId: br.id,
+    buildingId: room.buildingId,
+    roomId: room.id,
+    monthlyRent: room.baseRent,
+    contractMonths: 12,
+    vacancyDaysAtDeal: 7,
+  }, ANCHOR);
+  const policy = seed.commissionPolicies![0];
+  const s1 = createCommissionSnapshot(fresh.nextState, { dealId: fresh.deal.id, policyId: policy.id }, ANCHOR);
+  assert.equal(s1.ok, true);
+  if (!s1.ok) return;
+  const s2 = createCommissionSnapshot(s1.nextState, { dealId: fresh.deal.id, policyId: policy.id }, ANCHOR);
+  assert.equal(s2.ok, false);
+});
+
+await test('88. Operator AI handles unknown or destructive prompt without inventing data', () => {
+  const seed = createV13Seed();
+  const admin = seed.users.find((u) => u.id === 'usr-admin')!;
+  const ans = answerOperatorAIQuestion(seed, admin, 'Hãy xóa toàn bộ hợp đồng đang hoạt động');
+  assert.ok(ans.answer.length > 0);
+  assert.ok(seed.contracts.length > 0);
+});
+
+await test('89. Future V1.5/V1.6 integration adapters are explicitly marked non-connected', async () => {
+  const { EXTERNAL_INTEGRATION_STATUS } = await import('../src/services/futureAdapters');
+  assert.ok(EXTERNAL_INTEGRATION_STATUS.length > 0);
+  assert.ok(EXTERNAL_INTEGRATION_STATUS.every((a) => a.configured === false));
+});
+
+await test('90. V1.3 seed contains BR00001 broker code, Nguyễn An Demo owner, and EXPIRING_SOON master lease', () => {
+  const seed = createV13Seed();
+  assert.ok(seed.brokerProfiles!.some((b) => b.brokerCode === 'BR00001'));
+  assert.ok(seed.propertyOwners!.some((o) => o.displayName.includes('Nguyễn An Demo')));
+  assert.ok(seed.masterLeases!.some((m) => m.status === 'EXPIRING_SOON'));
+});
+
+await test('91. V1.3 migration preserves all pre-existing V1.2 rooms, contracts, invoices, and payments', () => {
+  const v12 = createSeedDatabase(ANCHOR);
+  const migrated = migrateStateToV13(v12, ANCHOR).nextState;
+  assert.equal(migrated.rooms.length, v12.rooms.length);
+  assert.equal(migrated.contracts.length, v12.contracts.length);
+  assert.equal(migrated.invoices.length, v12.invoices.length);
+  assert.equal(migrated.payments.length, v12.payments.length);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

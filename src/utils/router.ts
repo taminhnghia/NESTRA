@@ -16,6 +16,9 @@ export type RouteName =
   | 'guide'
   | 'guide_detail'
   | 'host'
+  | 'host_sub'
+  | 'owner'
+  | 'broker'
   | 'tenant'
   | 'admin'
   | 'not_found';
@@ -23,6 +26,7 @@ export type RouteName =
 export interface ParsedRoute {
   name: RouteName;
   slug?: string;
+  section?: string;
   query?: string;
   path: string;
 }
@@ -33,6 +37,10 @@ export function resolveLegacyHash(hash: string): string | null {
       return '/tim-bang-ai';
     case '#chu-nha':
       return '/host';
+    case '#owner':
+      return '/owner/dashboard';
+    case '#broker':
+      return '/broker/dashboard';
     case '#nguoi-thue':
       return '/tenant';
     case '#huong-dan':
@@ -59,9 +67,33 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/lich-xem/ke-hoach') return { name: 'tour_planner', path: '/lich-xem/ke-hoach' };
   if (clean === '/tim-bang-ai' || clean === '/ai') return { name: 'ai', path: '/tim-bang-ai' };
   if (clean === '/huong-dan' || clean === '/cam-nang') return { name: 'guide', path: '/huong-dan' };
-  if (clean === '/host' || clean === '/chu-nha') return { name: 'host', path: '/host' };
+  if (clean === '/host' || clean === '/chu-nha') return { name: 'host', section: 'dashboard', path: '/host' };
   if (clean === '/tenant' || clean === '/nguoi-thue') return { name: 'tenant', path: '/tenant' };
   if (clean === '/admin') return { name: 'admin', path: '/admin' };
+
+  // V1.3 Owner Portal routes
+  if (clean === '/owner' || clean === '/owner/dashboard') {
+    return { name: 'owner', section: 'dashboard', path: clean };
+  }
+  if (clean.startsWith('/owner/')) {
+    const rest = clean.slice('/owner/'.length).split('/');
+    return { name: 'owner', section: rest[0] || 'dashboard', slug: rest[1], path: clean };
+  }
+
+  // V1.3 Broker Portal routes
+  if (clean === '/broker' || clean === '/broker/dashboard') {
+    return { name: 'broker', section: 'dashboard', path: clean };
+  }
+  if (clean.startsWith('/broker/')) {
+    const rest = clean.slice('/broker/'.length).split('/');
+    return { name: 'broker', section: rest[0] || 'dashboard', slug: rest[1], path: clean };
+  }
+
+  // V1.3 Host ERP sub-routes (/host/owners, /host/master-leases, /host/payables, /host/brokers, /host/crm, /host/reports...)
+  if (clean.startsWith('/host/')) {
+    const rest = clean.slice('/host/'.length).split('/');
+    return { name: 'host_sub', section: rest[0], slug: rest[1], query, path: clean };
+  }
 
   const prefixes: { prefix: string; name: RouteName }[] = [
     { prefix: '/phong/', name: 'listing_detail' },

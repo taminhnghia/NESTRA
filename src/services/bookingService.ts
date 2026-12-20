@@ -85,6 +85,72 @@ export interface CreateAppointmentInput {
   timeSlot: string;
   note: string;
   seekerUserId?: string;
+  // V1.3 Broker & CRM viewing links
+  brokerId?: string;
+  leadId?: string;
+  hostStaffId?: string;
+  viewingPurpose?: string;
+}
+
+/**
+ * P0.02 — Shared eligibility validation for Create, Reschedule, and Confirm.
+ * Guarantees consistent checks against listing status, ListingUnit link, room status,
+ * maintenance, occupancy, reservation, freshness confirmation, and booking policy.
+ */
+export function validateBookingEligibility(
+  state: UnifiedDatabaseState,
+  listingId: string,
+  roomId: string | undefined,
+  visitDate: string,
+  nowIso: string = new Date().toISOString()
+): {
+  ok: true;
+  listing: UnifiedDatabaseState['listings'][number];
+  room: UnifiedDatabaseState['rooms'][number];
+  warning?: string;
+} | { ok: false; error: string } {
+  const listing = state.listings.find((l) => l.id === listingId);
+  if (!listing) {
+    return { ok: false, error: 'Không tìm thấy tin đăng phòng.' };
+  }
+  if (listing.status !== 'PUBLISHED') {
+    return { ok: false, error: 'Tin đăng hiện không còn hoạt động hoặc đã tạm ẩn.' };
+  }
+
+  const listingUnits = state.listingUnits.filter((lu) => lu.listingId === listingId);
+  if (listingUnits.length === 0) {
+    return { ok: false, error: 'Tin đăng chưa được liên kết với phòng thực tế.' };
+  }
+  if (listingUnits.length > 1 && !roomId) {
+    return { ok: false, error: 'Tin đăng có nhiều phòng, vui lòng chọn phòng cụ thể trước khi đặt lịch.' };
+  }
+
+  const selectedUnit = roomId
+    ? listingUnits.find((lu) => lu.roomId === roomId)
+    : listingUnits[0];
+  if (!selectedUnit) {
+    return { ok: false, error: 'Phòng bạn chọn không thuộc tin đăng này.' };
+  }
+
+  const room = state.rooms.find((r) => r.id === selectedUnit.roomId);
+  if (!room) {
+    return { ok: false, error: 'Không tìm thấy phòng liên kết.' };
+  }
+
+  const eligibility = canBookRoomForViewing(room, listing, visitDate, {
+    nowMs: new Date(nowIso).getTime(),
+    allowPreviewOccupied: state.bookingPolicy?.allowPreviewOccupied,
+    allowBackupReserved: state.bookingPolicy?.allowBackupReserved,
+    staleHideHours: state.availabilityPolicy?.staleHideHours,
+  });
+  if (!eligibility.allowed) {
+    return {
+      ok: false,
+      error: eligibility.error || 'Phòng hiện không đủ điều kiện nhận lịch xem.',
+    };
+  }
+
+  return { ok: true, listing, room, warning: eligibility.warning };
 }
 
 export function createAppointment(
@@ -104,46 +170,12 @@ export function createAppointment(
     return { ok: false, error: dtCheck.error };
   }
 
-  // FIX 02 — Validate active listing, ListingUnit match, and specific roomId
-  const listing = state.listings.find((l) => l.id === input.listingId);
-  if (!listing) {
-    return { ok: false, error: 'Không tìm thấy tin đăng phòng.' };
+  // FIX 02 & P0.02 — Shared room/listing eligibility validation
+  const elig = validateBookingEligibility(state, input.listingId, input.roomId, input.date, nowIso);
+  if (!elig.ok) {
+    return { ok: false, error: elig.error };
   }
-  if (listing.status !== 'PUBLISHED') {
-    return { ok: false, error: 'Tin đăng hiện không còn hoạt động hoặc đã tạm ẩn.' };
-  }
-
-  const listingUnits = state.listingUnits.filter((lu) => lu.listingId === input.listingId);
-  if (listingUnits.length === 0) {
-    return { ok: false, error: 'Tin đăng chưa được liên kết với phòng thực tế.' };
-  }
-
-  if (listingUnits.length > 1 && !input.roomId) {
-    return { ok: false, error: 'Tin đăng có nhiều phòng, vui lòng chọn phòng cụ thể trước khi đặt lịch.' };
-  }
-
-  const selectedUnit = input.roomId
-    ? listingUnits.find((lu) => lu.roomId === input.roomId)
-    : listingUnits[0];
-
-  if (!selectedUnit) {
-    return { ok: false, error: 'Phòng bạn chọn không thuộc tin đăng này.' };
-  }
-
-  const room = state.rooms.find((r) => r.id === selectedUnit.roomId);
-  if (!room) {
-    return { ok: false, error: 'Không tìm thấy phòng liên kết.' };
-  }
-
-  const eligibility = canBookRoomForViewing(room, listing, input.date, {
-    nowMs: new Date(nowIso).getTime(),
-    allowPreviewOccupied: state.bookingPolicy?.allowPreviewOccupied,
-    allowBackupReserved: state.bookingPolicy?.allowBackupReserved,
-    staleHideHours: state.availabilityPolicy?.staleHideHours,
-  });
-  if (!eligibility.allowed) {
-    return { ok: false, error: eligibility.error || 'Phòng hiện không đủ điều kiện nhận lịch xem.' };
-  }
+  const { listing, room, warning } = elig;
 
   // Prevent duplicate active booking by same phone/room/date/slot
   const normalizedPhone = phone.replace(/\D/g, '');
@@ -189,9 +221,13 @@ export function createAppointment(
     visitorPhone: phone,
     date: input.date,
     timeSlot: dtCheck.normalizedSlot,
-    note: input.note.trim(),
+    note: (input.note || '').trim(),
     status: 'PENDING',
     scheduledStartIso: dtCheck.scheduledStartIso,
+    brokerId: input.brokerId,
+    leadId: input.leadId,
+    hostStaffId: input.hostStaffId,
+    viewingPurpose: input.viewingPurpose,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -233,7 +269,7 @@ export function createAppointment(
     nowIso
   );
 
-  return { ok: true, nextState, appointment, warning: eligibility.warning };
+  return { ok: true, nextState, appointment, warning };
 }
 
 export function transitionAppointmentStatus(
@@ -285,7 +321,18 @@ export function transitionAppointmentStatus(
   let nextSlot = target.timeSlot;
   let nextScheduledStartIso = target.scheduledStartIso;
 
-  // FIX 01 & FIX 03 — Reschedule validates new datetime, conflicts, and destination slot capacity atomically
+  // P0.02 — Re-verify room & listing eligibility when confirming or rescheduling
+  if (nextStatus === 'CONFIRMED') {
+    const confirmElig = validateBookingEligibility(state, target.listingId, target.roomId, target.date, nowIso);
+    if (!confirmElig.ok) {
+      return {
+        ok: false,
+        error: `Không thể xác nhận lịch xem: ${confirmElig.error}`,
+      };
+    }
+  }
+
+  // FIX 01, FIX 03 & P0.02 — Reschedule validates new datetime, room/listing eligibility, conflicts, and destination slot capacity atomically
   if (nextStatus === 'RESCHEDULED' || options.newDate || options.newTimeSlot) {
     nextDate = options.newDate || target.date;
     nextSlot = options.newTimeSlot || target.timeSlot;
@@ -293,6 +340,13 @@ export function transitionAppointmentStatus(
     const dtCheck = evaluateBookingDateTimeVN(nextDate, nextSlot, nowIso);
     if (!dtCheck.valid) {
       return { ok: false, error: dtCheck.error };
+    }
+    const reschedElig = validateBookingEligibility(state, target.listingId, target.roomId, nextDate, nowIso);
+    if (!reschedElig.ok) {
+      return {
+        ok: false,
+        error: `Không thể đổi lịch xem: ${reschedElig.error}`,
+      };
     }
     nextSlot = dtCheck.normalizedSlot;
     nextScheduledStartIso = dtCheck.scheduledStartIso;

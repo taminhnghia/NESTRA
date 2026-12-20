@@ -135,7 +135,13 @@ export function ListingCard({
             <span className="truncate">
               {listing.district}, {listing.city === 'TP. Hồ Chí Minh' ? 'TP. HCM' : listing.city === 'Thừa Thiên Huế' ? 'Huế' : listing.city}
             </span>
-            <span className="shrink-0 whitespace-nowrap">{listing.postedLabel}</span>
+            <span className="shrink-0 whitespace-nowrap">
+              {(listing as { isAgeing?: boolean }).isAgeing ? (
+                <span className="text-amber-700 font-medium">Cần xác nhận lại</span>
+              ) : (
+                listing.postedLabel
+              )}
+            </span>
           </div>
         </div>
       </div>

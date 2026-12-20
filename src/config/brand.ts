@@ -1,6 +1,8 @@
 export const BRAND = {
   name: 'NESTRA',
+  shortName: 'NESTRA',
   slug: 'nestra',
+  version: '1.1.0',
   productNameEn: 'NESTRA – Smart Rental & Living Platform',
   productNameVi: 'Nền tảng tìm thuê và quản lý nhà ở thông minh',
   taglineEn: 'Smarter Homes. Better Living.',
@@ -14,6 +16,15 @@ export const BRAND = {
   copyright: '© 2026 NESTRA. Nền tảng tìm thuê và quản lý nhà ở thông minh.',
   footerSummary:
     'Nền tảng tìm thuê và quản lý nhà ở thông minh, kết nối trực tiếp người thuê với chủ nhà minh bạch và xác thực thực tế tại Việt Nam.',
+  colors: {
+    primary: '#0057C2',
+    primaryDark: '#004299',
+    navy: '#0B2545',
+    accent: '#F25C05',
+    canvas: '#F6F8FB',
+    surface: '#FFFFFF',
+    border: '#E2E8F0',
+  },
   ecosystem: {
     home: 'NESTRA Home',
     ai: 'NESTRA AI',

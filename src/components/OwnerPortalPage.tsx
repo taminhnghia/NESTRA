@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Building2, FileText, Landmark, ShieldCheck, Wallet, ArrowLeft } from 'lucide-react';
+import { Building2, Download, FileText, Landmark, ShieldCheck, Wallet, ArrowLeft } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { resolveOwnerPortalScope } from '../services/ownerService';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getRoomStatusLabel } from '../i18n/labels';
+import { exportMasterLeasePdf, exportSettlementPdf } from '../utils/pdfExport';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} ₫`;
 const fmtDate = (iso: string) => {
@@ -134,7 +135,8 @@ export default function OwnerPortalPage({
                       <th className="text-right px-4 py-2.5">Giá thuê/tháng</th>
                       <th className="text-right px-4 py-2.5">Tiền cọc</th>
                       <th className="text-left px-4 py-2.5">Hiệu lực</th>
-                      <th className="text-left px-4 py-2.5">Trạng thái</th>
+                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
+                      <th className="text-right px-4 py-2.5">PDF</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -154,13 +156,29 @@ export default function OwnerPortalPage({
                               {getRoomStatusLabel(ml.status, lang)}
                             </span>
                           </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                exportMasterLeasePdf(ml, {
+                                  brandName: db.brandSettings.name,
+                                  ownerName: scope.primaryOwner.displayName,
+                                  buildingName: bld?.name || ml.buildingId,
+                                  lang,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-[11px] font-semibold text-[#102A43] hover:bg-[#F5F7FA] cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" /> PDF
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
                     {scope.masterLeases.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-sm text-[#64748B]">
-                          Chưa có hợp đồng thuê đầu vào nào.
+                        <td colSpan={7} className="px-4 py-8 text-center text-sm text-[#64748B]">
+                          {lang === 'en' ? 'No master leases yet.' : 'Chưa có hợp đồng thuê đầu vào nào.'}
                         </td>
                       </tr>
                     )}
@@ -302,23 +320,43 @@ export default function OwnerPortalPage({
                     <th className="text-right px-4 py-2.5">Chi phí hợp lệ</th>
                     <th className="text-right px-4 py-2.5">Cọc loại trừ</th>
                     <th className="text-right px-4 py-2.5">Phần chủ sở hữu</th>
-                    <th className="text-left px-4 py-2.5">Trạng thái</th>
+                    <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
+                    <th className="text-right px-4 py-2.5">PDF</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
-                  {scope.settlements.map((s) => (
-                    <tr key={s.id}>
-                      <td className="px-4 py-2.5 font-mono text-xs">{s.settlementCode}</td>
-                      <td className="px-4 py-2.5 text-xs">{s.period}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{fmt(s.eligibleRevenue)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{fmt(s.eligibleExpenses)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-[#64748B]">{fmt(s.depositsExcluded)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums font-bold text-[#007F64]">{fmt(s.ownerAmount)}</td>
-                      <td className="px-4 py-2.5 text-xs font-semibold">{s.status}{s.isFrozen ? ' (Đã khóa)' : ''}</td>
-                    </tr>
-                  ))}
+                  {scope.settlements.map((s) => {
+                    const bld = db.buildings.find((b) => b.id === s.buildingId);
+                    return (
+                      <tr key={s.id}>
+                        <td className="px-4 py-2.5 font-mono text-xs">{s.settlementCode}</td>
+                        <td className="px-4 py-2.5 text-xs">{s.period}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{fmt(s.eligibleRevenue)}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{fmt(s.eligibleExpenses)}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums text-[#64748B]">{fmt(s.depositsExcluded)}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums font-bold text-[#007F64]">{fmt(s.ownerAmount)}</td>
+                        <td className="px-4 py-2.5 text-xs font-semibold">{s.status}{s.isFrozen ? (lang === 'en' ? ' (Frozen)' : ' (Đã khóa)') : ''}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              exportSettlementPdf(s, {
+                                brandName: db.brandSettings.name,
+                                ownerName: scope.primaryOwner.displayName,
+                                buildingName: bld?.name || s.buildingId,
+                                lang,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-[11px] font-semibold text-[#102A43] hover:bg-[#F5F7FA] cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" /> PDF
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {scope.settlements.length === 0 && (
-                    <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-[#64748B]">Chưa có kỳ đối soát nào.</td></tr>
+                    <tr><td colSpan={8} className="px-4 py-8 text-center text-sm text-[#64748B]">{lang === 'en' ? 'No settlement statements yet.' : 'Chưa có kỳ đối soát nào.'}</td></tr>
                   )}
                 </tbody>
               </table>

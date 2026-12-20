@@ -147,6 +147,7 @@ export interface Translations {
   erpNavCapex: string;
   erpNavReports: string;
   erpNavAI: string;
+  erpNavApprovals: string;
   // Admin Portal
   adminTitle: string;
   adminBadge: string;
@@ -293,6 +294,7 @@ export const FLAT_TRANSLATIONS: Record<AppLang, Record<string, string>> = {
     erpNavCapex: 'Chi phí cải tạo',
     erpNavReports: 'Báo cáo tài chính',
     erpNavAI: 'Trợ lý vận hành',
+    erpNavApprovals: 'Phê duyệt đa cấp',
     adminTitle: 'Quản trị hệ thống và dữ liệu thống nhất',
     adminBadge: 'Quản trị tối cao',
     adminTabSystem: 'Tính năng và tích hợp',
@@ -431,6 +433,7 @@ export const FLAT_TRANSLATIONS: Record<AppLang, Record<string, string>> = {
     erpNavCapex: 'CAPEX Renovations',
     erpNavReports: 'Financial Reports',
     erpNavAI: 'Operator AI',
+    erpNavApprovals: 'Approvals',
     adminTitle: 'System & Unified Data Administration',
     adminBadge: 'Super Admin',
     adminTabSystem: 'Features & Integrations',
@@ -608,6 +611,7 @@ export function buildTranslations(
       erpNavCapex: pick('erpNavCapex'),
       erpNavReports: pick('erpNavReports'),
       erpNavAI: pick('erpNavAI'),
+      erpNavApprovals: pick('erpNavApprovals'),
       adminTitle: pick('adminTitle'),
       adminBadge: pick('adminBadge'),
       adminTabSystem: pick('adminTabSystem'),
@@ -770,6 +774,7 @@ export function buildTranslations(
     erpNavCapex: pick('erpNavCapex'),
     erpNavReports: pick('erpNavReports'),
     erpNavAI: pick('erpNavAI'),
+    erpNavApprovals: pick('erpNavApprovals'),
     adminTitle: pick('adminTitle'),
     adminBadge: pick('adminBadge'),
     adminTabSystem: pick('adminTabSystem'),

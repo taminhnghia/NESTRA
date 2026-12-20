@@ -72,7 +72,6 @@ import {
 import { getVietnamDateString } from '../utils/vietnamTime';
 import { BRAND } from '../config/brand';
 import { migrateStateToV13 } from '../repositories/migrationV13';
-import { hydrateV13DemoData } from '../data/seed/v13Seed';
 
 export interface ToastNotice {
   id: number;
@@ -114,7 +113,13 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
     recentSearches: state.recentSearches || [],
   };
   const { nextState: migrated } = migrateStateToV13(v12);
-  return hydrateV13DemoData(migrated);
+  return migrated;
+}
+
+async function hydrateV13Async(state: UnifiedDatabaseState): Promise<UnifiedDatabaseState> {
+  const base = hydrateV12Defaults(state);
+  const mod = await import('../data/seed/v13Seed');
+  return mod.hydrateV13DemoData(base);
 }
 
 interface AppStoreContextValue {
@@ -223,12 +228,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
 
-  // Boot & migrate from IndexedDB / legacy localStorage + hydrate V1.2 optional fields
+  // Boot & migrate from IndexedDB / legacy localStorage + lazy-hydrate V1.3 seed
   useEffect(() => {
     let active = true;
-    bootDemoRepository().then(({ state, backend }) => {
+    bootDemoRepository().then(async ({ state, backend }) => {
       if (!active) return;
-      const hydrated = hydrateV12Defaults(state);
+      const hydrated = await hydrateV13Async(state);
+      if (!active) return;
       setDb(hydrated);
       if (hydrated.costDefaults) setCostProfile(hydrated.costDefaults);
       setStorageBackend(backend);
@@ -1037,6 +1043,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const validated = validateBackupPayload(parsed);
         if (!validated.ok) return { ok: false, error: validated.error };
         setDb(hydrateV12Defaults(validated.state));
+        hydrateV13Async(validated.state).then((full) => setDb(full));
         showToast('Đã khôi phục dữ liệu từ bản sao lưu JSON.');
         return { ok: true };
       } catch {
@@ -1048,7 +1055,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = useCallback(async () => {
     const fresh = await resetDemoRepository();
-    setDb(hydrateV12Defaults(fresh));
+    const hydrated = await hydrateV13Async(fresh);
+    setDb(hydrated);
     showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
   }, [showToast]);
 

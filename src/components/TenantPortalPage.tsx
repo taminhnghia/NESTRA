@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Home, FileText, Wrench, Zap, CheckCircle2, KeyRound, Receipt } from 'lucide-react';
+import { Home, FileText, Wrench, Zap, CheckCircle2, KeyRound, Receipt, Download } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatCurrencyLocalized, translateSystemText } from '../i18n/content';
@@ -7,6 +7,7 @@ import { resolveTenantPortalScope } from '../services/tenantService';
 import { INVOICE_STATUS_META, TICKET_STATUS_META } from '../data/demoDatabase';
 import type { MaintenanceTicket } from '../types/domain';
 import { DemoAccountSwitcher } from './DemoAccountSwitcher';
+import { exportContractPdf } from '../utils/pdfExport';
 
 const INVOICE_STATUS_EN: Record<string, string> = {
   DRAFT: 'Draft',
@@ -182,6 +183,14 @@ export function TenantPortalPage({ onGoHome }: { onGoHome: () => void }) {
                 ))}
               </select>
             )}
+            <button
+              type="button"
+              onClick={() => exportContractPdf(activeContract, { brandName: db.brandSettings.name, lang })}
+              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-semibold text-[#102A43] hover:bg-[#F8FAFC] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#00A982]" />
+              {tr('Xuất HĐ PDF', 'Export Contract PDF')}
+            </button>
             <DemoAccountSwitcher />
           </div>
         </div>

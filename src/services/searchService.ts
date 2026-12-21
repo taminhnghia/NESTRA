@@ -9,6 +9,7 @@ import type {
 } from '../types/domain';
 import { calculateListingTrueCost, DEFAULT_USER_COST_PROFILE, type TrueCostResult } from './costCalculatorService';
 import { haversineDistanceKm } from './locationService';
+import { estimateStraightLineCommute } from './commuteService';
 
 /**
  * Default Vietnamese synonym & alias map (extendable from Admin Search Synonyms).
@@ -21,13 +22,15 @@ export const DEFAULT_SEARCH_SYNONYMS: Record<string, string[]> = {
   'ha noi': ['hanoi', 'hn'],
   hn: ['ha noi', 'hanoi'],
   'da nang': ['danang', 'dn'],
+  'can tho': ['cantho', 'ninh kieu', 'ct'],
+  'hai phong': ['haiphong', 'hp', 'ngo quyen', 'le chan'],
   hue: ['thua thien hue', 'tp hue'],
   'go vap': ['quan go vap'],
   'binh thanh': ['quan binh thanh', 'd2', 'hang xanh'],
-  'thu duc': ['tp thu duc', 'linh chieu', 'linh trung'],
-  'phong tro': ['nha tro', 'tro'],
-  'can ho': ['studio', 'chung cu mini', 'can ho mini'],
-  'o ghep': ['ktx', 'ky tuc xa', 'sleepbox', 'share phong'],
+  'thu duc': ['tp thu duc', 'linh chieu', 'linh trung', 'quan 2', 'quan 9'],
+  'phong tro': ['nha tro', 'tro', 'phong tro co gac', 'phong tro cao cap'],
+  'can ho': ['studio', 'chung cu mini', 'can ho mini', 'can ho dich vu', 'duplex', 'penthouse'],
+  'o ghep': ['ktx', 'ky tuc xa', 'sleepbox', 'share phong', 'co living', 'giuong tang'],
   'dh kinh te': ['ueh', 'dai hoc kinh te'],
   ueh: ['dh kinh te', 'dai hoc kinh te', 'nguyen tri phuong'],
   hutech: ['dh hutech', 'dien bien phu', 'd2'],
@@ -162,9 +165,13 @@ export function executeMarketplaceSearch(
   for (const listing of listings) {
     const room = listing.room;
 
-    // 1. Category filter
+    // 1. Category & granular propertyType filter
     if (filter.categoryIds && filter.categoryIds.length > 0) {
       if (!filter.categoryIds.includes(listing.category)) continue;
+    }
+    if (filter.propertyTypes && filter.propertyTypes.length > 0) {
+      const pt = listing.propertyType || room.propertyType || listing.category;
+      if (!filter.propertyTypes.includes(pt as typeof filter.propertyTypes[number])) continue;
     }
 
     // 2. Location filters
@@ -227,10 +234,14 @@ export function executeMarketplaceSearch(
       }
     }
 
-    // 5. Distance (Haversine only — never fake when coordinates missing!)
+    // 5. Distance & Commute (Haversine straight-line estimate — never fake when coordinates missing!)
     const distanceKm = haversineDistanceKm(refLat, refLng, listing.latitude, listing.longitude);
     if (filter.radiusKm && filter.radiusKm > 0 && refLat !== undefined && refLng !== undefined) {
       if (distanceKm === null || distanceKm > filter.radiusKm) continue;
+    }
+    if (filter.maxCommuteMinutes && filter.maxCommuteMinutes > 0 && refLat !== undefined && refLng !== undefined) {
+      const est = estimateStraightLineCommute(refLat, refLng, listing.latitude, listing.longitude, filter.commuteMode || 'MOTORBIKE');
+      if (!est || est.durationMinutes > filter.maxCommuteMinutes) continue;
     }
 
     // 6. Availability & Verification flags
@@ -267,8 +278,11 @@ export function executeMarketplaceSearch(
     if (filter.balcony && !listing.amenities.includes('ban-cong')) continue;
     if (filter.parking && !listing.amenities.includes('cho-de-xe')) continue;
     if (filter.elevator && !listing.amenities.includes('thang-may')) continue;
-    if (filter.furnished && !listing.amenities.includes('full-noi-that')) continue;
+    if (filter.furnished && !listing.amenities.includes('full-noi-that') && !room.isFurnished) continue;
     if (filter.airConditioner && !listing.amenities.includes('dieu-hoa')) continue;
+    if (filter.hasMezzanine && !listing.amenities.includes('gac-lung') && !room.hasMezzanine) continue;
+    if (filter.hasPrivateKitchen && !room.hasPrivateKitchen) continue;
+    if (filter.hasNaturalLight && !room.hasNaturalLight && !room.hasWindow) continue;
 
     if (
       filter.requiredAmenities &&
@@ -296,7 +310,8 @@ export function executeMarketplaceSearch(
     const isTotalCostFiltered =
       filter.minTotalMonthlyCost !== undefined ||
       filter.maxTotalMonthlyCost !== undefined ||
-      filter.maxCostPerPerson !== undefined;
+      filter.maxCostPerPerson !== undefined ||
+      filter.maxMoveInCost !== undefined;
 
     if (filter.onlyCompleteCostInfo && hasIncomplete) {
       continue;
@@ -331,6 +346,13 @@ export function executeMarketplaceSearch(
         filter.maxCostPerPerson !== undefined &&
         filter.maxCostPerPerson > 0 &&
         cost.costPerPerson > filter.maxCostPerPerson
+      ) {
+        continue;
+      }
+      if (
+        filter.maxMoveInCost !== undefined &&
+        filter.maxMoveInCost > 0 &&
+        cost.initialMoveInCost > filter.maxMoveInCost
       ) {
         continue;
       }
@@ -424,7 +446,15 @@ export function serializeSearchFilterToParams(filter: SearchFilter): string {
   if (filter.petAllowed) p.set('pet', '1');
   if (filter.balcony) p.set('balcony', '1');
   if (filter.evCharging) p.set('ev', '1');
+  if (filter.propertyTypes?.length) p.set('pt', filter.propertyTypes.join(','));
+  if (filter.hasMezzanine) p.set('mez', '1');
+  if (filter.hasPrivateKitchen) p.set('kitchen', '1');
+  if (filter.hasNaturalLight) p.set('light', '1');
+  if (filter.maxMoveInCost && filter.maxMoveInCost > 0) p.set('maxMoveIn', String(filter.maxMoveInCost));
+  if (filter.maxCommuteMinutes && filter.maxCommuteMinutes > 0) p.set('maxMin', String(filter.maxCommuteMinutes));
+  if (filter.commuteMode) p.set('mode', filter.commuteMode);
   if (filter.sortBy && filter.sortBy !== 'newest') p.set('sort', filter.sortBy);
+  // Privacy rule (§3.2): NEVER serialize raw latitude/longitude into shareable URLs!
   return p.toString();
 }
 
@@ -462,6 +492,14 @@ export function parseSearchFilterFromParams(searchStr: string): SearchFilter {
   if (p.get('pet') === '1') f.petAllowed = true;
   if (p.get('balcony') === '1') f.balcony = true;
   if (p.get('ev') === '1') f.evCharging = true;
+  if (p.get('pt')) f.propertyTypes = p.get('pt')!.split(',').filter(Boolean) as import('../types/v14').PropertyTypeKey[];
+  if (p.get('mez') === '1') f.hasMezzanine = true;
+  if (p.get('kitchen') === '1') f.hasPrivateKitchen = true;
+  if (p.get('light') === '1') f.hasNaturalLight = true;
+  f.maxMoveInCost = num('maxMoveIn');
+  f.maxCommuteMinutes = num('maxMin');
+  const cm = p.get('mode');
+  if (cm === 'WALK' || cm === 'BICYCLE' || cm === 'MOTORBIKE' || cm === 'CAR' || cm === 'TRANSIT') f.commuteMode = cm;
   const sort = p.get('sort') as SearchSortOption | null;
   if (sort) f.sortBy = sort;
 

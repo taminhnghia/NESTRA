@@ -13,6 +13,9 @@ export type AppView =
   | 'home'
   | 'map'
   | 'ai'
+  | 'rental_requests'
+  | 'roommates'
+  | 'living_services'
   | 'host'
   | 'owner'
   | 'broker'
@@ -73,26 +76,21 @@ export function Header({
         </button>
 
         {/* Zone 2: Clean public navigation (no unauthorized admin links) */}
-        <nav aria-label={lang === 'en' ? 'Primary navigation' : 'Điều hướng chính'} className="hidden lg:flex items-center gap-5">
+        <nav aria-label={lang === 'en' ? 'Primary navigation' : 'Điều hướng chính'} className="hidden lg:flex items-center gap-4">
           <button type="button" onClick={() => onNavigate('home')} className={navBtn(currentView === 'home')}>
             {t.navFind}
           </button>
           <button type="button" onClick={() => onNavigate('map')} className={navBtn(currentView === 'map')}>
             {t.navMap}
           </button>
-          <button
-            type="button"
-            onClick={() => (onQuickCategory ? onQuickCategory('video') : onNavigatePath('/tim-kiem?video=1'))}
-            className={navBtn(false)}
-          >
-            {t.navVideo}
-          </button>
-          <button
-            type="button"
-            onClick={() => (onQuickCategory ? onQuickCategory('o-ghep') : onNavigatePath('/tim-kiem?cat=o-ghep'))}
-            className={navBtn(false)}
-          >
+          <button type="button" onClick={() => onNavigate('roommates')} className={navBtn(currentView === 'roommates')}>
             {t.navRoommate}
+          </button>
+          <button type="button" onClick={() => onNavigate('rental_requests')} className={navBtn(currentView === 'rental_requests')}>
+            {lang === 'en' ? 'Requests' : 'Yêu cầu thuê'}
+          </button>
+          <button type="button" onClick={() => onNavigate('living_services')} className={navBtn(currentView === 'living_services')}>
+            {lang === 'en' ? 'Services' : 'Dịch vụ'}
           </button>
           <button type="button" onClick={() => onNavigate('guide')} className={navBtn(currentView === 'guide')}>
             {t.navGuide}
@@ -180,6 +178,9 @@ export function Header({
           {[
             { label: t.navFind, action: () => onNavigate('home'), active: currentView === 'home' },
             { label: t.navMap, action: () => onNavigate('map'), active: currentView === 'map' },
+            { label: t.navRoommate, action: () => onNavigate('roommates'), active: currentView === 'roommates' },
+            { label: lang === 'en' ? 'Rental Requests' : 'Yêu cầu thuê', action: () => onNavigate('rental_requests'), active: currentView === 'rental_requests' },
+            { label: lang === 'en' ? 'Living Services' : 'Dịch vụ đời sống', action: () => onNavigate('living_services'), active: currentView === 'living_services' },
             { label: `${brandName} AI`, action: () => onNavigate('ai'), active: currentView === 'ai' },
             { label: t.navHost, action: () => onNavigate('host'), active: currentView === 'host' },
             ...(canAccessOwner

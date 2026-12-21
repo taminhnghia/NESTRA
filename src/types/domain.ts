@@ -40,6 +40,7 @@ import type {
 } from './v13';
 
 export * from './v13';
+export * from './v14';
 export * from './futureArchitecture';
 
 export type RoleKey = ExtendedRoleKey;
@@ -199,6 +200,17 @@ export interface Room {
   depositPolicy?: string;
   allowPreviewWhenOccupied?: boolean;
   allowBackupWhenReserved?: boolean;
+  // V1.4.0 granular property type & whole-room vs bed capacity
+  propertyType?: import('./v14').PropertyTypeKey;
+  leaseMode?: import('./v14').RentalLeaseMode;
+  hasMezzanine?: boolean;
+  hasPrivateKitchen?: boolean;
+  hasNaturalLight?: boolean;
+  hasElevator?: boolean;
+  hasBalcony?: boolean;
+  isFurnished?: boolean;
+  totalBeds?: number;
+  occupiedBeds?: number;
 }
 
 export interface Bed {
@@ -333,6 +345,10 @@ export interface Appointment {
   viewingResult?: ViewingResult;
   customerFeedback?: string;
   followUpDate?: string;
+  // V1.4.0 viewing enhancements
+  viewingType?: 'IN_PERSON' | 'VIDEO';
+  videoMeetingNote?: string;
+  postViewingNote?: string;
 }
 
 export interface Reservation {
@@ -609,6 +625,15 @@ export interface UnifiedDatabaseState {
   businessEvents?: BusinessEvent[];
   approvalRequests?: ApprovalRequest[];
   openingCashBalance?: number;
+  // V1.4.0 Smart Rental Marketplace optional extensions
+  rentalRequests?: import('./v14').RentalRequest[];
+  roommateProfiles?: import('./v14').RoommateProfile[];
+  roommateInvites?: import('./v14').RoommateInvite[];
+  livingServiceProviders?: import('./v14').LivingServiceProvider[];
+  livingServiceRequests?: import('./v14').LivingServiceRequest[];
+  commutePlaces?: import('./v14').CommutePlace[];
+  savedSearchPresets?: import('./v14').SavedSearchPreset[];
+  verificationEvidence?: import('./v14').VerificationEvidenceRecord[];
 }
 
 export type LandmarkCategory =
@@ -702,6 +727,15 @@ export interface SearchFilter {
   airConditioner?: boolean;
   zeroDeposit?: boolean;
   lowDepositOnly?: boolean;
+  // V1.4.0 extended filters
+  propertyTypes?: import('./v14').PropertyTypeKey[];
+  hasMezzanine?: boolean;
+  hasPrivateKitchen?: boolean;
+  hasNaturalLight?: boolean;
+  maxMoveInCost?: number;
+  maxBrokerFee?: number;
+  maxCommuteMinutes?: number;
+  commuteMode?: import('./v14').TravelMode;
   sortBy?: SearchSortOption;
   page?: number;
   pageSize?: number;
@@ -832,8 +866,12 @@ export interface ListingReport {
   listingId: string;
   reporterUserId: string;
   reason: string;
+  reasonCode?: import('./v14').ReportReasonCode;
   detail: string;
   status: 'OPEN' | 'RESOLVED' | 'DISMISSED';
+  moderationNote?: string;
+  resolvedByUserId?: string;
+  resolvedAt?: string;
   createdAt: string;
 }
 
@@ -850,6 +888,12 @@ export type HomepageSectionKey =
   | 'near_metro'
   | 'video_discovery'
   | 'roommates'
+  | 'pet_friendly'
+  | 'furnished_apartments'
+  | 'budget_friendly'
+  | 'near_workplaces'
+  | 'living_services'
+  | 'rental_requests'
   | 'price_insights'
   | 'host_promo'
   | 'guides'
@@ -938,5 +982,7 @@ export interface MarketplaceListingView {
   longitude?: number;
   coordinatesVerified?: boolean;
   unitRoomIds?: string[];
+  propertyType?: import('./v14').PropertyTypeKey;
+  leaseMode?: import('./v14').RentalLeaseMode;
   room: Room;
 }

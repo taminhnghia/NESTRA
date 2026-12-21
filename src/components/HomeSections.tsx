@@ -10,7 +10,12 @@ import {
   ShieldCheck,
   TrendingUp,
   BookOpen,
+  PawPrint,
+  Wrench,
+  FileText,
+  Briefcase,
 } from 'lucide-react';
+import { LIVING_SERVICE_CATEGORIES } from '../types/v14';
 import type {
   HomepageSectionConfig,
   Landmark,
@@ -51,6 +56,9 @@ interface HomeSectionsProps {
   onOpenUniversity: (landmark: Landmark) => void;
   onOpenHost: () => void;
   onOpenGuide: () => void;
+  onOpenRentalRequests?: () => void;
+  onOpenRoommates?: () => void;
+  onOpenLivingServices?: () => void;
   onSelectListing: (listing: MarketplaceListingView) => void;
   onBookListing: (listing: MarketplaceListingView) => void;
   onToggleSave: (id: string) => void;
@@ -72,6 +80,9 @@ export function HomeSections({
   onOpenUniversity,
   onOpenHost,
   onOpenGuide,
+  onOpenRentalRequests,
+  onOpenRoommates,
+  onOpenLivingServices,
   onSelectListing,
   onBookListing,
   onToggleSave,
@@ -460,11 +471,228 @@ export function HomeSections({
               if (items.length === 0) return null;
               return (
                 <section key={section.id} className="space-y-4">
-                  <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
-                    {copy.title}
-                  </h2>
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                        {copy.title}
+                      </h2>
+                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    </div>
+                    {onOpenRoommates && (
+                      <button
+                        type="button"
+                        onClick={onOpenRoommates}
+                        className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {lang === 'en' ? 'Find roommates' : 'Xem hồ sơ ở ghép'} <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                     {items.map(renderCard)}
+                  </div>
+                </section>
+              );
+            }
+
+            case 'pet_friendly': {
+              const items = listings.filter((l) => Boolean(l.room.petAllowed)).slice(0, section.limit);
+              if (items.length === 0) return null;
+              return (
+                <section key={section.id} className="space-y-4">
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
+                        <PawPrint className="w-5 h-5 text-[#00A982]" />
+                        {copy.title}
+                      </h2>
+                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onApplyFilter({ petAllowed: true })}
+                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      {lang === 'en' ? 'View all' : 'Xem tất cả'} <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {items.map(renderCard)}
+                  </div>
+                </section>
+              );
+            }
+
+            case 'furnished_apartments': {
+              const items = listings
+                .filter((l) => l.category === 'can-ho' && (l.amenities.includes('full-noi-that') || l.room.isFurnished))
+                .slice(0, section.limit);
+              if (items.length === 0) return null;
+              return (
+                <section key={section.id} className="space-y-4">
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                        {copy.title}
+                      </h2>
+                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onApplyFilter({ categoryIds: ['can-ho'], requiredAmenities: ['full-noi-that'] })}
+                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      {lang === 'en' ? 'View all' : 'Xem tất cả'} <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {items.map(renderCard)}
+                  </div>
+                </section>
+              );
+            }
+
+            case 'budget_friendly': {
+              const items = [...listings].sort((a, b) => a.price - b.price).slice(0, section.limit);
+              if (items.length === 0) return null;
+              return (
+                <section key={section.id} className="space-y-4">
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                        {copy.title}
+                      </h2>
+                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onApplyFilter({ sortBy: 'price-asc' })}
+                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      {lang === 'en' ? 'Sort lowest' : 'Giá thấp nhất'} <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {items.map(renderCard)}
+                  </div>
+                </section>
+              );
+            }
+
+            case 'near_workplaces': {
+              const list = landmarks
+                .filter((l) => l.category === 'OFFICE' || l.category === 'INDUSTRIAL_PARK')
+                .slice(0, section.limit);
+              if (list.length === 0) return null;
+              return (
+                <section key={section.id} className="space-y-3">
+                  <h2 className="font-display text-xl font-bold text-[#102A43] flex items-center gap-2">
+                    <Briefcase className="w-5 h-5 text-[#00A982]" />
+                    {copy.title}
+                  </h2>
+                  <div className="flex flex-wrap gap-2.5">
+                    {list.map((lm) => (
+                      <button
+                        key={lm.id}
+                        type="button"
+                        onClick={() => onOpenUniversity(lm)}
+                        className="px-4 py-2 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#00A982] text-xs font-semibold text-[#102A43] cursor-pointer"
+                      >
+                        {getLocalizedLandmarkName(lm, lang)}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              );
+            }
+
+            case 'rental_requests': {
+              const reqs = (db.rentalRequests || []).filter((r) => r.status === 'OPEN').slice(0, section.limit);
+              if (reqs.length === 0) return null;
+              return (
+                <section key={section.id} className="space-y-4">
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
+                        <FileText className="w-5 h-5 text-[#00A982]" />
+                        {copy.title}
+                      </h2>
+                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    </div>
+                    {onOpenRentalRequests && (
+                      <button
+                        type="button"
+                        onClick={onOpenRentalRequests}
+                        className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {lang === 'en' ? 'View requests' : 'Xem tất cả nhu cầu'} <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {reqs.map((req) => (
+                      <button
+                        key={req.id}
+                        type="button"
+                        onClick={() => onOpenRentalRequests?.()}
+                        className="bg-white border border-[#E2E8F0] hover:border-[#00A982] rounded-2xl p-4 text-left space-y-1.5 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#007F64]">{getCityLabel(req.city, lang, true)}</span>
+                          <span className="text-[#64748B] tabular-nums">{req.occupants} {lang === 'en' ? 'people' : 'người'}</span>
+                        </div>
+                        <div className="font-bold text-sm text-[#102A43] tabular-nums">
+                          {formatCurrencyLocalized(req.budgetMin, lang)} – {formatCurrencyLocalized(req.budgetMax, lang)}
+                        </div>
+                        <p className="text-xs text-[#64748B] line-clamp-2">{req.note || (req.district ? req.district : getCityLabel(req.city, lang))}</p>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              );
+            }
+
+            case 'living_services': {
+              const cats = LIVING_SERVICE_CATEGORIES.slice(0, section.limit);
+              return (
+                <section key={section.id} className="space-y-4">
+                  <div className="flex items-end justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
+                        <Wrench className="w-5 h-5 text-[#00A982]" />
+                        {copy.title}
+                      </h2>
+                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    </div>
+                    {onOpenLivingServices && (
+                      <button
+                        type="button"
+                        onClick={onOpenLivingServices}
+                        className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {lang === 'en' ? 'Browse services' : 'Xem tất cả dịch vụ'} <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {cats.map((c) => {
+                      const count = (db.livingServiceProviders || []).filter((p) => p.category === c.key).length;
+                      return (
+                        <button
+                          key={c.key}
+                          type="button"
+                          onClick={() => onOpenLivingServices?.()}
+                          className="bg-white border border-[#E2E8F0] hover:border-[#00A982] rounded-xl p-3.5 text-left cursor-pointer"
+                        >
+                          <div className="text-sm font-semibold text-[#102A43] line-clamp-1">
+                            {lang === 'en' ? c.en : c.vi}
+                          </div>
+                          <div className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+                            {lang === 'en' ? `${count} demo partners` : `${count} đối tác mẫu`}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </section>
               );

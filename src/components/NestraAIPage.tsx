@@ -218,26 +218,41 @@ export function NestraAIPage({ brandName, listings, onSelectListing }: NestraAIP
           </div>
 
           <div className="pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[#334155]">
-              <strong className="text-[#102A43]">{tr('Đã nhận diện:', 'Detected:')}</strong>
-              <span>{profile.landmarkName || (profile.city ? getCityLabel(profile.city, lang) : tr('Toàn quốc', 'All cities'))}</span>
-              {profile.category && <span>· {getCategoryLabel(profile.category, lang)}</span>}
+            <div className="flex flex-wrap items-center gap-1.5 text-[#334155]">
+              <strong className="text-[#102A43] mr-1">{tr('Đã nhận diện:', 'Detected:')}</strong>
+              <span className="px-2 py-0.5 rounded-md bg-[#F5F7FA] border border-[#E2E8F0]">
+                {profile.landmarkName || (profile.city ? getCityLabel(profile.city, lang) : tr('Toàn quốc', 'All cities'))}
+              </span>
+              {profile.category && (
+                <span className="px-2 py-0.5 rounded-md bg-[#F5F7FA] border border-[#E2E8F0]">
+                  {getCategoryLabel(profile.category, lang)}
+                </span>
+              )}
               {profile.maxRent && (
-                <span className="text-[#007F64] font-semibold">
-                  · {tr('Giá', 'Rent')} ≤ {(profile.maxRent / 1_000_000).toFixed(1)} {tr('triệu', 'M')}
+                <span className="px-2 py-0.5 rounded-md bg-[#E5F8F2] text-[#007F64] font-semibold">
+                  {tr('Giá', 'Rent')} ≤ {(profile.maxRent / 1_000_000).toFixed(1)} {tr('triệu', 'M')}
                 </span>
               )}
               {profile.maxTotalMonthlyCost && (
-                <span className="text-[#007F64] font-semibold">
-                  · {tr('Tổng', 'Total')} ≤ {(profile.maxTotalMonthlyCost / 1_000_000).toFixed(1)} {tr('triệu', 'M')}
+                <span className="px-2 py-0.5 rounded-md bg-[#E5F8F2] text-[#007F64] font-semibold">
+                  {tr('Tổng', 'Total')} ≤ {(profile.maxTotalMonthlyCost / 1_000_000).toFixed(1)} {tr('triệu', 'M')}
                 </span>
               )}
               {profile.occupants && (
-                <span>· {tr(`${profile.occupants} người`, `${profile.occupants} person(s)`)}</span>
+                <span className="px-2 py-0.5 rounded-md bg-[#F5F7FA] border border-[#E2E8F0]">
+                  {tr(`${profile.occupants} người`, `${profile.occupants} person(s)`)}
+                </span>
               )}
               {profile.requiredAmenities.map((a) => (
-                <span key={a}>· {getAmenityLabel(a, lang)}</span>
+                <span key={a} className="px-2 py-0.5 rounded-md bg-[#F5F7FA] border border-[#E2E8F0]">
+                  {getAmenityLabel(a, lang)}
+                </span>
               ))}
+              {!profile.landmarkName && !profile.city && !profile.maxRent && !profile.maxTotalMonthlyCost && (
+                <span className="text-amber-700">
+                  {tr('Gợi ý: thêm khu vực hoặc ngân sách (vd: "dưới 4tr5") để lọc chính xác hơn.', 'Tip: add an area or budget (e.g. "under 4.5M") for sharper matches.')}
+                </span>
+              )}
             </div>
 
             <button

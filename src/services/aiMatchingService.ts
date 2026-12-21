@@ -86,6 +86,10 @@ export function parseSmartPreferenceQuery(
     profile.city = 'Hà Nội';
   } else if (/(da nang|danang|my khe|son tra)/.test(norm)) {
     profile.city = 'Đà Nẵng';
+  } else if (/(can tho|cantho|ninh kieu)/.test(norm)) {
+    profile.city = 'Cần Thơ';
+  } else if (/(hai phong|haiphong|ngo quyen|le chan)/.test(norm)) {
+    profile.city = 'Hải Phòng';
   } else if (/(\bhue\b|an cuu|phu hoi)/.test(norm)) {
     profile.city = 'Thừa Thiên Huế';
   }
@@ -122,13 +126,22 @@ export function parseSmartPreferenceQuery(
     profile.occupants = wordMap[occMatch[1]] || Number(occMatch[1]) || 1;
   }
 
-  // Budget (detect whether user asked for "tổng chi phí" vs base rent)
-  const isTotalBudget = /(tong chi phi|tong cong|tat ca chi phi|tron goi|bao gom dien nuoc)/.test(norm);
-  const priceMatch = norm.match(/(?:duoi|toi da|<=|khoang|tam)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|m)\b/);
-  if (priceMatch) {
-    const val = Number(priceMatch[1].replace(',', '.'));
+  // Budget (detect "tổng chi phí" vs base rent, supports "3.5 triệu", "3tr5", "4000k", "3,5tr")
+  const isTotalBudget = /(tong chi phi|tong cong|tat ca chi phi|tron goi|bao gom dien nuoc|thuc chi)/.test(norm);
+  const shorthandTr = norm.match(/(?:duoi|toi da|<=|khoang|tam)?\s*(\d+)\s*tr\s*(\d)\b/);
+  const priceMatch = norm.match(/(?:duoi|toi da|<=|khoang|tam)?\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|m|k|nghin)\b/);
+  if (shorthandTr) {
+    const val = Number(`${shorthandTr[1]}.${shorthandTr[2]}`);
     if (Number.isFinite(val) && val > 0) {
       const vnd = Math.round(val * 1_000_000);
+      if (isTotalBudget) profile.maxTotalMonthlyCost = vnd;
+      else profile.maxRent = vnd;
+    }
+  } else if (priceMatch) {
+    const val = Number(priceMatch[1].replace(',', '.'));
+    const unit = priceMatch[2];
+    if (Number.isFinite(val) && val > 0) {
+      const vnd = unit === 'k' || unit === 'nghin' ? Math.round(val * 1_000) : Math.round(val * 1_000_000);
       if (isTotalBudget) profile.maxTotalMonthlyCost = vnd;
       else profile.maxRent = vnd;
     }
@@ -373,4 +386,174 @@ export function evaluateAIMatchingV2(
   nearMatches.sort((a, b) => b.matchScore - a.matchScore);
 
   return { exactMatches, nearMatches, excludedUnavailableCount };
+}
+
+// ==================================================
+// NESTRA SMART MATCH V1.4.0 — 100-pt Transparent Rule Engine (§8)
+// Strictly excludes sensitive personal/demographic attributes.
+// ==================================================
+export interface SmartMatchV14Weights {
+  budget: number; // default 30
+  location: number; // default 25
+  amenities: number; // default 20
+  moveIn: number; // default 10
+  space: number; // default 10
+  freshness: number; // default 5
+}
+
+export const SMART_MATCH_V14_WEIGHTS: SmartMatchV14Weights = {
+  budget: 30,
+  location: 25,
+  amenities: 20,
+  moveIn: 10,
+  space: 10,
+  freshness: 5,
+};
+
+export interface SmartMatchV14Breakdown {
+  listingId: string;
+  score: number; // 0..100
+  hardPassed: boolean;
+  hardFailures: string[];
+  topReasons: string[]; // up to 3 transparent matched reasons
+  gaps: string[];
+  missingData: string[];
+  budgetDeltaVnd: number | null; // negative = under budget, positive = over budget
+  distanceKm: number | null;
+}
+
+export function computeSmartMatchV14(
+  listing: MarketplaceListingView,
+  profile: SmartPreferenceProfile,
+  options: { landmarks?: Landmark[]; weights?: SmartMatchV14Weights } = {}
+): SmartMatchV14Breakdown {
+  const w = options.weights || SMART_MATCH_V14_WEIGHTS;
+  const totalW = Math.max(1, w.budget + w.location + w.amenities + w.moveIn + w.space + w.freshness);
+  const landmarks = options.landmarks || [];
+  const lm = profile.landmarkId ? landmarks.find((l) => l.id === profile.landmarkId) : undefined;
+  const distanceKm = lm ? haversineDistanceKm(lm.latitude, lm.longitude, listing.latitude, listing.longitude) : null;
+
+  const occ = profile.occupants || 1;
+  const cost = calculateListingTrueCost(listing, {
+    ...DEFAULT_USER_COST_PROFILE,
+    occupants: occ,
+    motorbikes: occ >= 2 ? 2 : 1,
+    vehicles: occ >= 2 ? 2 : 1,
+    electricityKwh: occ >= 2 ? 120 : 90,
+    waterM3: occ * 3,
+    hasEV: profile.evRequired,
+  });
+
+  const hardFailures: string[] = [];
+  const reasons: string[] = [];
+  const gaps: string[] = [];
+  const missingData: string[] = [];
+
+  if (listing.roomStatus !== 'AVAILABLE' && listing.roomStatus !== 'AVAILABLE_SOON') {
+    hardFailures.push('Phòng hiện không còn trống');
+  }
+  if (profile.city && normalizeSearchText(listing.city) !== normalizeSearchText(profile.city)) {
+    hardFailures.push(`Khác thành phố (${listing.city})`);
+  }
+  if (profile.occupants && listing.maxOccupants < profile.occupants) {
+    hardFailures.push(`Sức chứa tối đa ${listing.maxOccupants} người`);
+  }
+  if (profile.petRequired && !listing.room.petAllowed) {
+    hardFailures.push('Không cho phép thú cưng');
+  }
+  if (profile.evRequired && !listing.room.evCharging) {
+    hardFailures.push('Chưa có sạc xe điện');
+  }
+
+  let raw = 0;
+
+  // 1. Budget (30)
+  let budgetDeltaVnd: number | null = null;
+  const targetBudget = profile.maxTotalMonthlyCost ?? profile.maxRent;
+  const comparableCost = profile.maxTotalMonthlyCost ? cost.monthlyEstimatedTotal : listing.price;
+  if (targetBudget && targetBudget > 0) {
+    if (profile.maxTotalMonthlyCost && cost.hasIncompleteInfo) {
+      missingData.push(`Thiếu đơn giá: ${cost.unknownFeeLabels.join(', ')}`);
+      raw += w.budget * 0.4;
+    } else {
+      budgetDeltaVnd = comparableCost - targetBudget;
+      if (budgetDeltaVnd <= 0) {
+        raw += w.budget;
+        reasons.push(`Dưới ngân sách ${Math.abs(budgetDeltaVnd).toLocaleString('vi-VN')} đ`);
+      } else {
+        const penaltyRatio = Math.min(1, budgetDeltaVnd / targetBudget);
+        raw += w.budget * Math.max(0, 1 - penaltyRatio * 1.4);
+        gaps.push(`Vượt ngân sách ${budgetDeltaVnd.toLocaleString('vi-VN')} đ`);
+      }
+    }
+  } else {
+    raw += w.budget * 0.7;
+  }
+
+  // 2. Location / Commute (25)
+  if (distanceKm !== null) {
+    const locRatio = distanceKm <= 1.5 ? 1 : distanceKm <= 3 ? 0.85 : distanceKm <= 5 ? 0.65 : distanceKm <= 8 ? 0.4 : 0.15;
+    raw += w.location * locRatio;
+    if (distanceKm <= 3) reasons.push(`Cách ${profile.landmarkName || 'điểm đến'} ~${distanceKm.toFixed(1)} km`);
+    else gaps.push(`Xa điểm đến (~${distanceKm.toFixed(1)} km)`);
+  } else if (profile.city && normalizeSearchText(listing.city) === normalizeSearchText(profile.city)) {
+    raw += w.location * 0.75;
+    reasons.push(`Đúng khu vực ${listing.city}`);
+  } else {
+    missingData.push('Chưa có mốc khoảng cách ưu tiên');
+    raw += w.location * 0.5;
+  }
+
+  // 3. Amenities & rules (20)
+  const reqAms = [...profile.requiredAmenities, ...profile.optionalAmenities];
+  if (reqAms.length > 0) {
+    const hit = reqAms.filter((a) => listing.amenities.includes(a)).length;
+    raw += w.amenities * (hit / reqAms.length);
+    if (hit === reqAms.length) reasons.push(`Đủ ${hit}/${reqAms.length} tiện ích yêu cầu`);
+    else gaps.push(`Chỉ đạt ${hit}/${reqAms.length} tiện ích mong muốn`);
+  } else {
+    raw += w.amenities * Math.min(1, listing.amenities.length / 6);
+  }
+
+  // 4. Move-in readiness (10)
+  if (listing.roomStatus === 'AVAILABLE') {
+    raw += w.moveIn;
+    reasons.push('Có thể nhận phòng ngay');
+  } else if (listing.roomStatus === 'AVAILABLE_SOON') {
+    raw += w.moveIn * 0.65;
+  } else {
+    gaps.push('Chưa sẵn sàng chuyển vào ngay');
+  }
+
+  // 5. Space (10)
+  if (listing.area >= 25) {
+    raw += w.space;
+  } else if (listing.area >= 18) {
+    raw += w.space * 0.75;
+  } else {
+    raw += w.space * 0.45;
+  }
+
+  // 6. Data completeness & freshness (5)
+  let freshScore = 0;
+  if (!cost.hasIncompleteInfo) freshScore += 0.4;
+  else missingData.push('Chưa đầy đủ biểu phí sinh hoạt');
+  if (listing.verified) {
+    freshScore += 0.35;
+    reasons.push('Đã xác thực thông tin NESTRA');
+  }
+  if (!listing.isAgeing && listing.hoursSinceConfirmed <= 72) freshScore += 0.25;
+  raw += w.freshness * freshScore;
+
+  return {
+    listingId: listing.id,
+    score: Math.round((raw / totalW) * 100),
+    hardPassed: hardFailures.length === 0,
+    hardFailures,
+    topReasons: reasons.slice(0, 3),
+    gaps,
+    missingData,
+    budgetDeltaVnd,
+    distanceKm,
+  };
 }

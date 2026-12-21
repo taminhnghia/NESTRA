@@ -1,8 +1,8 @@
-# NESTRA — Smart Rental & Living Platform (v1.3.0)
+# NESTRA — Smart Rental Marketplace (v1.4.0)
 
 **Tổ ấm thông minh. Cuộc sống tốt hơn.** · *Smarter Homes. Better Living.*
 
-NESTRA là nền tảng tìm thuê, vận hành nhà ở cho thuê, quản lý chủ sở hữu (Property Owner), đơn vị vận hành (Rental Operator), hợp đồng thuê đầu vào (Master Lease), môi giới & hoa hồng (Broker & Commission Engine) và tài chính/công nợ phải trả (Accounts Payable / Cash Flow / CAPEX) chạy hoàn toàn ở **Chế độ Demo cục bộ (FUNCTIONAL DEMO)** — không yêu cầu API key trả phí, backend thật hay phần cứng IoT.
+NESTRA là nền tảng tìm thuê thông minh (**Smart Rental Marketplace**), kết nối người tìm thuê, chủ nhà, môi giới và dịch vụ đời sống tại TP. HCM, Hà Nội, Đà Nẵng, Cần Thơ, Hải Phòng và Huế. Chế độ **Functional Demo** chạy độc lập hoàn toàn — không bắt buộc API key trả phí hay database để trải nghiệm, tương thích Vercel, và tách biệt rõ ranh giới với NESTRA Pro ERP.
 
 ## Chạy nhanh
 
@@ -11,7 +11,7 @@ npm install
 npm run dev      # Chạy ứng dụng trên cổng 3000
 npm run lint     # Kiểm tra TypeScript (tsc --noEmit)
 npm run build    # Build production với code splitting (Vite 8)
-npm test         # Chạy toàn bộ 91 bài kiểm tra nghiệp vụ (45 cũ + 46 mới V1.3)
+npm test         # Chạy toàn bộ 103 bài kiểm tra nghiệp vụ (V1.1–V1.4)
 ```
 
 ## Các cổng chính (Portals)

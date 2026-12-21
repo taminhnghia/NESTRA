@@ -1,14 +1,28 @@
 import type { MarketplaceListingView, Room, UserCostProfile } from '../types/domain';
+import type { RentalListing } from '../types/rental';
 import { formatVND } from '../utils/format';
+
+export type FeeCalculationMode =
+  | 'METERED'
+  | 'PER_PERSON'
+  | 'PER_ROOM'
+  | 'PER_VEHICLE'
+  | 'FIXED'
+  | 'INCLUDED'
+  | 'UNKNOWN';
 
 export interface TrueCostInput {
   occupants: number;
   motorbikes: number;
+  vehicles?: number;
   electricityKwh: number;
   waterM3: number;
   hasAC?: boolean;
   hasEV?: boolean;
   leaseTermMonths?: number;
+  prepaidRentMonths?: number; // Default 1 (first month rent)
+  brokerFee?: number; // Optional one-time broker fee
+  otherMandatoryMoveInFees?: number; // Access card, contract admin fee, etc.
 }
 
 export const DEFAULT_USER_COST_PROFILE: UserCostProfile = {
@@ -25,21 +39,31 @@ export const DEFAULT_USER_COST_PROFILE: UserCostProfile = {
 export interface CostLineItem {
   key: string;
   label: string;
-  amount: number | null; // null = unknown ("Chưa rõ") — never treated as 0 for completeness!
+  group: 'rent' | 'monthly_fee' | 'move_in';
+  mode: FeeCalculationMode;
+  amount: number | null; // null = unknown ("Chưa rõ") — NEVER treated as 0 for completeness!
   status: 'confirmed' | 'estimated' | 'unknown';
   note: string;
 }
 
 export interface TrueCostResult {
-  lines: CostLineItem[];
+  // Unified 3-group output (§7)
+  listedRent: number;
+  monthlyLines: CostLineItem[];
+  moveInLines: CostLineItem[];
+  lines: CostLineItem[]; // Backward-compatible flat monthly list (rent + recurring fees)
   baseRent: number;
   monthlyEstimatedTotal: number;
   costPerPerson: number;
-  initialMoveInCost: number; // Deposit + first month rent (never double-counted)
+  initialMoveInCost: number; // Deposit + prepaid rent + optional one-time fees (NO double counting)
   refundableDeposit: number;
+  prepaidRent: number;
+  brokerFee: number;
+  otherMoveInFees: number;
   unknownCount: number;
   unknownFeeLabels: string[];
   hasIncompleteInfo: boolean;
+  hasEstimatedItems: boolean;
   sixMonthTotal: number;
   twelveMonthTotal: number;
 }
@@ -86,6 +110,19 @@ export function describeRoomFees(room: Room) {
   return { electricityFee, waterFee, internetFee, parkingFee };
 }
 
+/**
+ * Canonical V1.4.0 True Cost Engine — SINGLE SOURCE OF TRUTH across cards,
+ * detail pages, comparison modal, smart search, and AI assistant.
+ *
+ * Strictly separates:
+ * 1. Listed rent (`listedRent` / `baseRent`)
+ * 2. Recurring monthly operating total (`monthlyEstimatedTotal`, `costPerPerson`)
+ * 3. One-time move-in upfront total (`initialMoveInCost` = refundable deposit + prepaid rent + optional one-time fees)
+ *
+ * Security deposit is NEVER added to monthly operating costs.
+ * Prepaid rent is NEVER double-counted.
+ * Unknown fees remain `amount: null` and are NEVER silently treated as free.
+ */
 export function calculateRoomTrueCost(
   room: Room,
   input: TrueCostInput | UserCostProfile
@@ -94,52 +131,95 @@ export function calculateRoomTrueCost(
   const bikeCount = 'vehicles' in input && input.vehicles !== undefined ? input.vehicles : input.motorbikes;
   const safeBikes = Math.max(0, Math.floor(bikeCount || 0));
   const baseKwh = Math.max(0, input.electricityKwh || 0);
-  const safeKwh = input.hasAC ? baseKwh : Math.max(0, Math.round(baseKwh * 0.65));
+  const hasAcFlag = input.hasAC !== false;
+  const safeKwh = hasAcFlag ? baseKwh : Math.max(0, Math.round(baseKwh * 0.65));
   const safeWaterM3 = Math.max(0, input.waterM3 || safeOccupants * 3);
+  const prepaidMonths =
+    'prepaidRentMonths' in input && typeof input.prepaidRentMonths === 'number'
+      ? Math.max(0, input.prepaidRentMonths)
+      : 1;
+  const brokerFee = 'brokerFee' in input && typeof input.brokerFee === 'number' ? Math.max(0, Math.round(input.brokerFee)) : 0;
+  const otherMoveInFees =
+    'otherMandatoryMoveInFees' in input && typeof input.otherMandatoryMoveInFees === 'number'
+      ? Math.max(0, Math.round(input.otherMandatoryMoveInFees))
+      : 0;
 
   const lines: CostLineItem[] = [];
   const unknownFeeLabels: string[] = [];
 
-  // Base rent
+  // 1. Base listed rent
   lines.push({
     key: 'rent',
     label: 'Tiền thuê cơ bản',
+    group: 'rent',
+    mode: 'FIXED',
     amount: room.baseRent,
     status: 'confirmed',
     note: 'Cố định mỗi tháng',
   });
 
-  // Electricity
+  // 2. Electricity
   if (room.electricityMode === 'INCLUDED') {
-    lines.push({ key: 'elec', label: 'Tiền điện', amount: 0, status: 'confirmed', note: 'Đã bao gồm trong giá thuê' });
+    lines.push({
+      key: 'elec',
+      label: 'Tiền điện',
+      group: 'monthly_fee',
+      mode: 'INCLUDED',
+      amount: 0,
+      status: 'confirmed',
+      note: 'Đã bao gồm trong giá thuê',
+    });
   } else if (room.electricityMode === 'STATE_RATE') {
+    const rate = room.electricityRate || 2500;
     lines.push({
       key: 'elec',
       label: `Tiền điện (~${safeKwh} kWh)`,
-      amount: Math.round(safeKwh * (room.electricityRate || 2500)),
+      group: 'monthly_fee',
+      mode: 'METERED',
+      amount: Math.round(safeKwh * rate),
       status: 'estimated',
-      note: 'Ước tính biểu giá nhà nước (~2.500 đ/kWh)',
+      note: `Ước tính biểu giá nhà nước (~${formatVND(rate)}/kWh)`,
     });
   } else if (room.electricityMode === 'PER_KWH' && room.electricityRate > 0) {
     lines.push({
       key: 'elec',
       label: `Tiền điện (~${safeKwh} kWh)`,
+      group: 'monthly_fee',
+      mode: 'METERED',
       amount: Math.round(safeKwh * room.electricityRate),
       status: 'estimated',
       note: `${formatVND(room.electricityRate)}/kWh${input.hasEV ? ' (chưa gồm phụ phí sạc xe điện nếu có)' : ''}`,
     });
   } else {
     unknownFeeLabels.push('Tiền điện');
-    lines.push({ key: 'elec', label: 'Tiền điện', amount: null, status: 'unknown', note: 'Chưa rõ đơn giá — cần hỏi chủ nhà' });
+    lines.push({
+      key: 'elec',
+      label: 'Tiền điện',
+      group: 'monthly_fee',
+      mode: 'UNKNOWN',
+      amount: null,
+      status: 'unknown',
+      note: 'Chưa rõ đơn giá — cần hỏi chủ nhà',
+    });
   }
 
-  // Water
+  // 3. Water
   if (room.waterMode === 'INCLUDED') {
-    lines.push({ key: 'water', label: 'Tiền nước', amount: 0, status: 'confirmed', note: 'Đã bao gồm trong giá thuê' });
+    lines.push({
+      key: 'water',
+      label: 'Tiền nước',
+      group: 'monthly_fee',
+      mode: 'INCLUDED',
+      amount: 0,
+      status: 'confirmed',
+      note: 'Đã bao gồm trong giá thuê',
+    });
   } else if (room.waterMode === 'PER_PERSON' && room.waterRate > 0) {
     lines.push({
       key: 'water',
       label: `Tiền nước (${safeOccupants} người)`,
+      group: 'monthly_fee',
+      mode: 'PER_PERSON',
       amount: Math.round(safeOccupants * room.waterRate),
       status: 'confirmed',
       note: `${formatVND(room.waterRate)}/người`,
@@ -148,6 +228,8 @@ export function calculateRoomTrueCost(
     lines.push({
       key: 'water',
       label: `Tiền nước (~${safeWaterM3} m³)`,
+      group: 'monthly_fee',
+      mode: 'METERED',
       amount: Math.round(safeWaterM3 * room.waterRate),
       status: 'estimated',
       note: `${formatVND(room.waterRate)}/m³`,
@@ -156,75 +238,219 @@ export function calculateRoomTrueCost(
     lines.push({
       key: 'water',
       label: `Tiền nước (~${safeWaterM3} m³)`,
+      group: 'monthly_fee',
+      mode: 'METERED',
       amount: Math.round(safeWaterM3 * 12000),
       status: 'estimated',
       note: 'Ước tính biểu giá sinh hoạt ~12.000 đ/m³',
     });
   } else if (room.waterMode === 'FLAT' && room.waterRate > 0) {
-    lines.push({ key: 'water', label: 'Tiền nước', amount: room.waterRate, status: 'confirmed', note: 'Khoán theo phòng' });
+    lines.push({
+      key: 'water',
+      label: 'Tiền nước',
+      group: 'monthly_fee',
+      mode: 'PER_ROOM',
+      amount: room.waterRate,
+      status: 'confirmed',
+      note: 'Khoán theo phòng',
+    });
   } else {
     unknownFeeLabels.push('Tiền nước');
-    lines.push({ key: 'water', label: 'Tiền nước', amount: null, status: 'unknown', note: 'Chưa rõ đơn giá nước' });
+    lines.push({
+      key: 'water',
+      label: 'Tiền nước',
+      group: 'monthly_fee',
+      mode: 'UNKNOWN',
+      amount: null,
+      status: 'unknown',
+      note: 'Chưa rõ đơn giá nước',
+    });
   }
 
-  // Internet
+  // 4. Internet
   if (room.internetMode === 'INCLUDED') {
-    lines.push({ key: 'internet', label: 'Internet / Wifi', amount: 0, status: 'confirmed', note: 'Miễn phí' });
+    lines.push({
+      key: 'internet',
+      label: 'Internet / Wifi',
+      group: 'monthly_fee',
+      mode: 'INCLUDED',
+      amount: 0,
+      status: 'confirmed',
+      note: 'Miễn phí',
+    });
   } else if (room.internetMode === 'FLAT' && room.internetFee > 0) {
-    lines.push({ key: 'internet', label: 'Internet / Wifi', amount: room.internetFee, status: 'confirmed', note: 'Cố định/phòng' });
+    lines.push({
+      key: 'internet',
+      label: 'Internet / Wifi',
+      group: 'monthly_fee',
+      mode: 'PER_ROOM',
+      amount: room.internetFee,
+      status: 'confirmed',
+      note: 'Cố định/phòng',
+    });
   } else {
     unknownFeeLabels.push('Internet / Wifi');
-    lines.push({ key: 'internet', label: 'Internet / Wifi', amount: null, status: 'unknown', note: 'Người thuê tự đăng ký hoặc thỏa thuận' });
+    lines.push({
+      key: 'internet',
+      label: 'Internet / Wifi',
+      group: 'monthly_fee',
+      mode: 'UNKNOWN',
+      amount: null,
+      status: 'unknown',
+      note: 'Người thuê tự đăng ký hoặc thỏa thuận',
+    });
   }
 
-  // Parking
+  // 5. Parking
   if (room.parkingMode === 'INCLUDED') {
-    lines.push({ key: 'parking', label: `Giữ xe (${safeBikes} xe)`, amount: 0, status: 'confirmed', note: 'Miễn phí' });
+    lines.push({
+      key: 'parking',
+      label: `Giữ xe (${safeBikes} xe)`,
+      group: 'monthly_fee',
+      mode: 'INCLUDED',
+      amount: 0,
+      status: 'confirmed',
+      note: 'Miễn phí',
+    });
   } else if (room.parkingMode === 'FLAT' && room.parkingFee > 0) {
     lines.push({
       key: 'parking',
       label: `Giữ xe (${safeBikes} xe)`,
+      group: 'monthly_fee',
+      mode: 'PER_VEHICLE',
       amount: Math.round(safeBikes * room.parkingFee),
       status: 'confirmed',
       note: `${formatVND(room.parkingFee)}/xe`,
     });
   } else if (safeBikes > 0) {
     unknownFeeLabels.push('Phí gửi xe');
-    lines.push({ key: 'parking', label: `Giữ xe (${safeBikes} xe)`, amount: null, status: 'unknown', note: 'Chưa rõ phí gửi xe' });
+    lines.push({
+      key: 'parking',
+      label: `Giữ xe (${safeBikes} xe)`,
+      group: 'monthly_fee',
+      mode: 'UNKNOWN',
+      amount: null,
+      status: 'unknown',
+      note: 'Chưa rõ phí gửi xe',
+    });
   } else {
-    lines.push({ key: 'parking', label: 'Giữ xe (0 xe)', amount: 0, status: 'confirmed', note: 'Không phát sinh' });
+    lines.push({
+      key: 'parking',
+      label: 'Giữ xe (0 xe)',
+      group: 'monthly_fee',
+      mode: 'INCLUDED',
+      amount: 0,
+      status: 'confirmed',
+      note: 'Không phát sinh',
+    });
   }
 
   if (input.hasEV && !room.evCharging) {
     unknownFeeLabels.push('Phí sạc xe điện');
-    lines.push({ key: 'ev', label: 'Sạc xe điện', amount: null, status: 'unknown', note: 'Chưa xác nhận hỗ trợ sạc xe điện' });
+    lines.push({
+      key: 'ev',
+      label: 'Sạc xe điện',
+      group: 'monthly_fee',
+      mode: 'UNKNOWN',
+      amount: null,
+      status: 'unknown',
+      note: 'Chưa xác nhận hỗ trợ sạc xe điện',
+    });
   }
 
-  // Garbage / cleaning fee
+  // 6. Garbage / cleaning & Service / management fee
   if (room.garbageFee > 0) {
-    lines.push({ key: 'garbage', label: 'Rác & vệ sinh', amount: room.garbageFee, status: 'confirmed', note: 'Hàng tháng' });
+    lines.push({
+      key: 'garbage',
+      label: 'Rác & vệ sinh',
+      group: 'monthly_fee',
+      mode: 'FIXED',
+      amount: room.garbageFee,
+      status: 'confirmed',
+      note: 'Hàng tháng',
+    });
   }
-
-  // Management fee
   if (room.managementFee > 0) {
-    lines.push({ key: 'mgmt', label: 'Phí quản lý', amount: room.managementFee, status: 'confirmed', note: 'Hàng tháng' });
+    lines.push({
+      key: 'mgmt',
+      label: 'Phí dịch vụ / quản lý',
+      group: 'monthly_fee',
+      mode: 'FIXED',
+      amount: room.managementFee,
+      status: 'confirmed',
+      note: 'Hàng tháng',
+    });
   }
 
   const monthlyEstimatedTotal = lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
   const costPerPerson = Math.round(monthlyEstimatedTotal / safeOccupants);
-  const refundableDeposit = room.depositAmount;
-  const initialMoveInCost = refundableDeposit + room.baseRent;
+
+  // Move-in group (separate from recurring monthly operating total)
+  const refundableDeposit = Math.max(0, room.depositAmount);
+  const prepaidRent = Math.round(room.baseRent * prepaidMonths);
+  const moveInLines: CostLineItem[] = [
+    {
+      key: 'deposit',
+      label: 'Tiền đặt cọc (hoàn lại khi trả phòng)',
+      group: 'move_in',
+      mode: 'FIXED',
+      amount: refundableDeposit,
+      status: 'confirmed',
+      note: 'Không tính vào chi phí vận hành hàng tháng',
+    },
+    {
+      key: 'prepaid-rent',
+      label: prepaidMonths === 1 ? 'Tiền thuê tháng đầu trả trước' : `Tiền thuê trả trước (${prepaidMonths} tháng)`,
+      group: 'move_in',
+      mode: 'FIXED',
+      amount: prepaidRent,
+      status: 'confirmed',
+      note: 'Không cộng trùng với tiền cọc',
+    },
+  ];
+  if (brokerFee > 0) {
+    moveInLines.push({
+      key: 'broker-fee',
+      label: 'Phí môi giới (một lần)',
+      group: 'move_in',
+      mode: 'FIXED',
+      amount: brokerFee,
+      status: 'confirmed',
+      note: 'Chi phí phát sinh khi nhận phòng',
+    });
+  }
+  if (otherMoveInFees > 0) {
+    moveInLines.push({
+      key: 'other-move-in',
+      label: 'Phí bắt buộc khác khi nhận phòng',
+      group: 'move_in',
+      mode: 'FIXED',
+      amount: otherMoveInFees,
+      status: 'confirmed',
+      note: 'Thẻ từ, chìa khóa, vệ sinh ban đầu...',
+    });
+  }
+
+  const initialMoveInCost = refundableDeposit + prepaidRent + brokerFee + otherMoveInFees;
+  const hasEstimatedItems = lines.some((l) => l.status === 'estimated');
 
   return {
+    listedRent: room.baseRent,
+    monthlyLines: lines.filter((l) => l.group === 'monthly_fee'),
+    moveInLines,
     lines,
     baseRent: room.baseRent,
     monthlyEstimatedTotal,
     costPerPerson,
     initialMoveInCost,
     refundableDeposit,
+    prepaidRent,
+    brokerFee,
+    otherMoveInFees,
     unknownCount: unknownFeeLabels.length,
     unknownFeeLabels,
     hasIncompleteInfo: unknownFeeLabels.length > 0,
+    hasEstimatedItems,
     sixMonthTotal: monthlyEstimatedTotal * 6,
     twelveMonthTotal: monthlyEstimatedTotal * 12,
   };
@@ -235,4 +461,98 @@ export function calculateListingTrueCost(
   input: TrueCostInput | UserCostProfile
 ): TrueCostResult {
   return calculateRoomTrueCost(listing.room, input);
+}
+
+/**
+ * Adapter that converts legacy string-fee RentalListing objects into a Room
+ * shape so ALL screens strictly share the single canonical formula above.
+ */
+function parseLeadingFeeNumber(text: string): number | null {
+  const cleaned = (text || '').replace(/\./g, '').replace(',', '.');
+  const match = cleaned.match(/\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : null;
+}
+
+export function adaptLegacyListingToRoom(listing: RentalListing): Room {
+  const elecLower = (listing.electricityFee || '').toLowerCase();
+  const elecUnit = parseLeadingFeeNumber(listing.electricityFee);
+  const electricityMode: Room['electricityMode'] =
+    elecLower.includes('bao gồm') || elecLower.includes('miễn phí')
+      ? 'INCLUDED'
+      : elecLower.includes('nhà nước')
+      ? 'STATE_RATE'
+      : elecUnit && elecUnit >= 1000
+      ? 'PER_KWH'
+      : 'UNKNOWN';
+
+  const waterLower = (listing.waterFee || '').toLowerCase();
+  const waterUnit = parseLeadingFeeNumber(listing.waterFee);
+  const waterMode: Room['waterMode'] =
+    waterLower.includes('bao gồm') || waterLower.includes('miễn phí')
+      ? 'INCLUDED'
+      : waterLower.includes('người') && waterUnit
+      ? 'PER_PERSON'
+      : waterLower.includes('nhà nước')
+      ? 'STATE_RATE'
+      : waterLower.includes('m3') || waterLower.includes('m³')
+      ? waterUnit
+        ? 'PER_M3'
+        : 'UNKNOWN'
+      : waterUnit
+      ? 'FLAT'
+      : 'UNKNOWN';
+
+  const netLower = (listing.internetFee || '').toLowerCase();
+  const netUnit = parseLeadingFeeNumber(listing.internetFee);
+  const internetMode: Room['internetMode'] =
+    netLower.includes('miễn phí') || netLower.includes('bao gồm')
+      ? 'INCLUDED'
+      : netLower.includes('tự lắp')
+      ? 'SELF_SETUP'
+      : netUnit
+      ? 'FLAT'
+      : 'UNKNOWN';
+
+  const parkLower = (listing.parkingFee || '').toLowerCase();
+  const parkUnit = parseLeadingFeeNumber(listing.parkingFee);
+  const parkingMode: Room['parkingMode'] =
+    parkLower.includes('miễn phí') || parkLower.includes('sân riêng')
+      ? 'INCLUDED'
+      : parkLower.includes('thỏa thuận')
+      ? 'UNKNOWN'
+      : parkUnit
+      ? 'FLAT'
+      : 'UNKNOWN';
+
+  return {
+    id: `legacy-rm-${listing.id}`,
+    organizationId: 'legacy',
+    buildingId: `legacy-bld-${listing.id}`,
+    floorId: 'legacy-fl-1',
+    floor: 1,
+    code: 'LEGACY',
+    category: listing.category,
+    area: listing.area,
+    maxOccupants: listing.maxOccupants,
+    baseRent: listing.price,
+    depositAmount: listing.deposit,
+    status: 'AVAILABLE',
+    lastConfirmedAt: new Date().toISOString(),
+    electricityRate: electricityMode === 'PER_KWH' ? elecUnit || 0 : electricityMode === 'STATE_RATE' ? 2500 : 0,
+    electricityMode,
+    waterRate: waterMode === 'PER_PERSON' || waterMode === 'PER_M3' || waterMode === 'FLAT' ? waterUnit || 0 : 0,
+    waterMode,
+    internetFee: internetMode === 'FLAT' ? netUnit || 0 : 0,
+    internetMode,
+    parkingFee: parkingMode === 'FLAT' ? parkUnit || 0 : 0,
+    parkingMode,
+    garbageFee: 0,
+    managementFee: 0,
+    amenities: listing.amenities,
+    prevElectricityReading: 0,
+    currElectricityReading: 0,
+    prevWaterReading: 0,
+    currWaterReading: 0,
+    updatedAt: new Date().toISOString(),
+  };
 }

@@ -22,6 +22,11 @@ import {
   getLocalizedLandmarkName,
   getLocalizedListingTitle,
 } from '../../i18n/content';
+import {
+  clearNearbyLocationSession,
+  loadNearbyLocationSession,
+  saveNearbyLocationSession,
+} from '../../utils/locationSession';
 import { ListingCard } from '../ListingCard';
 
 export interface MapProviderConfig {
@@ -109,7 +114,25 @@ export default function SmartMapPage({
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
   const circleRef = useRef<L.Circle | null>(null);
 
-  const [filter, setFilter] = useState<SearchFilter>(initialFilter);
+  const [filter, setFilter] = useState<SearchFilter>(() => {
+    if (initialFilter.radiusKm && (initialFilter.latitude === undefined || initialFilter.longitude === undefined)) {
+      const saved = loadNearbyLocationSession();
+      if (saved) {
+        return {
+          ...initialFilter,
+          latitude: saved.latitude,
+          longitude: saved.longitude,
+          radiusKm: initialFilter.radiusKm || saved.radiusKm,
+          sortBy: initialFilter.sortBy || 'distance-asc',
+        };
+      }
+    }
+    return initialFilter;
+  });
+  const [roundedLocationLabel, setRoundedLocationLabel] = useState<string | null>(() => {
+    const saved = loadNearbyLocationSession();
+    return saved?.roundedLabel || null;
+  });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingBounds, setPendingBounds] = useState<MapBounds | null>(null);
@@ -295,17 +318,21 @@ export default function SmartMapPage({
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        const radius = filter.radiusKm || 5;
+        const stored = saveNearbyLocationSession(pos.coords.latitude, pos.coords.longitude, radius);
+        setRoundedLocationLabel(stored.roundedLabel);
         updateFilter({
           landmarkId: undefined,
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
-          radiusKm: filter.radiusKm || 5,
+          radiusKm: radius,
+          sortBy: 'distance-asc',
           bounds: undefined,
         });
         setGeoMessage(
           tr(
-            'Đã định vị khu vực gần bạn (khoảng cách đường chim bay).',
-            'Centered near your location (straight-line distance).'
+            `Đã định vị gần vùng ~${stored.roundedLabel} (chỉ lưu trong phiên trình duyệt, không đưa tọa độ GPS chính xác lên URL).`,
+            `Centered near ~${stored.roundedLabel} (session-only; exact GPS is never exposed in shareable URLs).`
           )
         );
       },
@@ -461,10 +488,12 @@ export default function SmartMapPage({
                 className="w-20 h-7 px-2 rounded border border-[#E2E8F0] tabular-nums"
               />
             </label>
-            {(filter.bounds || filter.landmarkId || filter.maxRent || filter.verifiedOnly || filter.availableOnly || filter.petAllowed) && (
+            {(filter.bounds || filter.landmarkId || filter.latitude || filter.maxRent || filter.verifiedOnly || filter.availableOnly || filter.petAllowed) && (
               <button
                 type="button"
                 onClick={() => {
+                  clearNearbyLocationSession();
+                  setRoundedLocationLabel(null);
                   setFilter({});
                   onFilterChange({});
                 }}
@@ -473,6 +502,28 @@ export default function SmartMapPage({
                 {tr('Xóa bộ lọc', 'Clear filters')}
               </button>
             )}
+          </div>
+        )}
+
+        {roundedLocationLabel && filter.latitude !== undefined && !geoMessage && (
+          <div className="max-w-[1440px] mx-auto text-[11px] text-[#007F64] bg-[#E5F8F2] px-3 py-1.5 rounded-lg flex items-center justify-between gap-2">
+            <span>
+              {tr(
+                `Đang lọc quanh vị trí phiên (~${roundedLocationLabel}, bán kính ${filter.radiusKm || 5} km) · Ước tính đường chim bay.`,
+                `Filtering near session area (~${roundedLocationLabel}, ${filter.radiusKm || 5} km radius) · Straight-line estimate.`
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                clearNearbyLocationSession();
+                setRoundedLocationLabel(null);
+                updateFilter({ latitude: undefined, longitude: undefined, radiusKm: undefined });
+              }}
+              className="text-[#007F64] hover:underline cursor-pointer shrink-0"
+            >
+              {tr('Tắt vị trí', 'Clear location')}
+            </button>
           </div>
         )}
 

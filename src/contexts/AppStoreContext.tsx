@@ -118,8 +118,12 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
 
 async function hydrateV13Async(state: UnifiedDatabaseState): Promise<UnifiedDatabaseState> {
   const base = hydrateV12Defaults(state);
-  const mod = await import('../data/seed/v13Seed');
-  return mod.hydrateV13DemoData(base);
+  const [v13Mod, v14Mod] = await Promise.all([
+    import('../data/seed/v13Seed'),
+    import('../data/seed/v14Seed'),
+  ]);
+  const withV13 = v13Mod.hydrateV13DemoData(base);
+  return v14Mod.hydrateV14DemoData(withV13);
 }
 
 interface AppStoreContextValue {
@@ -366,11 +370,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (prev.compareListingIds.includes(listingId)) {
           return { ...prev, compareListingIds: prev.compareListingIds.filter((id) => id !== listingId) };
         }
-        if (prev.compareListingIds.length >= 5) {
-          showToast('Chỉ hỗ trợ so sánh tối đa 5 phòng cùng lúc.', 'info');
+        if (prev.compareListingIds.length >= 4) {
+          showToast('Chỉ hỗ trợ so sánh tối đa 4 phòng cùng lúc.', 'info');
           return prev;
         }
-        showToast(`Đã thêm vào danh sách so sánh (${prev.compareListingIds.length + 1}/5).`);
+        showToast(`Đã thêm vào danh sách so sánh (${prev.compareListingIds.length + 1}/4).`);
         return { ...prev, compareListingIds: [...prev.compareListingIds, listingId] };
       });
     },

@@ -195,9 +195,9 @@ export const FLAT_TRANSLATIONS: Record<AppLang, Record<string, string>> = {
     ctaPostListing: 'Đăng tin miễn phí',
     menuOpen: 'Mở menu',
     menuClose: 'Đóng menu',
-    heroHeadline: 'Tổ ấm thông minh. Cuộc sống tốt hơn.',
+    heroHeadline: 'Tìm đúng nơi ở. Sống đúng chất bạn.',
     heroSubheadline:
-      'Tìm phòng trọ, căn hộ và nhà nguyên căn minh bạch chi phí, cập nhật tình trạng trống theo thời gian thực.',
+      'Khám phá nơi ở phù hợp với ngân sách thực chi, vị trí làm việc, học tập và phong cách sống của bạn.',
     heroAI: 'Tìm bằng AI',
     heroMap: 'Bản đồ',
     heroNearMe: 'Quanh đây',
@@ -334,9 +334,9 @@ export const FLAT_TRANSLATIONS: Record<AppLang, Record<string, string>> = {
     ctaPostListing: 'Post Free Listing',
     menuOpen: 'Open menu',
     menuClose: 'Close menu',
-    heroHeadline: 'Smarter Homes. Better Living.',
+    heroHeadline: 'Find the right home. Live your way.',
     heroSubheadline:
-      'Discover rooms, apartments, and houses with transparent monthly costs and verified real-time availability.',
+      'Discover rooms, apartments, and houses matched to your true monthly budget, commute, and lifestyle.',
     heroAI: 'Find with AI',
     heroMap: 'Map',
     heroNearMe: 'Near Me',

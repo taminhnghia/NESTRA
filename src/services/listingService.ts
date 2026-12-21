@@ -91,6 +91,8 @@ export function buildMarketplaceListings(
       longitude: building.longitude,
       coordinatesVerified: building.coordinatesVerified ?? false,
       unitRoomIds,
+      propertyType: room.propertyType,
+      leaseMode: room.leaseMode,
       room,
     });
   }

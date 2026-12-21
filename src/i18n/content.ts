@@ -55,8 +55,32 @@ const SECTIONS_I18N: Record<
       description: 'Quan sát kỹ không gian phòng trước khi đặt lịch đi xem.',
     },
     roommates: {
-      title: 'Phòng ở ghép và ký túc xá',
+      title: 'Tìm bạn ở ghép và ký túc xá',
       description: 'Tối ưu ngân sách hàng tháng cho sinh viên và người đi làm trẻ.',
+    },
+    pet_friendly: {
+      title: 'Phòng cho phép nuôi thú cưng',
+      description: 'Các nơi ở thân thiện với thú cưng đang mở cho thuê.',
+    },
+    furnished_apartments: {
+      title: 'Căn hộ đầy đủ nội thất',
+      description: 'Studio, căn hộ mini và chung cư sẵn sàng dọn vào ở.',
+    },
+    budget_friendly: {
+      title: 'Phòng phù hợp ngân sách',
+      description: 'Các lựa chọn có giá thuê dễ tiếp cận từ dữ liệu đang mở.',
+    },
+    near_workplaces: {
+      title: 'Gần nơi làm việc và trung tâm',
+      description: 'Thuận tiện di chuyển tới văn phòng, khu công nghiệp và khu công nghệ cao.',
+    },
+    rental_requests: {
+      title: 'Nhu cầu thuê mới nhất',
+      description: 'Người tìm thuê đăng nhu cầu để chủ nhà và môi giới đề xuất phòng phù hợp.',
+    },
+    living_services: {
+      title: 'Dịch vụ đời sống NESTRA',
+      description: 'Chuyển nhà, vệ sinh, sửa chữa, internet và tiện ích cư dân.',
     },
     price_insights: {
       title: 'Góc nhìn mặt bằng giá từ dữ liệu hiện có',
@@ -121,8 +145,32 @@ const SECTIONS_I18N: Record<
       description: 'Inspect the actual space before scheduling an in-person viewing.',
     },
     roommates: {
-      title: 'Shared Rooms & Dorms',
+      title: 'Roommates & Dorms',
       description: 'Budget-friendly living for students and young professionals.',
+    },
+    pet_friendly: {
+      title: 'Pet-Friendly Homes',
+      description: 'Verified spaces welcoming your pets, pulled live from active listings.',
+    },
+    furnished_apartments: {
+      title: 'Fully Furnished Apartments',
+      description: 'Move-in ready studios, mini apartments, and condominiums.',
+    },
+    budget_friendly: {
+      title: 'Budget-Friendly Picks',
+      description: 'Most affordable active rooms sorted directly from live inventory.',
+    },
+    near_workplaces: {
+      title: 'Near Workplaces & Hubs',
+      description: 'Convenient commuting options near offices, industrial and tech parks.',
+    },
+    rental_requests: {
+      title: 'Latest Rental Requests',
+      description: 'Renters post their criteria so landlords and brokers can propose matching rooms.',
+    },
+    living_services: {
+      title: 'NESTRA Living Services',
+      description: 'Moving, cleaning, repairs, internet, and resident services (demo partners).',
     },
     price_insights: {
       title: 'Live Market Price Insights',

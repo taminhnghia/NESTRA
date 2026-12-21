@@ -12,6 +12,9 @@ export type RouteName =
   | 'compare'
   | 'bookings'
   | 'tour_planner'
+  | 'rental_requests'
+  | 'roommates'
+  | 'living_services'
   | 'ai'
   | 'guide'
   | 'guide_detail'
@@ -62,9 +65,12 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/tim-kiem') return { name: 'search', query, path: '/tim-kiem' };
   if (clean === '/ban-do') return { name: 'map', query, path: '/ban-do' };
   if (clean === '/da-luu') return { name: 'saved', path: '/da-luu' };
-  if (clean === '/so-sanh') return { name: 'compare', path: '/so-sanh' };
+  if (clean === '/so-sanh') return { name: 'compare', query, path: '/so-sanh' };
   if (clean === '/lich-xem') return { name: 'bookings', path: '/lich-xem' };
   if (clean === '/lich-xem/ke-hoach') return { name: 'tour_planner', path: '/lich-xem/ke-hoach' };
+  if (clean === '/yeu-cau-thue') return { name: 'rental_requests', query, path: '/yeu-cau-thue' };
+  if (clean === '/o-ghep') return { name: 'roommates', query, path: '/o-ghep' };
+  if (clean === '/dich-vu') return { name: 'living_services', query, path: '/dich-vu' };
   if (clean === '/tim-bang-ai' || clean === '/ai') return { name: 'ai', path: '/tim-bang-ai' };
   if (clean === '/huong-dan' || clean === '/cam-nang') return { name: 'guide', path: '/huong-dan' };
   if (clean === '/host' || clean === '/chu-nha') return { name: 'host', section: 'dashboard', path: '/host' };

@@ -42,6 +42,11 @@ import {
   serializeSearchFilterToParams,
 } from './services/searchService';
 import { computeListingReviewSummary } from './services/reviewService';
+import {
+  loadNearbyLocationSession,
+  saveNearbyLocationSession,
+  stripSensitiveLocationParams,
+} from './utils/locationSession';
 import { applyPageSeoMeta } from './utils/seo';
 
 const SmartMapPage = lazy(() => import('./components/maps/SmartMapPage'));
@@ -52,6 +57,10 @@ const HostPortalPage = lazy(() => import('./components/HostPortalPage').then((m)
 const TenantPortalPage = lazy(() => import('./components/TenantPortalPage').then((m) => ({ default: m.TenantPortalPage })));
 const AdminPortalPage = lazy(() => import('./components/AdminPortalPage').then((m) => ({ default: m.AdminPortalPage })));
 const CompareModal = lazy(() => import('./components/CompareModal').then((m) => ({ default: m.CompareModal })));
+const QuickBookingModal = lazy(() => import('./components/QuickBookingModal').then((m) => ({ default: m.QuickBookingModal })));
+const RentalRequestsPage = lazy(() => import('./components/RentalRequestsPage').then((m) => ({ default: m.RentalRequestsPage })));
+const RoommateMarketplacePage = lazy(() => import('./components/RoommateMarketplacePage').then((m) => ({ default: m.RoommateMarketplacePage })));
+const LivingServicesPage = lazy(() => import('./components/LivingServicesPage').then((m) => ({ default: m.LivingServicesPage })));
 const OwnerPortalPage = lazy(() => import('./components/OwnerPortalPage'));
 const BrokerPortalPage = lazy(() => import('./components/BrokerPortalPage'));
 const OperatorERPWorkbench = lazy(() => import('./components/OperatorERPWorkbench'));
@@ -78,6 +87,8 @@ const AREA_SLUGS: Record<string, string> = {
   'tp-ho-chi-minh': 'TP. Hồ Chí Minh',
   'ha-noi': 'Hà Nội',
   'da-nang': 'Đà Nẵng',
+  'can-tho': 'Cần Thơ',
+  'hai-phong': 'Hải Phòng',
   hue: 'Thừa Thiên Huế',
 };
 
@@ -85,7 +96,23 @@ function cityToSlug(city: string): string {
   if (city.includes('Hồ Chí Minh')) return 'tp-ho-chi-minh';
   if (city.includes('Hà Nội')) return 'ha-noi';
   if (city.includes('Đà Nẵng')) return 'da-nang';
+  if (city.includes('Cần Thơ')) return 'can-tho';
+  if (city.includes('Hải Phòng')) return 'hai-phong';
   return 'hue';
+}
+
+function parseCompareIdsFromSearch(search: string): string[] {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const raw = params.get('ids');
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 4);
 }
 
 function appViewFromRoute(route: ParsedRoute): AppView {
@@ -94,6 +121,12 @@ function appViewFromRoute(route: ParsedRoute): AppView {
       return 'map';
     case 'ai':
       return 'ai';
+    case 'rental_requests':
+      return 'rental_requests';
+    case 'roommates':
+      return 'roommates';
+    case 'living_services':
+      return 'living_services';
     case 'host':
     case 'host_sub':
       return 'host';
@@ -125,6 +158,12 @@ function pathFromAppView(view: AppView): string {
       return '/ban-do';
     case 'ai':
       return '/tim-bang-ai';
+    case 'rental_requests':
+      return '/yeu-cau-thue';
+    case 'roommates':
+      return '/o-ghep';
+    case 'living_services':
+      return '/dich-vu';
     case 'host':
       return '/host';
     case 'owner':
@@ -190,13 +229,35 @@ function NestraShell() {
     return parsePathname(window.location.pathname, window.location.search);
   });
 
-  const [searchFilter, setSearchFilter] = useState<SearchFilter>(() =>
-    parseSearchFilterFromParams(window.location.search)
-  );
+  const [searchFilter, setSearchFilter] = useState<SearchFilter>(() => {
+    const parsed = parseSearchFilterFromParams(window.location.search);
+    const initialRoute = parsePathname(window.location.pathname, window.location.search);
+    if (initialRoute.name === 'map' && parsed.radiusKm && (parsed.latitude === undefined || parsed.longitude === undefined)) {
+      const saved = loadNearbyLocationSession();
+      if (saved) {
+        return {
+          ...parsed,
+          latitude: saved.latitude,
+          longitude: saved.longitude,
+          radiusKm: parsed.radiusKm || saved.radiusKm,
+          sortBy: parsed.sortBy || 'distance-asc',
+        };
+      }
+    }
+    return parsed;
+  });
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [myListingsOnly, setMyListingsOnly] = useState(false);
   const [postModalOpen, setPostModalOpen] = useState(false);
-  const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [quickBookListing, setQuickBookListing] = useState<MarketplaceListingView | null>(null);
+  const [compareModalOpen, setCompareModalOpen] = useState(() => {
+    const initialRoute = parsePathname(window.location.pathname, window.location.search);
+    return initialRoute.name === 'compare';
+  });
+  const [urlCompareIds, setUrlCompareIds] = useState<string[]>(() => {
+    const initialRoute = parsePathname(window.location.pathname, window.location.search);
+    return initialRoute.name === 'compare' ? parseCompareIdsFromSearch(window.location.search) : [];
+  });
 
   // Sync Service Worker registration cleanly
   useEffect(() => {
@@ -214,8 +275,31 @@ function NestraShell() {
         setRoute(parsePathname(legacyPath, window.location.search));
         return;
       }
-      setRoute(parsePathname(window.location.pathname, window.location.search));
-      setSearchFilter(parseSearchFilterFromParams(window.location.search));
+      const nextRoute = parsePathname(window.location.pathname, window.location.search);
+      setRoute(nextRoute);
+      if (nextRoute.name === 'compare') {
+        const ids = parseCompareIdsFromSearch(window.location.search);
+        setUrlCompareIds(ids);
+        setCompareModalOpen(true);
+      } else {
+        setCompareModalOpen(false);
+        setUrlCompareIds([]);
+      }
+      const nextFilter = parseSearchFilterFromParams(window.location.search);
+      if (nextRoute.name === 'map' && nextFilter.radiusKm && (nextFilter.latitude === undefined || nextFilter.longitude === undefined)) {
+        const saved = loadNearbyLocationSession();
+        if (saved) {
+          setSearchFilter({
+            ...nextFilter,
+            latitude: saved.latitude,
+            longitude: saved.longitude,
+            radiusKm: nextFilter.radiusKm || saved.radiusKm,
+            sortBy: nextFilter.sortBy || 'distance-asc',
+          });
+          return;
+        }
+      }
+      setSearchFilter(nextFilter);
     };
     window.addEventListener('popstate', handlePop);
     window.addEventListener('hashchange', handlePop);
@@ -227,19 +311,41 @@ function NestraShell() {
 
   const navigatePath = useCallback((path: string, replace = false) => {
     const [rawPath, rawSearch = ''] = path.split('?');
-    const parsed = parsePathname(rawPath, rawSearch);
+    const cleanSearch = stripSensitiveLocationParams(rawSearch);
+    const parsed = parsePathname(rawPath, cleanSearch);
     setRoute(parsed);
-    const fullUrl = rawSearch ? `${parsed.path}?${rawSearch}` : parsed.path;
+    const fullUrl = cleanSearch ? `${parsed.path}?${cleanSearch}` : parsed.path;
     if (replace) {
       window.history.replaceState(null, '', fullUrl);
     } else if (window.location.pathname + window.location.search !== fullUrl) {
       window.history.pushState(null, '', fullUrl);
     }
     if (parsed.name === 'compare') {
+      const ids = parseCompareIdsFromSearch(cleanSearch);
+      setUrlCompareIds(ids);
       setCompareModalOpen(true);
+    } else {
+      setCompareModalOpen(false);
+      setUrlCompareIds([]);
     }
-    if (rawSearch) {
-      setSearchFilter(parseSearchFilterFromParams(rawSearch));
+    if (cleanSearch && parsed.name !== 'compare') {
+      const nextFilter = parseSearchFilterFromParams(cleanSearch);
+      if (parsed.name === 'map' && nextFilter.radiusKm && (nextFilter.latitude === undefined || nextFilter.longitude === undefined)) {
+        const saved = loadNearbyLocationSession();
+        if (saved) {
+          setSearchFilter({
+            ...nextFilter,
+            latitude: saved.latitude,
+            longitude: saved.longitude,
+            radiusKm: nextFilter.radiusKm || saved.radiusKm,
+            sortBy: nextFilter.sortBy || 'distance-asc',
+          });
+        } else {
+          setSearchFilter(nextFilter);
+        }
+      } else {
+        setSearchFilter(nextFilter);
+      }
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
@@ -251,7 +357,7 @@ function NestraShell() {
       setSearchFilter(next);
       setMyListingsOnly(false);
       if (next.keyword) recordRecentSearch(next.keyword);
-      const qs = serializeSearchFilterToParams(next);
+      const qs = stripSensitiveLocationParams(serializeSearchFilterToParams(next));
       const targetUrl = qs ? `/tim-kiem?${qs}` : '/';
       if (route.name === 'map') {
         window.history.replaceState(null, '', qs ? `/ban-do?${qs}` : '/ban-do');
@@ -333,9 +439,14 @@ function NestraShell() {
 
   const handleQuickBook = useCallback(
     (item: MarketplaceListingView | RentalListing) => {
-      openListing(item);
+      const target = allListingsIncludingStale.find((l) => l.id === item.id);
+      if (target) {
+        setQuickBookListing(target);
+      } else if ('room' in item) {
+        setQuickBookListing(item as MarketplaceListingView);
+      }
     },
-    [openListing]
+    [allListingsIncludingStale]
   );
 
   const handleResetFilters = () => {
@@ -361,14 +472,15 @@ function NestraShell() {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const qs = `radius=5`;
+        // Persist raw GPS in sessionStorage only — NEVER leak into shareable URLs
+        saveNearbyLocationSession(pos.coords.latitude, pos.coords.longitude, 5);
         setSearchFilter({
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
           radiusKm: 5,
           sortBy: 'distance-asc',
         });
-        navigatePath(`/ban-do?${qs}`);
+        navigatePath('/ban-do?radius=5&sort=distance-asc');
       },
       () => {
         showToast(
@@ -455,10 +567,67 @@ function NestraShell() {
     [searchBaseListings, searchFilter, costProfile, landmarks, searchSynonyms]
   );
 
+  const activeCompareIds = useMemo(() => {
+    if (route.name === 'compare' && urlCompareIds.length > 0) return urlCompareIds;
+    return db.compareListingIds;
+  }, [route.name, urlCompareIds, db.compareListingIds]);
+
   const comparedListings = useMemo(
-    () => allListingsIncludingStale.filter((l) => db.compareListingIds.includes(l.id)),
-    [allListingsIncludingStale, db.compareListingIds]
+    () =>
+      activeCompareIds
+        .map((id) => {
+          const listingMeta = db.listings.find((l) => l.id === id);
+          if (listingMeta && listingMeta.status === 'HIDDEN') return undefined;
+          return marketplaceListings.find((l) => l.id === id) || allListingsIncludingStale.find((l) => l.id === id);
+        })
+        .filter((item): item is MarketplaceListingView => Boolean(item)),
+    [activeCompareIds, db.listings, marketplaceListings, allListingsIncludingStale]
   );
+
+  const missingCompareIds = useMemo(
+    () => activeCompareIds.filter((id) => !comparedListings.some((l) => l.id === id)),
+    [activeCompareIds, comparedListings]
+  );
+
+  const openCompareRoute = useCallback(() => {
+    const ids = activeCompareIds.slice(0, 4);
+    const qs = ids.length ? `?ids=${encodeURIComponent(ids.join(','))}` : '';
+    setUrlCompareIds(ids);
+    setCompareModalOpen(true);
+    window.history.pushState(null, '', `/so-sanh${qs}`);
+    setRoute(parsePathname('/so-sanh', qs));
+  }, [activeCompareIds]);
+
+  const handleRemoveCompareItem = useCallback(
+    (id: string) => {
+      if (db.compareListingIds.includes(id)) {
+        toggleCompareListing(id);
+      }
+      if (route.name === 'compare') {
+        const nextIds = activeCompareIds.filter((x) => x !== id);
+        setUrlCompareIds(nextIds);
+        const qs = nextIds.length ? `?ids=${encodeURIComponent(nextIds.join(','))}` : '';
+        window.history.replaceState(null, '', nextIds.length ? `/so-sanh${qs}` : '/');
+        if (nextIds.length === 0) {
+          setCompareModalOpen(false);
+          setRoute(parsePathname('/', ''));
+        }
+      }
+    },
+    [activeCompareIds, db.compareListingIds, route.name, toggleCompareListing]
+  );
+
+  const handleCopyCompareShareLink = useCallback(() => {
+    const ids = activeCompareIds.slice(0, 4);
+    const url = `${window.location.origin}/so-sanh${ids.length ? `?ids=${encodeURIComponent(ids.join(','))}` : ''}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).catch(() => undefined);
+    }
+    showToast(
+      lang === 'en' ? 'Comparison share link copied.' : 'Đã sao chép liên kết so sánh.',
+      'success'
+    );
+  }, [activeCompareIds, lang, showToast]);
 
   const hasActiveFilters =
     Boolean(searchFilter.keyword) ||
@@ -628,9 +797,26 @@ function NestraShell() {
             }}
           />
         ) : route.name === 'saved' ? (
-          <FavoritesPage onSelectListing={openListing} onOpenCompare={() => setCompareModalOpen(true)} />
+          <FavoritesPage onSelectListing={openListing} onOpenCompare={openCompareRoute} />
         ) : route.name === 'tour_planner' ? (
           <TourPlannerPage onOpenListingBySlug={(slug) => navigatePath(`/phong/${encodeURIComponent(slug)}`)} />
+        ) : route.name === 'rental_requests' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <RentalRequestsPage
+              onOpenListingById={(id) => {
+                const target = allListingsIncludingStale.find((l) => l.id === id);
+                if (target) openListing(target);
+              }}
+            />
+          </Suspense>
+        ) : route.name === 'roommates' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <RoommateMarketplacePage />
+          </Suspense>
+        ) : route.name === 'living_services' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <LivingServicesPage />
+          </Suspense>
         ) : route.name === 'guide' || route.name === 'guide_detail' ? (
           <Suspense fallback={<RouteFallback />}>
             <GuideCenterPage onBackHome={() => navigatePath('/')} onAction={handleGuideAction} />
@@ -725,6 +911,19 @@ function NestraShell() {
               onOpenMap={() => navigatePath('/ban-do')}
               onQuickCitySelect={handleQuickCitySelect}
               onLocateNearby={handleLocateNearby}
+              onOpenPostModal={() => setPostModalOpen(true)}
+              onOpenRentalRequests={() => navigatePath('/yeu-cau-thue')}
+              onOpenRoommates={() => navigatePath('/o-ghep')}
+              onOpenLivingServices={() => navigatePath('/dich-vu')}
+              onOpenCostCalc={() => {
+                const first = marketplaceListings[0];
+                if (first) openListing(first);
+                else navigatePath('/tim-bang-ai');
+              }}
+              onQuickBookFirst={() => {
+                const first = marketplaceListings.find((l) => l.roomStatus === 'AVAILABLE') || marketplaceListings[0];
+                if (first) handleQuickBook(first);
+              }}
             />
 
             <section ref={listingsRef} id="danh-sach-phong" className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-10 pb-6 scroll-mt-16">
@@ -969,6 +1168,9 @@ function NestraShell() {
                   onOpenUniversity={(lm) => navigatePath(`/gan-truong/${encodeURIComponent(lm.id)}`)}
                   onOpenHost={() => navigatePath('/host')}
                   onOpenGuide={() => navigatePath('/huong-dan')}
+                  onOpenRentalRequests={() => navigatePath('/yeu-cau-thue')}
+                  onOpenRoommates={() => navigatePath('/o-ghep')}
+                  onOpenLivingServices={() => navigatePath('/dich-vu')}
                   onSelectListing={openListing}
                   onBookListing={handleQuickBook}
                   onToggleSave={toggleSaveListing}
@@ -1011,6 +1213,9 @@ function NestraShell() {
               <li><button type="button" onClick={() => navigatePath('/')} className="hover:text-white cursor-pointer">{t.footerEcoHome}</button></li>
               <li><button type="button" onClick={() => navigatePath('/ban-do')} className="hover:text-white cursor-pointer">{t.footerEcoMaps}</button></li>
               <li><button type="button" onClick={() => navigatePath('/tim-bang-ai')} className="hover:text-white cursor-pointer">{t.footerEcoAI}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/yeu-cau-thue')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Rental Requests' : 'Yêu cầu thuê'}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/o-ghep')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Roommates' : 'Tìm bạn ở ghép'}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/dich-vu')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Living Services' : 'Dịch vụ đời sống'}</button></li>
               <li><button type="button" onClick={() => navigatePath('/host')} className="hover:text-white cursor-pointer">{t.footerEcoHost}</button></li>
               <li><button type="button" onClick={() => navigatePath('/host/executive')} className="hover:text-white cursor-pointer">{t.footerEcoERP}</button></li>
               <li><button type="button" onClick={() => navigatePath('/owner/dashboard')} className="hover:text-white cursor-pointer">{t.footerEcoOwner}</button></li>
@@ -1025,6 +1230,8 @@ function NestraShell() {
               <li><button type="button" onClick={() => navigatePath('/khu-vuc/tp-ho-chi-minh')} className="hover:text-white cursor-pointer">{getCityLabel('TP. Hồ Chí Minh', lang)}</button></li>
               <li><button type="button" onClick={() => navigatePath('/khu-vuc/ha-noi')} className="hover:text-white cursor-pointer">{getCityLabel('Hà Nội', lang)}</button></li>
               <li><button type="button" onClick={() => navigatePath('/khu-vuc/da-nang')} className="hover:text-white cursor-pointer">{getCityLabel('Đà Nẵng', lang)}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/khu-vuc/can-tho')} className="hover:text-white cursor-pointer">{getCityLabel('Cần Thơ', lang)}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/khu-vuc/hai-phong')} className="hover:text-white cursor-pointer">{getCityLabel('Hải Phòng', lang)}</button></li>
               <li><button type="button" onClick={() => navigatePath('/khu-vuc/hue')} className="hover:text-white cursor-pointer">{getCityLabel('Thừa Thiên Huế', lang)}</button></li>
             </ul>
           </div>
@@ -1054,7 +1261,7 @@ function NestraShell() {
           </span>
           <button
             type="button"
-            onClick={() => setCompareModalOpen(true)}
+            onClick={openCompareRoute}
             className="h-8 px-3.5 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             {t.compareView}
@@ -1071,14 +1278,29 @@ function NestraShell() {
         <Suspense fallback={null}>
           <CompareModal
             listings={comparedListings}
+            missingIds={missingCompareIds}
             costProfile={costProfile}
             isOpen={compareModalOpen}
             onClose={() => {
               setCompareModalOpen(false);
               if (route.name === 'compare') navigatePath('/');
             }}
-            onRemove={toggleCompareListing}
+            onRemove={handleRemoveCompareItem}
             onSelectListing={openListing}
+            onCopyShareLink={handleCopyCompareShareLink}
+          />
+        </Suspense>
+      )}
+
+      {quickBookListing && (
+        <Suspense fallback={null}>
+          <QuickBookingModal
+            listing={quickBookListing}
+            onClose={() => setQuickBookListing(null)}
+            onOpenDetail={(l) => {
+              setQuickBookListing(null);
+              openListing(l);
+            }}
           />
         </Suspense>
       )}

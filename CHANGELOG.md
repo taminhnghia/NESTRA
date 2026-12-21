@@ -1,5 +1,21 @@
 # CHANGELOG — NESTRA Platform
 
+## [1.4.0] — 2026-12-21
+### Đã sửa (Audit & Bugfixes §03)
+- **Quick Booking (`QuickBookingModal.tsx`)**: Nút Đặt lịch xem phòng mở trực tiếp form đặt lịch cho đúng tin/phòng (chọn phòng khi có nhiều phòng, chọn xem trực tiếp / video, không tự tạo lịch khi chưa xác nhận).
+- **Location Search & Privacy (`locationSession.ts`, `SmartMapPage.tsx`, `searchService.ts`)**: Tìm quanh đây lưu tọa độ GPS trong `sessionStorage` thay vì URL chia sẻ; giữ nguyên bán kính & sắp xếp khoảng cách khi chuyển sang bản đồ hoặc tải lại trang.
+- **Compare URL Sync (`App.tsx`, `CompareModal.tsx`)**: Đồng bộ trạng thái so sánh với `/so-sanh?ids=...` (refresh, back/forward, deep link, nút sao chép liên kết, cảnh báo tin đã xóa/ẩn, giới hạn 4 tin).
+- **Unified Cost Engine (`costCalculatorService.ts`, `costCalculator.ts`)**: Chuẩn hóa thành 1 công thức nghiệp vụ duy nhất tách bạch giá thuê niêm yết, tổng chi phí tháng và tổng tiền khi nhận phòng; `calculateTrueCost` giữ vai trò adapter tương thích ngược.
+
+### Đã thêm (V1.4.0 Smart Rental Marketplace)
+- **Master Data 20 loại hình & phân cấp phòng/giường** (`src/types/v14.ts`, `src/services/capacityService.ts`): Ngăn bán trùng công suất giữa thuê nguyên phòng và thuê từng giường.
+- **Trang chủ & Hero mới (`HeroSearch.tsx`, `HomeSections.tsx`, `homepageConfigService.ts`)**: Headline V1.4, thanh 8 Quick Actions và các section lấy dữ liệu trực tiếp từ store (`pet_friendly`, `furnished_apartments`, `budget_friendly`, `near_workplaces`, `rental_requests`, `living_services`).
+- **3 phân hệ mới lazy-load**: Yêu cầu thuê (`/yeu-cau-thue`), Tìm bạn ở ghép + chia tiền phòng (`/o-ghep`), Dịch vụ đời sống 12 danh mục (`/dich-vu`).
+- **Cần Thơ & Hải Phòng + Smart Match V1.4**: Mở rộng landmarks/synonyms, hỗ trợ parse `3tr5` / `k`, thang điểm 6 tiêu chí (tổng 100%, không dùng đặc điểm nhạy cảm).
+- **Seed deterministic V1.4 (`src/data/seed/v14Seed.ts`)**: 120+ tin đăng, 300+ phòng, 30 yêu cầu thuê, 20 hồ sơ ở ghép, 20 nhà cung cấp dịch vụ, 40+ lịch hẹn (lazy-load, tách khỏi entry chunk).
+- **Tách ranh giới NESTRA Pro (`src/services/nestraProSyncService.ts`, `docs/NESTRA_PRO_INTEGRATION.md`)**.
+- **Kiểm thử**: Bổ sung Tests 92–103 trong `tests/businessRules.test.ts`.
+
 ## [1.3.0] — 2026-12-20
 ### Đã sửa (P0 từ V1.2)
 - **P0.01 Tenant Isolation** (`src/services/tenantService.ts`, `src/services/maintenanceService.ts`): Cô lập `tickets` theo `organizationId`, `visibilityScope` (`PROPERTY_INTERNAL`, `BUILDING_PUBLIC`, `ROOM_NOTICE`, `CONTRACT_PRIVATE`), `contractId`, `occupancyId`, `tenantProfileId`, `reporterUserId`; cô lập `meterReadings` & `invoices` theo hợp đồng/kỳ thuê.

@@ -90,6 +90,8 @@ export interface CreateAppointmentInput {
   leadId?: string;
   hostStaffId?: string;
   viewingPurpose?: string;
+  viewingType?: 'IN_PERSON' | 'VIDEO';
+  videoMeetingNote?: string;
 }
 
 /**
@@ -228,9 +230,24 @@ export function createAppointment(
     leadId: input.leadId,
     hostStaffId: input.hostStaffId,
     viewingPurpose: input.viewingPurpose,
+    viewingType: input.viewingType || 'IN_PERSON',
+    videoMeetingNote: input.videoMeetingNote?.trim() || undefined,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+
+  // V1.4.0 Travel-buffer / overlapping slot conflict warning for the same viewer on the same date & timeSlot
+  const viewerConflict = state.appointments.some(
+    (a) =>
+      a.listingId !== listing.id &&
+      a.date === input.date &&
+      a.timeSlot === dtCheck.normalizedSlot &&
+      a.visitorPhone.replace(/\D/g, '') === normalizedPhone &&
+      ACTIVE_APPOINTMENT_STATUSES.includes(a.status)
+  );
+  const combinedWarning = viewerConflict
+    ? [warning, `Lưu ý: bạn đã có lịch xem phòng khác trùng khung giờ ${dtCheck.normalizedSlot} ngày ${input.date}.`].filter(Boolean).join(' ')
+    : warning;
 
   const nextAppointments = [appointment, ...state.appointments];
   const nextViewingSlots = syncViewingSlotsBookedCount(state.viewingSlots, nextAppointments);
@@ -269,7 +286,7 @@ export function createAppointment(
     nowIso
   );
 
-  return { ok: true, nextState, appointment, warning };
+  return { ok: true, nextState, appointment, warning: combinedWarning };
 }
 
 export function transitionAppointmentStatus(

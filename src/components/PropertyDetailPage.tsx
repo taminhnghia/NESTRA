@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MarketplaceListingView, ReviewRatings, Room } from '../types/domain';
+import { getPropertyTypeMeta, REPORT_REASON_META } from '../types/v14';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatPostedLabel, getAmenityLabel, getCategoryLabel, getCityLabel } from '../i18n/labels';
@@ -109,7 +110,7 @@ export function PropertyDetailPage({
   const [qaAnswerMap, setQaAnswerMap] = useState<Record<string, string>>({});
 
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('Sai giá hoặc phí ẩn');
+  const [reportReason, setReportReason] = useState(REPORT_REASON_META[2].vi);
   const [reportDetail, setReportDetail] = useState('');
 
   const miniMapRef = useRef<HTMLDivElement | null>(null);
@@ -492,8 +493,21 @@ export function PropertyDetailPage({
                   </span>
                 )}
                 <span className="px-2.5 py-1 rounded-md bg-[#F5F7FA] text-[#102A43] font-medium">
-                  {getCategoryLabel(listing.category, lang)}
+                  {(() => {
+                    const meta = getPropertyTypeMeta(activeRoom.propertyType || listing.propertyType);
+                    return meta ? (lang === 'en' ? meta.labelEn : meta.labelVi) : getCategoryLabel(listing.category, lang);
+                  })()}
                 </span>
+                {activeRoom.leaseMode === 'PER_BED' && (
+                  <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-medium">
+                    {tr('Cho thuê theo giường', 'Per-bed lease')}
+                  </span>
+                )}
+                {activeRoom.status !== 'AVAILABLE' && activeRoom.status !== 'AVAILABLE_SOON' && (
+                  <span className="px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 font-semibold">
+                    {tr('Tạm hết phòng — xem phòng tương tự bên dưới', 'Currently unavailable — see similar homes below')}
+                  </span>
+                )}
                 <span className="text-[#64748B]">
                   {tr('Cập nhật', 'Updated')}: {formatPostedLabel(listing.postedLabel, lang)}
                 </span>
@@ -1105,16 +1119,11 @@ export function PropertyDetailPage({
               onChange={(e) => setReportReason(e.target.value)}
               className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
             >
-              <option value="Sai giá hoặc phí ẩn">{tr('Sai giá hoặc phí ẩn', 'Incorrect price or hidden fees')}</option>
-              <option value="Phòng đã cho thuê nhưng chưa cập nhật">
-                {tr('Phòng đã cho thuê nhưng chưa cập nhật', 'Already rented but still listed')}
-              </option>
-              <option value="Hình ảnh không đúng thực tế">
-                {tr('Hình ảnh không đúng thực tế', 'Photos do not match reality')}
-              </option>
-              <option value="Nghi ngờ lừa đảo / đặt cọc bất thường">
-                {tr('Nghi ngờ lừa đảo / đặt cọc bất thường', 'Suspected scam / unusual deposit request')}
-              </option>
+              {REPORT_REASON_META.map((r) => (
+                <option key={r.code} value={r.vi}>
+                  {lang === 'en' ? r.en : r.vi}
+                </option>
+              ))}
             </select>
             <textarea
               rows={3}

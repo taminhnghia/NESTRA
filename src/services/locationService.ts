@@ -284,6 +284,32 @@ export const DEFAULT_LANDMARKS: Landmark[] = [
     source: 'DEMO_APPROXIMATE',
     isDemo: true,
   },
+  {
+    id: 'lm-ctu-cantho',
+    name: 'Đại học Cần Thơ (Khu II)',
+    alternativeNames: ['can tho', 'ctu', 'dh can tho', 'ninh kieu'],
+    category: 'UNIVERSITY',
+    city: 'Cần Thơ',
+    district: 'Quận Ninh Kiều',
+    address: 'Đường 3/2, Phường Xuân Khánh, Ninh Kiều, Cần Thơ',
+    latitude: 10.0299,
+    longitude: 105.7706,
+    source: 'DEMO_APPROXIMATE',
+    isDemo: true,
+  },
+  {
+    id: 'lm-hp-vimaru',
+    name: 'Đại học Hàng hải Việt Nam (VMU)',
+    alternativeNames: ['hai phong', 'vmu', 'dh hang hai', 'lach tray'],
+    category: 'UNIVERSITY',
+    city: 'Hải Phòng',
+    district: 'Quận Lê Chân',
+    address: '484 Lạch Tray, Kênh Dương, Lê Chân, Hải Phòng',
+    latitude: 20.8369,
+    longitude: 106.6947,
+    source: 'DEMO_APPROXIMATE',
+    isDemo: true,
+  },
 ];
 
 function stripAccents(str: string): string {

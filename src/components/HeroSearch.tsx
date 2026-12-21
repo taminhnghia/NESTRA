@@ -1,5 +1,19 @@
 import { useMemo, useState } from 'react';
-import { Search, MapPin, Sparkles, Map as MapIcon, LocateFixed, Calendar, Users } from 'lucide-react';
+import {
+  Search,
+  MapPin,
+  Sparkles,
+  Map as MapIcon,
+  LocateFixed,
+  Calendar,
+  Users,
+  Home,
+  Building2,
+  DoorOpen,
+  FilePlus2,
+  PlusCircle,
+  Calculator,
+} from 'lucide-react';
 import { CITIES, HERO_IMAGE } from '../data/mockListings';
 import { CATEGORY_LABELS } from '../utils/format';
 import { BRAND } from '../config/brand';
@@ -19,6 +33,12 @@ interface HeroSearchProps {
   onOpenMap: () => void;
   onQuickCitySelect: (cityName: string) => void;
   onLocateNearby?: () => void;
+  onOpenPostModal?: () => void;
+  onOpenRentalRequests?: () => void;
+  onOpenRoommates?: () => void;
+  onOpenLivingServices?: () => void;
+  onOpenCostCalc?: () => void;
+  onQuickBookFirst?: () => void;
 }
 
 const CATEGORIES: RentalCategory[] = ['all', 'phong-tro', 'can-ho', 'nha-nguyen-can', 'o-ghep'];
@@ -42,6 +62,12 @@ export function HeroSearch({
   onOpenMap,
   onQuickCitySelect,
   onLocateNearby,
+  onOpenPostModal,
+  onOpenRentalRequests,
+  onOpenRoommates,
+  onOpenLivingServices,
+  onOpenCostCalc,
+  onQuickBookFirst,
 }: HeroSearchProps) {
   const { lang, t } = useLanguage();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -322,8 +348,67 @@ export function HeroSearch({
           ))}
         </div>
 
+        {/* Quick Actions Bar (V1.4 §04) */}
+        <div className="mt-6 max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+          {[
+            {
+              label: lang === 'en' ? 'Find Room' : 'Tìm phòng',
+              icon: DoorOpen,
+              action: () => onApplySearch({ categoryIds: ['phong-tro'] }),
+            },
+            {
+              label: lang === 'en' ? 'Apartments' : 'Tìm căn hộ',
+              icon: Building2,
+              action: () => onApplySearch({ categoryIds: ['can-ho'] }),
+            },
+            {
+              label: lang === 'en' ? 'Whole House' : 'Nhà nguyên căn',
+              icon: Home,
+              action: () => onApplySearch({ categoryIds: ['nha-nguyen-can'] }),
+            },
+            {
+              label: lang === 'en' ? 'Roommates' : 'Tìm ở ghép',
+              icon: Users,
+              action: () => (onOpenRoommates ? onOpenRoommates() : onApplySearch({ categoryIds: ['o-ghep'] })),
+            },
+            {
+              label: lang === 'en' ? 'Post Request' : 'Đăng nhu cầu',
+              icon: FilePlus2,
+              action: () => (onOpenRentalRequests ? onOpenRentalRequests() : onOpenAI()),
+            },
+            {
+              label: lang === 'en' ? 'Post Listing' : 'Đăng tin thuê',
+              icon: PlusCircle,
+              action: () => (onOpenPostModal ? onOpenPostModal() : onOpenMap()),
+            },
+            {
+              label: lang === 'en' ? 'Book Viewing' : 'Đặt lịch xem',
+              icon: Calendar,
+              action: () => (onQuickBookFirst ? onQuickBookFirst() : onOpenMap()),
+            },
+            {
+              label: lang === 'en' ? 'True Cost Calc' : 'Tính chi phí',
+              icon: Calculator,
+              action: () => (onOpenCostCalc ? onOpenCostCalc() : onOpenLivingServices?.()),
+            },
+          ].map((qa) => {
+            const Icon = qa.icon;
+            return (
+              <button
+                key={qa.label}
+                type="button"
+                onClick={qa.action}
+                className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-medium transition-colors cursor-pointer"
+              >
+                <Icon className="w-4 h-4 text-[#00E0AB]" />
+                <span className="leading-tight text-center">{qa.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* City quick links */}
-        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-white/80">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-white/80">
           <span>{t.heroPopularAreas}</span>
           {CITIES.map((c, idx) => (
             <span key={c.name} className="inline-flex items-center gap-3">

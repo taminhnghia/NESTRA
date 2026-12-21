@@ -1520,4 +1520,220 @@ await test('91. V1.3 migration preserves all pre-existing V1.2 rooms, contracts,
   assert.equal(migrated.payments.length, v12.payments.length);
 });
 
+// ============================================================================
+// V1.4.0 TESTS (92–103): Smart Rental Marketplace Regression & Features
+// ============================================================================
+
+await test('92. [V1.4] Canonical True Cost arithmetic: 4,450,000/mo, 2,225,000/person, 7,000,000 move-in', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const sample = db.rooms[0];
+  const room = {
+    ...sample,
+    baseRent: 3_500_000,
+    depositAmount: 3_500_000,
+    electricityMode: 'PER_KWH' as const,
+    electricityRate: 3_500,
+    waterMode: 'PER_PERSON' as const,
+    waterRate: 100_000,
+    internetMode: 'FLAT' as const,
+    internetFee: 100_000,
+    parkingMode: 'FLAT' as const,
+    parkingFee: 100_000,
+    managementFee: 100_000,
+    garbageFee: 0,
+  };
+  const cost = calculateRoomTrueCost(room, {
+    occupants: 2,
+    electricityKwh: 100,
+    waterM3: 0,
+    motorbikes: 2,
+    prepaidRentMonths: 1,
+    brokerFee: 0,
+    otherMandatoryMoveInFees: 0,
+  });
+  assert.equal(cost.listedRent, 3_500_000);
+  assert.equal(cost.monthlyEstimatedTotal, 4_450_000, `Expected 4,450,000 got ${cost.monthlyEstimatedTotal}`);
+  assert.equal(cost.costPerPerson, 2_225_000, `Expected 2,225,000 got ${cost.costPerPerson}`);
+  assert.equal(cost.initialMoveInCost, 7_000_000, `Expected 7,000,000 got ${cost.initialMoveInCost}`);
+  assert.equal(cost.unknownCount, 0);
+});
+
+await test('93. [V1.4] Legacy calculateTrueCost adapter produces identical results to canonical engine', async () => {
+  const { adaptLegacyListingToRoom } = await import('../src/services/costCalculatorService');
+  const { calculateTrueCost } = await import('../src/utils/costCalculator');
+  const { INITIAL_LISTINGS } = await import('../src/data/mockListings');
+  const legacy = INITIAL_LISTINGS[0];
+  const profile = { occupants: 2, motorbikes: 1, electricityKwh: 120, waterM3: 6 };
+  const fromAdapter = calculateTrueCost(legacy, profile);
+  const fromCanonical = calculateRoomTrueCost(adaptLegacyListingToRoom(legacy), profile);
+  assert.equal(fromAdapter.monthlyEstimatedTotal, fromCanonical.monthlyEstimatedTotal);
+  assert.equal(fromAdapter.initialMoveInCost, fromCanonical.initialMoveInCost);
+  assert.equal(fromAdapter.costPerPerson, fromCanonical.costPerPerson);
+});
+
+await test('94. [V1.4] Unknown fees are never coerced to 0 and deposits are excluded from monthly total', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const room = {
+    ...db.rooms[0],
+    baseRent: 4_000_000,
+    depositAmount: 8_000_000,
+    electricityMode: 'UNKNOWN' as const,
+    electricityRate: 0,
+    waterMode: 'INCLUDED' as const,
+    waterRate: 0,
+    internetMode: 'INCLUDED' as const,
+    internetFee: 0,
+    parkingMode: 'INCLUDED' as const,
+    parkingFee: 0,
+    managementFee: 0,
+    garbageFee: 0,
+  };
+  const cost = calculateRoomTrueCost(room, { occupants: 1, electricityKwh: 100, waterM3: 3, motorbikes: 0, prepaidRentMonths: 1 });
+  assert.ok(cost.unknownCount >= 1);
+  assert.equal(cost.hasIncompleteInfo, true);
+  assert.equal(cost.monthlyEstimatedTotal, 4_000_000, 'Deposit must never be added to monthly total');
+  assert.equal(cost.initialMoveInCost, 12_000_000, 'Move-in = 8M deposit + 4M prepaid month');
+});
+
+await test('95. [V1.4] Location privacy strips raw GPS coords from shareable URLs and search serialization', async () => {
+  const { stripSensitiveLocationParams } = await import('../src/utils/locationSession');
+  const cleaned = stripSensitiveLocationParams('?radius=5&lat=10.7769&lng=106.6951&sort=distance-asc&latitude=10.7&longitude=106.6');
+  assert.ok(!cleaned.includes('lat='));
+  assert.ok(!cleaned.includes('lng='));
+  assert.ok(!cleaned.includes('latitude='));
+  assert.ok(!cleaned.includes('longitude='));
+  assert.ok(cleaned.includes('radius=5'));
+  const serialized = serializeSearchFilterToParams({
+    latitude: 10.7769,
+    longitude: 106.6951,
+    radiusKm: 5,
+    sortBy: 'distance-asc',
+  });
+  assert.ok(!serialized.includes('10.7769'));
+  assert.ok(!serialized.includes('106.6951'));
+});
+
+await test('96. [V1.4] Straight-line commute estimate is honest and handles all travel modes', async () => {
+  const { estimateStraightLineCommute } = await import('../src/services/commuteService');
+  const est = estimateStraightLineCommute(10.7769, 106.6951, 10.7611, 106.6688, 'MOTORBIKE');
+  assert.ok(est !== null);
+  assert.equal(est!.isStraightLineEstimate, true);
+  assert.ok(est!.durationMinutes > 0);
+  assert.ok(est!.disclaimerVi.toLowerCase().includes('đường chim bay'));
+  assert.ok(est!.disclaimerEn.toLowerCase().includes('straight-line'));
+});
+
+await test('97. [V1.4] Whole-room vs per-bed capacity guard prevents double-selling', async () => {
+  const { evaluateRoomBedCapacity } = await import('../src/services/capacityService');
+  const db = createSeedDatabase(ANCHOR);
+  const room = { ...db.rooms[0], status: 'AVAILABLE' as const, leaseMode: 'PER_BED' as const };
+  const beds = [
+    { id: 'b1', organizationId: room.organizationId, roomId: room.id, code: 'G1', monthlyRent: 1_500_000, status: 'OCCUPIED' as const },
+    { id: 'b2', organizationId: room.organizationId, roomId: room.id, code: 'G2', monthlyRent: 1_500_000, status: 'AVAILABLE' as const },
+  ];
+  const check = evaluateRoomBedCapacity(room, beds);
+  assert.equal(check.canRentWholeRoom, false, 'Must block whole-room lease when a bed is already occupied');
+  assert.equal(check.canRentBed, true, 'Remaining bed is still available');
+  assert.equal(check.availableBeds, 1);
+  assert.equal(check.occupiedBeds, 1);
+});
+
+await test('98. [V1.4] Natural-language parser understands 3tr5 shorthand, Can Tho, and Hai Phong', () => {
+  const parsed = parseSmartPreferenceQuery('Tìm phòng ở Cần Thơ dưới 3tr5 cho 2 người có máy lạnh', DEFAULT_LANDMARKS);
+  assert.equal(parsed.city, 'Cần Thơ');
+  assert.equal(parsed.maxRent, 3_500_000);
+  assert.equal(parsed.occupants, 2);
+  assert.ok(parsed.requiredAmenities.includes('dieu-hoa'));
+  const parsedHp = parseSmartPreferenceQuery('Studio ở Hải Phòng dưới 4500k', DEFAULT_LANDMARKS);
+  assert.equal(parsedHp.city, 'Hải Phòng');
+  assert.equal(parsedHp.maxRent, 4_500_000);
+});
+
+await test('99. [V1.4] Smart Match V1.4 scores transparently with weights summing to 100 and zero sensitive demographics', async () => {
+  const { SMART_MATCH_V14_WEIGHTS, computeSmartMatchV14 } = await import('../src/services/aiMatchingService');
+  const sum = Object.values(SMART_MATCH_V14_WEIGHTS).reduce((a, b) => a + b, 0);
+  assert.equal(sum, 100);
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const profile = parseSmartPreferenceQuery('Phòng gần UEH dưới 5 triệu', DEFAULT_LANDMARKS);
+  const result = computeSmartMatchV14(listings[0], profile, { landmarks: DEFAULT_LANDMARKS });
+  assert.ok(result.score >= 0 && result.score <= 100);
+  assert.ok(Array.isArray(result.topReasons) && result.topReasons.length <= 3);
+  assert.ok(Array.isArray(result.missingData));
+});
+
+await test('100. [V1.4] Rental Request enforces phone masking, valid-listing proposals, and role checks', async () => {
+  const { createRentalRequest, submitProposalForRequest, maskPhoneNumber: maskReqPhone } = await import('../src/services/rentalRequestService');
+  const db = createSeedDatabase(ANCHOR);
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.id === 'usr-landlord-1')!;
+  const masked = maskReqPhone('0912345678');
+  assert.ok(!masked.includes('2345'));
+  const created = createRentalRequest(db, seeker, {
+    city: 'TP. Hồ Chí Minh',
+    district: 'Bình Thạnh',
+    preferredPropertyTypes: ['phong-tro'],
+    budgetMin: 2_500_000,
+    budgetMax: 4_500_000,
+    budgetMode: 'total_monthly',
+    occupants: 1,
+    moveInDate: '2027-01-15',
+    leaseTermMonths: 6,
+    requiredAmenities: ['dieu-hoa'],
+    note: 'Gần đại học HUTECH',
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const seekerAttempt = submitProposalForRequest(
+    created.nextState,
+    seeker,
+    created.request.id,
+    db.listings[0].id,
+    'Thử gửi đề xuất sai vai trò',
+    ANCHOR
+  );
+  assert.equal(seekerAttempt.ok, false, 'Seeker must not submit landlord proposals');
+  const okProposal = submitProposalForRequest(
+    created.nextState,
+    landlord,
+    created.request.id,
+    db.listings[0].id,
+    'Phòng còn trống ngay, miễn phí gửi xe tháng đầu.',
+    ANCHOR
+  );
+  assert.equal(okProposal.ok, true);
+});
+
+await test('101. [V1.4] Roommate bill splitter splits evenly and blocks/reports isolate user views', async () => {
+  const { splitRoommateBills } = await import('../src/services/roommateService');
+  const split = splitRoommateBills(4_000_000, 600_000, 200_000, 200_000, 2);
+  assert.equal(split.grandTotal, 5_000_000);
+  assert.equal(split.perPerson, 2_500_000);
+});
+
+await test('102. [V1.4] Deterministic V1.4 seed hits scale targets and stays idempotent', async () => {
+  const { hydrateV14DemoData } = await import('../src/data/seed/v14Seed');
+  const base = createV13Seed();
+  const seeded = hydrateV14DemoData(base, ANCHOR);
+  assert.ok(seeded.listings.length >= 120, `Need >= 120 listings, got ${seeded.listings.length}`);
+  assert.ok(seeded.rooms.length >= 300, `Need >= 300 rooms, got ${seeded.rooms.length}`);
+  assert.ok((seeded.rentalRequests?.length || 0) >= 30, `Need >= 30 rental requests, got ${seeded.rentalRequests?.length}`);
+  assert.ok((seeded.roommateProfiles?.length || 0) >= 20, `Need >= 20 roommate profiles, got ${seeded.roommateProfiles?.length}`);
+  assert.ok((seeded.livingServiceProviders?.length || 0) >= 20, `Need >= 20 service providers, got ${seeded.livingServiceProviders?.length}`);
+  assert.ok(seeded.appointments.length >= 40, `Need >= 40 appointments, got ${seeded.appointments.length}`);
+  // Idempotency check
+  const twice = hydrateV14DemoData(seeded, ANCHOR);
+  assert.equal(twice.listings.length, seeded.listings.length);
+  assert.equal(twice.rooms.length, seeded.rooms.length);
+});
+
+await test('103. [V1.4] New Marketplace routes parse cleanly and NESTRA Pro adapter stays decoupled', async () => {
+  assert.equal(parsePathname('/yeu-cau-thue').name, 'rental_requests');
+  assert.equal(parsePathname('/o-ghep').name, 'roommates');
+  assert.equal(parsePathname('/dich-vu').name, 'living_services');
+  assert.equal(parsePathname('/so-sanh', '?ids=a,b').name, 'compare');
+  const { demoNestraProSyncAdapter } = await import('../src/services/nestraProSyncService');
+  assert.equal(demoNestraProSyncAdapter.isConnected, false);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

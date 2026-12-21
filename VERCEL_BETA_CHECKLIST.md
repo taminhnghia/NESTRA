@@ -1,14 +1,18 @@
-# NESTRA — Vercel Beta Checklist (`https://nestra-jet-eight.vercel.app/`)
+# VERCEL_BETA_CHECKLIST.md
 
-- [x] Runs cleanly with **zero external env vars** (`APP_ENV=BETA`, `DATA_MODE=DEMO_LOCAL`, `COMMERCIAL_MODE=DISABLED`).
-- [x] Build command: `npm run build` · Output directory: `dist`.
-- [x] `vercel.json` excludes `/api/*`, `/assets/*`, `/sw.js`, `/manifest.webmanifest`, `/robots.txt`, `/sitemap.xml`, and files with extensions from SPA rewrite.
-- [x] Cache headers configured (`sw.js` no-cache, `index.html` no-cache, `/assets/*` immutable).
-- [x] `public/sw.js` updated to `nestra-static-v2.2.0-beta` (network-first HTML, NESTRA-only cache cleanup, never caches `/api/*` or private routes).
-- [x] Single-shot `vite:preloadError` reload recovery prevents `ChunkLoadError` loops on new deployments.
-- [x] `loadState` skeleton (`INITIALIZING` / `LOADING` / `READY` / `EMPTY` / `ERROR` + Retry) eliminates the `10 rooms → 130 rooms` and `0 partners` flash.
-- [x] New visitors default to `usr-seeker-1` (Guest/Seeker).
-- [x] `demoRepository.ts` preserves `schemaVersion >= SCHEMA_VERSION` so user edits survive refreshes across migrations.
-- [x] Beta banner shown: *"Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)"*.
-- [x] `noindex, nofollow` in `index.html` + `public/robots.txt` (`Disallow: /`) prevent indexing sample listings.
-- [x] Verify deep-link refresh on Vercel Preview before promoting to `nestra-jet-eight.vercel.app`.
+- **Version**: `3.0.0-beta.1`
+- **Date**: `2026-12-21`
+- **Deployment URL**: `https://nestra-jet-eight.vercel.app/`
+- **Repository**: `https://github.com/taminhnghia/NESTRA.git`
+
+## Build & Config
+- [x] `npm run lint` (`tsc --noEmit`): 0 errors
+- [x] `npm test`: 200 / 200 PASS
+- [x] `npm run build` → `dist` output (`1.95s`, entry `494.60 kB` < `500 kB`)
+- [x] Zero third-party credentials required (`APP_ENV=BETA`, `DATA_MODE=DEMO_LOCAL`, `COMMERCIAL_MODE=DISABLED`)
+- [x] SPA fallback configured in `vercel.json`
+- [x] `/sw.js` served `no-cache, no-store, must-revalidate`, cache key `v3.0.0-beta.1`
+- [x] `noindex` active (`ALLOW_INDEXING=false`)
+- [x] Public build metadata visible in Footer & Admin header (`version`, `commitSha`, `dataMode`)
+- [ ] Run Playwright E2E against Preview URL (`tests/e2e/nestra-beta.spec.ts`)
+- [ ] Confirm live Vercel deployment matches latest GitHub push

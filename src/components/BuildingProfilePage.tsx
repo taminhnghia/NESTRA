@@ -145,14 +145,34 @@ export function BuildingProfilePage({
               'For privacy, only room codes and public availability are shown — tenant names, schedules, door codes, and cameras are never exposed.'
             )}
           </p>
-          <div className="pt-2 flex flex-wrap gap-6 text-sm">
+          <div className="pt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">
             <div>
               <span className="text-[#64748B] block text-xs">{tr('Tổng số phòng', 'Total units')}</span>
               <strong className="tabular-nums text-[#0F172A]">{buildingRooms.length}</strong>
             </div>
             <div>
-              <span className="text-[#64748B] block text-xs">{tr('Đang còn trống', 'Available now')}</span>
+              <span className="text-[#64748B] block text-xs">{tr('Đang trống', 'Available')}</span>
               <strong className="tabular-nums text-[#007F64]">{availableCount}</strong>
+            </div>
+            <div>
+              <span className="text-[#64748B] block text-xs">{tr('Sắp trống', 'Available soon')}</span>
+              <strong className="tabular-nums text-blue-700">{buildingRooms.filter((r) => r.status === 'AVAILABLE_SOON').length}</strong>
+            </div>
+            <div>
+              <span className="text-[#64748B] block text-xs">{tr('Đã đặt / Giữ', 'Reserved')}</span>
+              <strong className="tabular-nums text-amber-700">{buildingRooms.filter((r) => r.status === 'RESERVED').length}</strong>
+            </div>
+            <div>
+              <span className="text-[#64748B] block text-xs">{tr('Đang thuê', 'Occupied')}</span>
+              <strong className="tabular-nums text-slate-700">{buildingRooms.filter((r) => r.status === 'OCCUPIED').length}</strong>
+            </div>
+            <div>
+              <span className="text-[#64748B] block text-xs">{tr('Bảo trì', 'Maintenance')}</span>
+              <strong className="tabular-nums text-orange-700">{buildingRooms.filter((r) => r.status === 'MAINTENANCE').length}</strong>
+            </div>
+            <div>
+              <span className="text-[#64748B] block text-xs">{tr('Tạm ngừng', 'Inactive')}</span>
+              <strong className="tabular-nums text-slate-500">{buildingRooms.filter((r) => r.status === 'INACTIVE').length}</strong>
             </div>
             <div>
               <span className="text-[#64748B] block text-xs">{tr('Số tầng', 'Floors')}</span>

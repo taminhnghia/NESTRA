@@ -5,7 +5,21 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8')) as { version: string };
+  const commitSha = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || 'local').slice(0, 7);
+  const buildTime = new Date().toISOString();
+  const buildMeta = {
+    version: pkg.version,
+    buildId: `${pkg.version}-${commitSha}-${buildTime.slice(0, 10)}`,
+    commitSha,
+    buildTime,
+    dataMode: (process.env.VITE_DATA_MODE || 'DEMO_LOCAL').toUpperCase(),
+  };
+
   return {
+    define: {
+      __NESTRA_BUILD_META__: JSON.stringify(buildMeta),
+    },
     plugins: [
       react(),
       tailwindcss(),

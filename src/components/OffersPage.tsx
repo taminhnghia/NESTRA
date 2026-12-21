@@ -409,7 +409,7 @@ export function OffersPage({
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         excludeLandlordUserId={currentUser.id}
-        selectedListingIds={listingId ? [listingId] : []}
+        selectedSelections={listingId && roomId ? [{ listingId, roomId, visitType: 'ROOM_VISIT' }] : []}
         onConfirm={(picks) => {
           const first = picks[0];
           if (first) {

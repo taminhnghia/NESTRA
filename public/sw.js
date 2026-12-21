@@ -1,9 +1,9 @@
-/* NESTRA Service Worker V2.9.0-beta — Safe static caching only.
+/* NESTRA Service Worker V3.0.0-beta.1 — Safe static caching only.
  * NEVER caches /api/*, account records, contracts, invoices, or external map tiles.
  * Only cleans caches owned by NESTRA ('nestra-' prefix).
  */
 const CACHE_PREFIX = 'nestra-static-';
-const CACHE_VERSION = 'v2.9.0-beta';
+const CACHE_VERSION = 'v3.0.0-beta.1';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 const SHELL_ASSETS = [
@@ -53,7 +53,10 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/admin') ||
     url.pathname.startsWith('/tin-nhan') ||
-    url.pathname.startsWith('/ho-so-thue')
+    url.pathname.startsWith('/ho-so-thue') ||
+    url.pathname.startsWith('/de-nghi-gia') ||
+    url.pathname.startsWith('/nhom-tim-nha') ||
+    url.pathname.startsWith('/ho-tro')
   ) {
     return;
   }

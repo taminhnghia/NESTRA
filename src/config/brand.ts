@@ -2,7 +2,7 @@ export const BRAND = {
   name: 'NESTRA',
   shortName: 'NESTRA',
   slug: 'nestra',
-  version: '2.9.0',
+  version: '3.0.0-beta.1',
   productNameEn: 'NESTRA – Smart Rental Marketplace & Living Ecosystem',
   productNameVi: 'Nền tảng kết nối tìm thuê nhà thông minh',
   taglineEn: 'Smarter Homes. Better Living.',
@@ -12,9 +12,9 @@ export const BRAND = {
   seoTitle: 'NESTRA – Tìm đúng nơi ở. Sống đúng chất bạn.',
   seoDescription:
     'Khám phá phòng trọ, căn hộ mini, studio, nhà nguyên căn, ở ghép và dịch vụ đời sống minh bạch chi phí tại TP. HCM, Hà Nội, Đà Nẵng, Cần Thơ, Hải Phòng và Huế.',
-  supportEmail: 'hotro@nestra.vn',
-  hotline: '1900 6868',
-  websiteUrl: 'https://nestra.vn',
+  supportEmail: 'demo-support@nestra.local',
+  hotline: 'Liên hệ hỗ trợ trong app (Beta)',
+  websiteUrl: 'https://nestra-jet-eight.vercel.app',
   copyright: '© 2026 NESTRA. Nền tảng tìm thuê và quản lý nhà ở thông minh.',
   footerSummary:
     'Nền tảng tìm thuê và quản lý nhà ở thông minh, kết nối trực tiếp người thuê với chủ nhà minh bạch và xác thực thực tế tại Việt Nam.',

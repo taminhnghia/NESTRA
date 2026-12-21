@@ -23,6 +23,7 @@ import { Toast } from './components/Toast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { BRAND } from './config/brand';
+import { getPublicBuildMetadata } from './config/runtimeConfig';
 import type { GuideTopic } from './data/guideContent';
 import type { AmenityKey, AutoSearchAlert, RentalCategory, RentalListing } from './types/rental';
 import type { Landmark, MarketplaceListingView, SearchFilter, SearchSortOption } from './types/domain';
@@ -237,6 +238,79 @@ function NestraShell() {
 
   const listingsRef = useRef<HTMLElement>(null);
   const [swUpdateWorker, setSwUpdateWorker] = useState<ServiceWorker | null>(null);
+  const [swUpdating, setSwUpdating] = useState(false);
+  const swReloadedRef = useRef(false);
+  const swCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      swCleanupRef.current?.();
+      swCleanupRef.current = null;
+    };
+  }, []);
+
+  const handleApplySwUpdate = () => {
+    if (!swUpdateWorker || swUpdating) return;
+    if (!('serviceWorker' in navigator)) {
+      setSwUpdateWorker(null);
+      return;
+    }
+
+    // Check for unsaved visible form inputs before triggering reload
+    const hasActiveInput = Boolean(
+      document.querySelector('form textarea:not([value=""]), input[type="text"]:focus, textarea:focus')
+    );
+    if (hasActiveInput) {
+      showToast(
+        lang === 'en'
+          ? 'Please finish or save your active input before updating.'
+          : 'Vui lòng hoàn tất hoặc lưu nội dung đang nhập trước khi cập nhật.',
+        'info'
+      );
+      return;
+    }
+
+    setSwUpdating(true);
+    let timerId: number | undefined;
+    const cleanup = () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      swCleanupRef.current = null;
+    };
+    const triggerReloadOnce = () => {
+      if (swReloadedRef.current) return;
+      swReloadedRef.current = true;
+      cleanup();
+      window.location.reload();
+    };
+    const onControllerChange = () => {
+      triggerReloadOnce();
+    };
+
+    // Register listener BEFORE sending SKIP_WAITING
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    timerId = window.setTimeout(() => {
+      // Recovery timeout if worker does not trigger controllerchange within 4s
+      cleanup();
+      setSwUpdating(false);
+      setSwUpdateWorker(null);
+      showToast(
+        lang === 'en'
+          ? 'Update staged. Please refresh manually when convenient.'
+          : 'Phiên bản mới đã sẵn sàng. Vui lòng tải lại trang khi thuận tiện.',
+        'info'
+      );
+    }, 4000);
+    swCleanupRef.current = cleanup;
+
+    try {
+      swUpdateWorker.postMessage({ type: 'SKIP_WAITING' });
+    } catch {
+      cleanup();
+      setSwUpdating(false);
+      setSwUpdateWorker(null);
+    }
+  };
 
   const [route, setRoute] = useState<ParsedRoute>(() => {
     const legacyPath = resolveLegacyHash(window.location.hash);
@@ -1442,7 +1516,10 @@ function NestraShell() {
         </div>
         <div className="border-t border-white/10">
           <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-white/60">
-            <span>© 2026 {brandName} v{BRAND.version}. {lang === 'en' ? BRAND.productNameEn : BRAND.productNameVi}.</span>
+            <span>
+              © 2026 {brandName} v{getPublicBuildMetadata().version} ({getPublicBuildMetadata().commitSha} · {getPublicBuildMetadata().dataMode}).{' '}
+              {lang === 'en' ? BRAND.productNameEn : BRAND.productNameVi}.
+            </span>
             <span>{t.footerDemoNote}</span>
           </div>
         </div>
@@ -1519,21 +1596,25 @@ function NestraShell() {
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setSwUpdateWorker(null)}
-              className="rounded-lg border border-white/20 px-3 py-1.5 font-medium hover:bg-white/10 cursor-pointer"
+              disabled={swUpdating}
+              onClick={() => {
+                swCleanupRef.current?.();
+                setSwUpdating(false);
+                setSwUpdateWorker(null);
+              }}
+              className="rounded-lg border border-white/20 px-3 py-1.5 font-medium hover:bg-white/10 disabled:opacity-50 cursor-pointer"
             >
               {lang === 'en' ? 'Later' : 'Để sau'}
             </button>
             <button
               type="button"
-              onClick={() => {
-                swUpdateWorker.postMessage({ type: 'SKIP_WAITING' });
-                setSwUpdateWorker(null);
-                window.location.reload();
-              }}
-              className="rounded-lg bg-[#00A982] hover:bg-[#007F64] px-3 py-1.5 font-semibold cursor-pointer"
+              disabled={swUpdating}
+              onClick={handleApplySwUpdate}
+              className="rounded-lg bg-[#00A982] hover:bg-[#007F64] disabled:opacity-60 px-3 py-1.5 font-semibold cursor-pointer"
             >
-              {lang === 'en' ? 'Update now' : 'Cập nhật ngay'}
+              {swUpdating
+                ? lang === 'en' ? 'Updating...' : 'Đang cập nhật...'
+                : lang === 'en' ? 'Update now' : 'Cập nhật ngay'}
             </button>
           </div>
         </div>

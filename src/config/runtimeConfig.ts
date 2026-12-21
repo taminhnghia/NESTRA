@@ -106,3 +106,39 @@ export function getClientRuntimeStatus(storageBackend: string = 'indexeddb'): Sy
     lastUpdatedAt: new Date().toISOString(),
   };
 }
+
+export interface PublicBuildMetadata {
+  version: string;
+  buildId: string;
+  commitSha: string;
+  buildTime: string;
+  dataMode: string;
+  appEnv: AppEnvMode;
+}
+
+declare const __NESTRA_BUILD_META__:
+  | {
+      version: string;
+      buildId: string;
+      commitSha: string;
+      buildTime: string;
+      dataMode: string;
+    }
+  | undefined;
+
+/**
+ * Safe public build metadata for comparing GitHub HEAD vs Vercel deployment.
+ * Contains zero secrets or internal endpoints.
+ */
+export function getPublicBuildMetadata(): PublicBuildMetadata {
+  const op = getOperatingMode();
+  const injected = typeof __NESTRA_BUILD_META__ !== 'undefined' ? __NESTRA_BUILD_META__ : undefined;
+  return {
+    version: injected?.version || BRAND.version,
+    buildId: injected?.buildId || `${BRAND.version}-runtime`,
+    commitSha: injected?.commitSha || 'local',
+    buildTime: injected?.buildTime || '',
+    dataMode: injected?.dataMode || op.DATA_MODE,
+    appEnv: op.APP_ENV,
+  };
+}

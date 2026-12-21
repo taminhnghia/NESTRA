@@ -1,9 +1,29 @@
-import { useMemo, useState } from 'react';
-import { Search, X, Check } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Search, X, Check, Building2 } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatMonthlyRentLocalized, getLocalizedDistrict, getLocalizedListingTitle } from '../i18n/content';
 import { getAvailableSelectionsForListing } from '../services/rentalSelectionService';
+import type { TourSelectionInput, TourStopVisitType } from '../types/v29';
+
+export interface ResolvedTourPick extends TourSelectionInput {
+  selectionId: string;
+  listingId: string;
+  buildingId?: string;
+  roomId: string;
+  bedId?: string;
+  visitType: TourStopVisitType;
+}
+
+export function buildSelectionKey(sel: {
+  visitType?: TourStopVisitType;
+  listingId: string;
+  roomId?: string;
+  bedId?: string;
+}): string {
+  const visitType = sel.visitType || 'ROOM_VISIT';
+  return `${visitType}:${sel.listingId}:${sel.roomId || 'BUILDING'}:${sel.bedId || ''}`;
+}
 
 interface ListingPickerModalProps {
   open: boolean;
@@ -11,9 +31,13 @@ interface ListingPickerModalProps {
   title?: string;
   multiSelect?: boolean;
   maxSelection?: number;
+  allowBuildingVisit?: boolean;
   excludeLandlordUserId?: string;
-  selectedListingIds: string[];
-  onConfirm: (selections: { listingId: string; roomId: string }[]) => void;
+  /** Preferred V3.0 explicit multi-room selection list (preserves multiple rooms per listing). */
+  selectedSelections?: TourSelectionInput[];
+  /** Legacy fallback only when callers do not pass selectedSelections. */
+  selectedListingIds?: string[];
+  onConfirm: (selections: ResolvedTourPick[]) => void;
 }
 
 const PAGE_SIZE = 20;
@@ -24,7 +48,9 @@ export function ListingPickerModal({
   title,
   multiSelect = false,
   maxSelection = 10,
+  allowBuildingVisit = false,
   excludeLandlordUserId,
+  selectedSelections,
   selectedListingIds,
   onConfirm,
 }: ListingPickerModalProps) {
@@ -34,14 +60,53 @@ export function ListingPickerModal({
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'ALL' | 'AVAILABLE' | 'SAVED' | 'VIEWED'>('AVAILABLE');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [picked, setPicked] = useState<Map<string, string>>(() => {
-    const map = new Map<string, string>();
-    for (const id of selectedListingIds) {
-      const lu = db.listingUnits.find((u) => u.listingId === id);
-      if (lu) map.set(id, lu.roomId);
+
+  const hydratePickedMap = (): Map<string, ResolvedTourPick> => {
+    const map = new Map<string, ResolvedTourPick>();
+    if (selectedSelections && selectedSelections.length > 0) {
+      for (const s of selectedSelections) {
+        const visitType: TourStopVisitType = s.visitType || 'ROOM_VISIT';
+        const listing = db.listings.find((l) => l.id === s.listingId);
+        const key = buildSelectionKey({ ...s, visitType });
+        map.set(key, {
+          selectionId: key,
+          listingId: s.listingId,
+          buildingId: listing?.buildingId,
+          roomId: s.roomId || '',
+          bedId: s.bedId,
+          visitType,
+        });
+      }
+      return map;
+    }
+    if (selectedListingIds && selectedListingIds.length > 0) {
+      for (const id of selectedListingIds) {
+        const listing = db.listings.find((l) => l.id === id);
+        const lu = db.listingUnits.find((u) => u.listingId === id);
+        if (lu) {
+          const key = buildSelectionKey({ visitType: 'ROOM_VISIT', listingId: id, roomId: lu.roomId });
+          map.set(key, {
+            selectionId: key,
+            listingId: id,
+            buildingId: listing?.buildingId,
+            roomId: lu.roomId,
+            visitType: 'ROOM_VISIT',
+          });
+        }
+      }
     }
     return map;
-  });
+  };
+
+  const [picked, setPicked] = useState<Map<string, ResolvedTourPick>>(hydratePickedMap);
+
+  // Sync map whenever modal opens so reopening never loses or overwrites explicit multi-room selections
+  useEffect(() => {
+    if (open) {
+      setPicked(hydratePickedMap());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, selectedSelections, selectedListingIds]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -69,18 +134,46 @@ export function ListingPickerModal({
   const pageItems = filtered.slice(0, visibleCount);
   const remaining = Math.max(0, filtered.length - visibleCount);
 
-  const togglePick = (listingId: string, roomId: string) => {
+  const togglePick = (pick: {
+    listingId: string;
+    buildingId?: string;
+    roomId: string;
+    bedId?: string;
+    visitType?: TourStopVisitType;
+  }) => {
+    const visitType: TourStopVisitType = pick.visitType || 'ROOM_VISIT';
+    const key = buildSelectionKey({
+      visitType,
+      listingId: pick.listingId,
+      roomId: pick.roomId,
+      bedId: pick.bedId,
+    });
+
     setPicked((prev) => {
       const next = new Map(prev);
       if (multiSelect) {
-        if (next.has(listingId)) {
-          next.delete(listingId);
+        if (next.has(key)) {
+          next.delete(key);
         } else if (next.size < maxSelection) {
-          next.set(listingId, roomId);
+          next.set(key, {
+            selectionId: key,
+            listingId: pick.listingId,
+            buildingId: pick.buildingId,
+            roomId: pick.roomId,
+            bedId: pick.bedId,
+            visitType,
+          });
         }
       } else {
         next.clear();
-        next.set(listingId, roomId);
+        next.set(key, {
+          selectionId: key,
+          listingId: pick.listingId,
+          buildingId: pick.buildingId,
+          roomId: pick.roomId,
+          bedId: pick.bedId,
+          visitType,
+        });
       }
       return next;
     });
@@ -101,10 +194,18 @@ export function ListingPickerModal({
               {title || tr('Chọn phòng cụ thể', 'Select listing & room')}
             </h2>
             <p className="text-xs text-slate-500">
-              {tr(`Tìm thấy ${filtered.length} tin đăng phù hợp (không giới hạn 15–20 tin).`, `${filtered.length} matching listings (unbounded search).`)}
+              {tr(
+                `Tìm thấy ${filtered.length} tin đăng phù hợp (hỗ trợ chọn nhiều phòng trong cùng một tin).`,
+                `${filtered.length} matching listings (multi-room per listing supported).`
+              )}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 hover:bg-slate-100 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={tr('Đóng', 'Close')}
+            className="rounded-lg p-1.5 hover:bg-slate-100 cursor-pointer"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -154,56 +255,124 @@ export function ListingPickerModal({
           ) : (
             pageItems.map((item) => {
               const selections = getAvailableSelectionsForListing(db, item.id);
-              const selectedRoomId = picked.get(item.id);
-              const isSelected = Boolean(selectedRoomId);
-              const defaultRoomId = selectedRoomId || selections.find((s) => s.available)?.selection.roomId || item.roomId;
+              const picksForListing = Array.from(picked.values()).filter((p) => p.listingId === item.id);
+              const isAnySelected = picksForListing.length > 0;
+              const buildingVisitKey = buildSelectionKey({
+                visitType: 'BUILDING_VISIT',
+                listingId: item.id,
+                roomId: '',
+              });
+              const isBuildingPicked = picked.has(buildingVisitKey);
+              const firstAvailableRoomId = selections.find((s) => s.available)?.selection.roomId || item.roomId;
 
               return (
                 <div key={item.id} className="py-3 flex flex-col gap-2">
                   <div className="flex items-start justify-between gap-3">
                     <button
                       type="button"
-                      onClick={() => togglePick(item.id, defaultRoomId)}
+                      onClick={() => {
+                        if (selections.length > 1 && picksForListing.length > 0) {
+                          // If multi-room listing already has explicit rooms picked, toggle primary room only
+                          togglePick({
+                            listingId: item.id,
+                            buildingId: item.buildingId,
+                            roomId: firstAvailableRoomId,
+                            visitType: 'ROOM_VISIT',
+                          });
+                        } else {
+                          togglePick({
+                            listingId: item.id,
+                            buildingId: item.buildingId,
+                            roomId: firstAvailableRoomId,
+                            visitType: 'ROOM_VISIT',
+                          });
+                        }
+                      }}
                       className="flex-1 text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-2">
                         <span
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                            isSelected ? 'border-brand-primary bg-brand-primary text-white' : 'border-slate-300 bg-white'
+                            isAnySelected ? 'border-brand-primary bg-brand-primary text-white' : 'border-slate-300 bg-white'
                           }`}
                         >
-                          {isSelected && <Check className="h-3.5 w-3.5" />}
+                          {isAnySelected && <Check className="h-3.5 w-3.5" />}
                         </span>
                         <span className="text-sm font-bold text-slate-900">
                           {getLocalizedListingTitle(item.id, item.title, lang)}
                         </span>
+                        {picksForListing.length > 1 && (
+                          <span className="rounded bg-[#E5F8F2] px-1.5 py-0.5 text-[10px] font-bold text-[#007F64]">
+                            {tr(`${picksForListing.length} phòng`, `${picksForListing.length} units`)}
+                          </span>
+                        )}
                       </div>
                       <p className="ml-7 mt-0.5 text-[11px] text-slate-500">
                         {item.buildingName} • {getLocalizedDistrict(item.district, lang)} • {item.landlordName} •{' '}
                         <strong className="text-emerald-700">{formatMonthlyRentLocalized(item.price, lang)}</strong>
                       </p>
                     </button>
+
+                    {allowBuildingVisit && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          togglePick({
+                            listingId: item.id,
+                            buildingId: item.buildingId,
+                            roomId: '',
+                            visitType: 'BUILDING_VISIT',
+                          })
+                        }
+                        className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                          isBuildingPicked
+                            ? 'border-[#102A43] bg-[#102A43] text-white'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
+                        }`}
+                      >
+                        <Building2 className="h-3 w-3" />
+                        {tr('Xem tòa nhà', 'Building visit')}
+                      </button>
+                    )}
                   </div>
 
-                  {/* Explicit room picker when listing has multiple units */}
+                  {/* Explicit multi-room selector keyed by visitType:listingId:roomId:bedId */}
                   {selections.length > 1 && (
                     <div className="ml-7 flex flex-wrap gap-1.5">
-                      {selections.map((opt) => (
-                        <button
-                          key={`${opt.selection.roomId}-${opt.selection.bedId || ''}`}
-                          type="button"
-                          disabled={!opt.available}
-                          onClick={() => togglePick(item.id, opt.selection.roomId)}
-                          className={`rounded-lg border px-2 py-1 text-[10px] font-semibold cursor-pointer disabled:opacity-40 ${
-                            selectedRoomId === opt.selection.roomId
-                              ? 'border-brand-primary bg-emerald-50 text-emerald-800'
-                              : 'border-slate-200 bg-white text-slate-600'
-                          }`}
-                        >
-                          {opt.roomCode}
-                          {opt.bedCode ? `/${opt.bedCode}` : ''} • {opt.area}m² ({formatMonthlyRentLocalized(opt.baseRent, lang)})
-                        </button>
-                      ))}
+                      {selections.map((opt) => {
+                        const optKey = buildSelectionKey({
+                          visitType: 'ROOM_VISIT',
+                          listingId: item.id,
+                          roomId: opt.selection.roomId,
+                          bedId: opt.selection.bedId,
+                        });
+                        const isOptPicked = picked.has(optKey);
+                        return (
+                          <button
+                            key={optKey}
+                            type="button"
+                            disabled={!opt.available && !isOptPicked}
+                            onClick={() =>
+                              togglePick({
+                                listingId: item.id,
+                                buildingId: item.buildingId,
+                                roomId: opt.selection.roomId,
+                                bedId: opt.selection.bedId,
+                                visitType: 'ROOM_VISIT',
+                              })
+                            }
+                            className={`rounded-lg border px-2 py-1 text-[10px] font-semibold cursor-pointer disabled:opacity-40 ${
+                              isOptPicked
+                                ? 'border-brand-primary bg-emerald-50 text-emerald-800'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-[#00A982]'
+                            }`}
+                          >
+                            {isOptPicked ? '✓ ' : ''}
+                            {opt.roomCode}
+                            {opt.bedCode ? `/${opt.bedCode}` : ''} • {opt.area}m² ({formatMonthlyRentLocalized(opt.baseRent, lang)})
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -240,8 +409,7 @@ export function ListingPickerModal({
               type="button"
               disabled={picked.size === 0}
               onClick={() => {
-                const list = Array.from(picked.entries()).map(([listingId, roomId]) => ({ listingId, roomId }));
-                onConfirm(list);
+                onConfirm(Array.from(picked.values()));
                 onClose();
               }}
               className="rounded-xl bg-brand-primary px-4 py-2 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"

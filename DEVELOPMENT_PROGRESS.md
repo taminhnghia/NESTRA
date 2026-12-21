@@ -1,24 +1,30 @@
-# NESTRA Development Progress
+# DEVELOPMENT_PROGRESS.md
 
-- **Current Version**: `2.2.0` (`DEMO_LOCAL` default mode)
-- **Schema Version**: `7` (`migrationV22.ts`, idempotent upgrade from V1.0–V1.6)
-- **Tests**: `174 / 174 PASS` (`npm test`)
-- **TypeScript**: `0 errors` (`npm run lint`)
-- **Build**: `PASS` (`npm run build`, entry chunk `466.45 kB` < `500 kB`)
+- **Project**: NESTRA (`nestra-platform`)
+- **Current Version**: `3.0.0-beta.1`
+- **Previous Version**: `2.9.0`
+- **Date**: `2026-12-21`
+- **Operating Policy**: `APP_ENV=BETA` · `DATA_MODE=DEMO_LOCAL` · `AUTH_MODE=DEMO` · `PAYMENT_MODE=SANDBOX` · `AI_MODE=LOCAL` · `NOTIFICATION_MODE=IN_APP` · `MAP_MODE=LEAFLET` · `NESTRA_PRO_MODE=MOCK` · `COMMERCIAL_MODE=DISABLED`
 
-## Completed Milestones
-1. **V1.0–V1.5**: Marketplace core, GIS smart map, True Cost Engine, Rental Requests, Roommates, Living Services, Chat, Offers, Tour V1.5, Commute, Passport, Move-In Checklist.
-2. **V1.6**: Connected Rental Marketplace & Multi-User Foundation (`rentalSelectionService`, Passport audit logs, Tour unification, Universal Workspace Switcher, Live 12-stage Pipeline, Listing Quality Score, Analytics, Notification 14 groups).
-3. **V1.7**: Deployment Environment separation, Auth provider readiness honesty, Profile/Privacy/Deactivation & Workspace Invitations, Multi-User org isolation & idempotency guard.
-4. **V1.8**: Operator Profile (`/don-vi-van-hanh/:slug`), Broker Agency Profile (`/cong-ty-moi-gioi/:slug`), Partner Center (`/doi-tac`), `ListingDistributionGrant` lifecycle/expiration/revocation enforcement, Partner Application state machine (no auto-verification badge).
-5. **V1.9**: Configurable Subscription Plans (`FREE`→`ENTERPRISE`, demo pricing), Entitlement Engine, Transparent Promotion eligibility, Idempotent Sandbox Checkout, Payment Webhook verification guard (`/api/payments/webhook` + `processVerifiedPaymentWebhook`), Affiliate attribution/dedupe/reversal, separated Demo vs Real revenue.
-6. **V2.0**: True Cost V2 (`estimatedMovingCost`, `estimatedMonthlyCommuteCost`, `cashPreparedToday` vs `monthlyConsumedLivingCost`), Multi-Journey Workspace (`RentalJourneyInstance`), Smart Alerts (`smartAlertService`, local evaluation disclaimer).
-7. **V2.1**: Partner Service Offerings, Moving Assistant prep cost estimator, NESTRA Pro Sync Bridge v2.1.0 (versioned mock contract, forbidden-fields filter blocking CCCD/smart locks/debt ledger, idempotent sync, conflict resolver, consent-gated referral lead).
-8. **V2.2**: 6-state Moderation Cases (no auto-confirmation from 1 report), Master Data Center (duplicate guard, versioning, JSON export), SEO hardening (`buildRobotsTxt`, private route exclusion, demo listing exclusion from JSON-LD), Admin V2.2 Operations Panel.
+## Completed Release Phases
+- **V1.0–V1.6**: Marketplace search, Leaflet maps, True Cost engine, Booking/Chat/Offer flow, Host/Owner/Broker/Operator portals, unified Tour Planner.
+- **V1.7–V2.2**: Multi-role workspaces, Sandbox commercial architecture, Smart Alerts, Moving Assistant, Moderation & Master Data, SEO `noindex` guards.
+- **V2.3–V2.9**: Universal Favorites, Availability Calendar & Flexible Rental, Group Cost Splitter (exact VND), Corporate Multi-Room Quotes, Decision Center, Bulk Room Generator (40 rooms), Support & Beta Feedback, QA Center.
+- **Brand & UX Upgrade**: Balanced symmetrical SVG/PNG logo, avatar, favicon, PWA icons, 1200×630 OG thumbnail, GPU-accelerated motion primitives, shimmer skeletons, lazy image decoding.
+- **V3.0.0-beta.1 (Stabilization & Acceptance)**:
+  - **BATCH 02**: Fixed multi-room Tour Planner selections end-to-end (`ListingPickerModal` keyed by `visitType:listingId:roomId:bedId`, `TourPlannerV15Page` passes explicit `selections[]`, `OffersPage` updated, `tourService` avoids legacy map overwrite).
+  - **BATCH 03**: Converted `importBackupJson` to async `Promise<ImportResult>`, guarded `commitDbState` during import/reset lock, updated `AdminPortalPage` to await & show real progress/errors/warnings.
+  - **BATCH 04**: Hardened Service Worker update lifecycle (`controllerchange` before `SKIP_WAITING`, 4s recovery timeout, reload-once guard, unsaved-input warning, bumped cache to `v3.0.0-beta.1`, excluded private routes).
+  - **BATCH 06**: Added `CategorySpecsSection` displaying tailored truthful specs per property category (Boarding Room, Apartment, Serviced Apartment, Whole House, Dorm/Co-living, Corporate multi-room).
+  - **BATCH 07**: Exposed full 6-status capacity breakdown in `BuildingProfilePage` verifying 40-room reconciliation with zero tenant PII.
+  - **BATCH 09**: Hardened `GroupRentalPage` & `groupRentalService` (outsiders cannot read/mutate groups, removed first-member voting fallback, added member removal with vote cleanup & budget recalculation, comments, and saved expense plans).
+  - **BATCH 16**: Created decoupled Playwright E2E spec suite at `tests/e2e/` (`BLOCKED` in container without Chromium; documented in `BROWSER_TEST_REPORT.md`).
+  - **BATCH 18**: Injected safe public build metadata (`version`, `buildId`, `commitSha`, `buildTime`, `dataMode`) in `vite.config.ts`, displayed in Footer & Admin header.
+  - **BATCH 19**: Reconciled all documentation to `3.0.0-beta.1` with 200/200 test results and 494.60 kB entry bundle.
 
-## Honest Pending Items for Live Production (`CONFIGURATION_REQUIRED`)
-- Live PostgreSQL execution of V1.6–V2.2 SQL migrations.
-- Live Firebase Auth + cross-device session sync in `CONNECTED` mode.
-- Real payment gateway HMAC webhook implementation (VNPay/MoMo/Stripe).
-- Outbound Email / SMS / Zalo notification providers.
-- Real NESTRA Pro production API connection (`DECOUPLED_INTERFACE_ONLY`).
+## Verification Snapshot
+- `npm run lint` (`tsc --noEmit`): **0 errors**
+- `npm test`: **200 / 200 PASS**
+- `npm run build`: **PASS (`1.95s`, entry `494.60 kB`, gzip `123.93 kB`)**
+- `npx tsx scripts/benchmark.ts`: 500 = `0.07 ms`, 2,000 = `0.10 ms`, 10,000 = `0.86 ms`
+- Browser E2E: **BLOCKED** (no Chromium binary in container)

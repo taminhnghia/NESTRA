@@ -394,7 +394,7 @@ export function addStopToTourItinerary(
       endTime: '18:00',
       travelMode: 'MOTORBIKE',
       listingIds: [listing.id],
-      roomSelections: { [listing.id]: room.id },
+      selections: [{ listingId: listing.id, roomId: room.id, bedId: bed?.id, visitType: 'ROOM_VISIT' }],
     },
     nowIso
   );

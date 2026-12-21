@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
   Check,
+  MessageSquare,
+  Save,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -12,11 +15,16 @@ import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { GroupVoteChoice } from '../types/domain';
 import {
+  addGroupComment,
   addMemberToGroup,
   calculateGroupCostSplit,
   castGroupVote,
   createRentalSearchGroup,
   detectGroupConflicts,
+  isGroupMember,
+  isGroupOwner,
+  removeMemberFromGroup,
+  updateGroupExpensePlan,
 } from '../services/groupRentalService';
 import { formatVND } from '../utils/format';
 
@@ -25,11 +33,15 @@ interface GroupRentalPageProps {
 }
 
 export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
-  const { db, currentUser, commitDbState } = useAppStore();
+  const { db, currentUser, commitDbState, showToast } = useAppStore();
   const { lang } = useLanguage();
   const isVi = lang === 'vi';
 
-  const groups = db.rentalSearchGroups || [];
+  const isAdmin = currentUser.role === 'admin' || currentUser.role === 'super_admin';
+  const groups = useMemo(
+    () => (db.rentalSearchGroups || []).filter((g) => isAdmin || isGroupMember(g, currentUser.id)),
+    [db.rentalSearchGroups, currentUser.id, isAdmin]
+  );
   const [selectedGroupId, setSelectedGroupId] = useState<string>(groups[0]?.id || '');
   const activeGroup = groups.find((g) => g.id === selectedGroupId) || groups[0];
 
@@ -37,6 +49,7 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
   const [memberName, setMemberName] = useState('');
   const [memberBudget, setMemberBudget] = useState(2500000);
   const [memberVehicles, setMemberVehicles] = useState(1);
+  const [commentText, setCommentText] = useState('');
 
   const [splitParkingSeparately, setSplitParkingSeparately] = useState(
     activeGroup?.expensePlan.splitParkingSeparately ?? true
@@ -47,6 +60,22 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
   const [internet, setInternet] = useState(activeGroup?.expensePlan.internet ?? 200000);
   const [parkingPerVehicle, setParkingPerVehicle] = useState(
     activeGroup?.expensePlan.parkingPerVehicle ?? 150000
+  );
+
+  // Keep expense splitter inputs synchronized when switching active group
+  useEffect(() => {
+    if (!activeGroup) return;
+    setSplitParkingSeparately(activeGroup.expensePlan.splitParkingSeparately);
+    setRent(activeGroup.expensePlan.rent);
+    setElectricity(activeGroup.expensePlan.electricity);
+    setWater(activeGroup.expensePlan.water);
+    setInternet(activeGroup.expensePlan.internet);
+    setParkingPerVehicle(activeGroup.expensePlan.parkingPerVehicle);
+  }, [activeGroup?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const currentMember = useMemo(
+    () => (activeGroup ? activeGroup.members.find((m) => m.userId === currentUser.id) : undefined),
+    [activeGroup, currentUser.id]
   );
 
   const splitResult = useMemo(() => {
@@ -84,32 +113,92 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
       commitDbState(res.nextState, isVi ? 'Đã tạo nhóm tìm nhà mới.' : 'Created new rental group.');
       setSelectedGroupId(res.group.id);
       setNewGroupName('');
+    } else {
+      showToast(res.error, 'info');
     }
   };
 
   const handleAddMember = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeGroup) return;
-    const res = addMemberToGroup(db, activeGroup.id, {
-      name: memberName,
-      vehicles: memberVehicles,
-      preference: {
-        maxBudgetPerPerson: memberBudget,
-        preferredDistricts: [],
-        maxCommuteMinutes: 30,
+    const res = addMemberToGroup(
+      db,
+      activeGroup.id,
+      {
+        name: memberName,
+        vehicles: memberVehicles,
+        preference: {
+          maxBudgetPerPerson: memberBudget,
+          preferredDistricts: [],
+          maxCommuteMinutes: 30,
+        },
       },
-    });
+      new Date().toISOString(),
+      currentUser.id
+    );
     if (res.ok) {
       commitDbState(res.nextState, isVi ? 'Đã thêm thành viên vào nhóm.' : 'Member added.');
       setMemberName('');
+    } else {
+      showToast(res.error, 'info');
+    }
+  };
+
+  const handleRemoveMember = (targetMemberId: string) => {
+    if (!activeGroup) return;
+    const res = removeMemberFromGroup(db, activeGroup.id, targetMemberId, currentUser.id);
+    if (res.ok) {
+      commitDbState(
+        res.nextState,
+        isVi
+          ? 'Đã cập nhật thành viên, ngân sách và tính lại bình chọn.'
+          : 'Member removed; budget, cost split and votes updated.'
+      );
+    } else {
+      showToast(res.error, 'info');
+    }
+  };
+
+  const handleSaveExpensePlan = () => {
+    if (!activeGroup) return;
+    const res = updateGroupExpensePlan(db, activeGroup.id, currentUser.id, {
+      splitParkingSeparately,
+      rent,
+      electricity,
+      water,
+      internet,
+      parkingPerVehicle,
+      otherShared: 0,
+    });
+    if (res.ok) {
+      commitDbState(res.nextState, isVi ? 'Đã lưu kế hoạch chia tiền nhóm.' : 'Saved group expense plan.');
+    } else {
+      showToast(res.error, 'info');
     }
   };
 
   const handleVote = (listingId: string, roomId: string, choice: GroupVoteChoice) => {
-    if (!activeGroup || activeGroup.members.length === 0) return;
-    const actor =
-      activeGroup.members.find((m) => m.userId === currentUser.id) || activeGroup.members[0];
-    const res = castGroupVote(db, activeGroup.id, actor.id, listingId, roomId, choice);
+    if (!activeGroup) return;
+    if (!currentMember) {
+      showToast(
+        isVi
+          ? 'Chỉ thành viên thuộc nhóm mới được phép bình chọn (không mạo danh thành viên đầu tiên).'
+          : 'Only group members can vote (never impersonates the first member).',
+        'info'
+      );
+      return;
+    }
+    const res = castGroupVote(
+      db,
+      activeGroup.id,
+      currentMember.id,
+      listingId,
+      roomId,
+      choice,
+      undefined,
+      new Date().toISOString(),
+      currentUser.id
+    );
     if (res.ok) {
       commitDbState(
         res.nextState,
@@ -117,6 +206,20 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
           ? 'Đã ghi nhận bình chọn (không tự động đặt lịch/giữ phòng).'
           : 'Vote recorded (never auto-books or reserves).'
       );
+    } else {
+      showToast(res.error, 'info');
+    }
+  };
+
+  const handleAddComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeGroup) return;
+    const res = addGroupComment(db, activeGroup.id, currentUser.id, commentText);
+    if (res.ok) {
+      commitDbState(res.nextState, isVi ? 'Đã gửi bình luận nhóm.' : 'Comment posted.');
+      setCommentText('');
+    } else {
+      showToast(res.error, 'info');
     }
   };
 
@@ -132,14 +235,14 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
           </h1>
           <p className="text-slate-300 text-sm mt-1">
             {isVi
-              ? 'Bình chọn phòng theo nhóm (không tự động đặt lịch) và chia tiền chính xác từng đồng bằng bộ tính V1.5.'
-              : 'Vote on rooms collaboratively (never auto-books) and split expenses to the exact VND.'}
+              ? 'Chỉ thành viên mới được xem/bình chọn nhóm của mình. Bình chọn không bao giờ tự động đặt lịch hay giữ phòng.'
+              : 'Private to group members only. Voting records consensus and never auto-books or reserves.'}
           </p>
         </div>
         <button
           type="button"
           onClick={() => onNavigate('/quyet-dinh-thue')}
-          className="rounded-xl bg-[#00A982] hover:bg-[#007F64] px-4 py-2.5 text-sm font-semibold text-white shrink-0"
+          className="rounded-xl bg-[#00A982] hover:bg-[#007F64] px-4 py-2.5 text-sm font-semibold text-white shrink-0 cursor-pointer"
         >
           {isVi ? 'Mở Trung tâm quyết định' : 'Open Decision Center'}
         </button>
@@ -152,7 +255,7 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
             key={g.id}
             type="button"
             onClick={() => setSelectedGroupId(g.id)}
-            className={`rounded-lg px-3.5 py-2 text-xs font-medium border transition ${
+            className={`rounded-lg px-3.5 py-2 text-xs font-medium border transition cursor-pointer ${
               activeGroup?.id === g.id
                 ? 'border-[#00A982] bg-[#E5F8F2] text-[#007F64]'
                 : 'border-[#E2E8F0] bg-white text-[#0F172A]'
@@ -170,42 +273,74 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
           />
           <button
             type="submit"
-            className="rounded-lg bg-[#102A43] text-white px-3 py-1.5 text-xs font-medium"
+            className="rounded-lg bg-[#102A43] text-white px-3 py-1.5 text-xs font-medium cursor-pointer"
           >
             {isVi ? 'Tạo nhóm' : 'Create'}
           </button>
         </form>
       </div>
 
-      {activeGroup && (
+      {!activeGroup ? (
+        <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center space-y-2">
+          <Users className="h-8 w-8 mx-auto text-[#00A982]" />
+          <p className="text-sm font-semibold text-[#102A43]">
+            {isVi ? 'Bạn chưa thuộc nhóm tìm nhà nào.' : 'You are not a member of any rental group yet.'}
+          </p>
+          <p className="text-xs text-[#64748B]">
+            {isVi
+              ? 'Tạo nhóm mới ở thanh trên để mời bạn bè, tổng hợp ngân sách, bình chọn phòng và chia tiền chính xác.'
+              : 'Create a group above to invite roommates, combine budgets, vote on rooms, and split costs.'}
+          </p>
+        </div>
+      ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Members & Conflicts */}
           <div className="lg:col-span-5 space-y-5">
             <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4">
-              <h2 className="font-semibold text-[#102A43] text-sm flex items-center gap-2">
-                <Users className="h-4 w-4 text-[#00A982]" />
-                {isVi ? `Thành viên nhóm (${activeGroup.members.length})` : `Members (${activeGroup.members.length})`}
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-[#102A43] text-sm flex items-center gap-2">
+                  <Users className="h-4 w-4 text-[#00A982]" />
+                  {isVi ? `Thành viên nhóm (${activeGroup.members.length})` : `Members (${activeGroup.members.length})`}
+                </h2>
+                <span className="text-[11px] font-mono text-[#64748B] bg-[#F5F7FA] px-2 py-0.5 rounded">
+                  {activeGroup.inviteCode}
+                </span>
+              </div>
               <div className="space-y-2">
-                {activeGroup.members.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-xl bg-[#F5F7FA] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#0F172A]">
-                        {m.name}{' '}
-                        {m.role === 'OWNER' && (
-                          <span className="text-[10px] font-medium text-[#007F64]">({isVi ? 'Trưởng nhóm' : 'Owner'})</span>
-                        )}
+                {activeGroup.members.map((m) => {
+                  const canRemove =
+                    (isGroupOwner(activeGroup, currentUser.id) && m.role !== 'OWNER') ||
+                    (m.userId === currentUser.id && m.role !== 'OWNER');
+                  return (
+                    <div
+                      key={m.id}
+                      className="rounded-xl bg-[#F5F7FA] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#0F172A]">
+                          {m.name}{' '}
+                          {m.role === 'OWNER' && (
+                            <span className="text-[10px] font-medium text-[#007F64]">({isVi ? 'Trưởng nhóm' : 'Owner'})</span>
+                          )}
+                        </div>
+                        <div className="text-[#64748B]">
+                          {isVi ? 'Ngân sách:' : 'Budget:'} {formatVND(m.preference.maxBudgetPerPerson)} · {m.vehicles}{' '}
+                          {isVi ? 'xe' : 'vehicle(s)'}
+                        </div>
                       </div>
-                      <div className="text-[#64748B]">
-                        {isVi ? 'Ngân sách:' : 'Budget:'} {formatVND(m.preference.maxBudgetPerPerson)} · {m.vehicles}{' '}
-                        {isVi ? 'xe' : 'vehicle(s)'}
-                      </div>
+                      {canRemove && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMember(m.id)}
+                          aria-label={isVi ? `Xóa ${m.name}` : `Remove ${m.name}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <form onSubmit={handleAddMember} className="grid grid-cols-3 gap-2 pt-2 border-t border-[#E2E8F0]">
@@ -234,7 +369,7 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                   />
                   <button
                     type="submit"
-                    className="flex-1 rounded-lg bg-[#00A982] text-white px-2 py-1.5 text-xs font-medium flex items-center justify-center"
+                    className="flex-1 rounded-lg bg-[#00A982] text-white px-2 py-1.5 text-xs font-medium flex items-center justify-center cursor-pointer"
                     aria-label="Add member"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
@@ -273,6 +408,39 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                 )}
               </section>
             )}
+
+            {/* Group comments */}
+            <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-3">
+              <h3 className="font-semibold text-sm text-[#102A43] flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-[#00A982]" />
+                {isVi ? `Thảo luận nhóm (${activeGroup.comments.length})` : `Group Comments (${activeGroup.comments.length})`}
+              </h3>
+              <div className="max-h-40 overflow-y-auto space-y-2 text-xs">
+                {activeGroup.comments.length === 0 ? (
+                  <p className="text-[#64748B]">{isVi ? 'Chưa có bình luận.' : 'No comments yet.'}</p>
+                ) : (
+                  activeGroup.comments.map((c) => (
+                    <div key={c.id} className="rounded-xl bg-[#F5F7FA] px-3 py-2">
+                      <span className="font-semibold text-[#102A43]">{c.memberName}: </span>
+                      <span className="text-[#334155]">{c.text}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              {currentMember && (
+                <form onSubmit={handleAddComment} className="flex gap-2">
+                  <input
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder={isVi ? 'Nhập ý kiến...' : 'Add comment...'}
+                    className="flex-1 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs"
+                  />
+                  <button type="submit" className="rounded-lg bg-[#102A43] text-white px-3 py-1.5 text-xs font-medium cursor-pointer">
+                    {isVi ? 'Gửi' : 'Post'}
+                  </button>
+                </form>
+              )}
+            </section>
           </div>
 
           {/* Right: Exact Cost Splitter & Voting */}
@@ -283,15 +451,24 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                   <Calculator className="h-4 w-4 text-[#00A982]" />
                   {isVi ? 'Chia tiền nhóm (Group Cost Splitter)' : 'Group Cost Splitter'}
                 </h2>
-                <label className="inline-flex items-center gap-2 text-xs text-[#0F172A] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={splitParkingSeparately}
-                    onChange={(e) => setSplitParkingSeparately(e.target.checked)}
-                    className="rounded border-slate-300 text-[#00A982]"
-                  />
-                  {isVi ? 'Tách phí gửi xe theo từng người' : 'Split parking per vehicle'}
-                </label>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs text-[#0F172A] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={splitParkingSeparately}
+                      onChange={(e) => setSplitParkingSeparately(e.target.checked)}
+                      className="rounded border-slate-300 text-[#00A982]"
+                    />
+                    {isVi ? 'Tách phí gửi xe' : 'Split parking separately'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleSaveExpensePlan}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#102A43] hover:bg-[#007F64] text-white px-2.5 py-1.5 text-[11px] font-medium cursor-pointer"
+                  >
+                    <Save className="h-3 w-3" /> {isVi ? 'Lưu' : 'Save'}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
@@ -351,7 +528,7 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
               </div>
               <div className="text-[11px] text-[#64748B]">
                 {splitResult.isExactSum
-                  ? isVi ? 'Đã kiểm tra khớp chính xác từng đồng (reused calculateBillSplitV15).' : 'Verified exact VND sum (reused calculateBillSplitV15).'
+                  ? isVi ? 'Đã kiểm tra khớp chính xác từng đồng.' : 'Verified exact VND sum.'
                   : isVi ? 'Cần kiểm tra sai số làm tròn.' : 'Check rounding delta.'}
               </div>
             </section>
@@ -363,8 +540,8 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
               </h2>
               <p className="text-xs text-[#64748B]">
                 {isVi
-                  ? 'Bình chọn chỉ dùng để thống nhất trong nhóm — hệ thống không tự động đặt lịch hoặc giữ phòng.'
-                  : 'Voting only records member consensus — it never auto-books or reserves.'}
+                  ? 'Bình chọn chỉ ghi nhận đồng thuận của nhóm — không tự động đặt lịch, giữ phòng hay tạo giao dịch thuê.'
+                  : 'Voting only records member consensus — never auto-books, reserves, or creates leases.'}
               </p>
               <div className="space-y-3">
                 {activeGroup.candidateSelections.map((cand) => {
@@ -393,21 +570,21 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                         <button
                           type="button"
                           onClick={() => handleVote(cand.listingId, cand.roomId, 'FAVORITE')}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#E5F8F2] text-[#007F64] px-2.5 py-1.5 text-xs font-medium"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#E5F8F2] text-[#007F64] px-2.5 py-1.5 text-xs font-medium cursor-pointer"
                         >
                           <ThumbsUp className="h-3.5 w-3.5" /> {favCount}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleVote(cand.listingId, cand.roomId, 'CONSIDER')}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#F5F7FA] text-[#102A43] px-2.5 py-1.5 text-xs font-medium"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#F5F7FA] text-[#102A43] px-2.5 py-1.5 text-xs font-medium cursor-pointer"
                         >
                           {isVi ? 'Cân nhắc' : 'Consider'} {conCount}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleVote(cand.listingId, cand.roomId, 'UNSUITABLE')}
-                          className="inline-flex items-center gap-1 rounded-lg bg-red-50 text-red-700 px-2.5 py-1.5 text-xs font-medium"
+                          className="inline-flex items-center gap-1 rounded-lg bg-red-50 text-red-700 px-2.5 py-1.5 text-xs font-medium cursor-pointer"
                         >
                           <ThumbsDown className="h-3.5 w-3.5" /> {unsCount}
                         </button>

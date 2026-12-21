@@ -228,7 +228,7 @@ interface AppStoreContextValue {
   saveCostDefaults: (defaults: UserCostProfile) => void;
   saveSeoConfig: (config: SeoConfig) => void;
   exportBackupJson: () => void;
-  importBackupJson: (jsonText: string) => { ok: boolean; error?: string };
+  importBackupJson: (jsonText: string) => Promise<{ ok: boolean; error?: string; warnings?: string[] }>;
   resetDemoData: () => Promise<void>;
   // V1.3 controlled state mutator for modular ERP services
   commitDbState: (nextState: UnifiedDatabaseState, toastMessage?: string) => void;
@@ -1123,38 +1123,49 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nestra-v2.9-beta-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `nestra-v3.0.0-beta.1-backup-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Đã xuất bản sao lưu JSON đầy đủ.');
   }, [db, showToast]);
 
   const importBackupJson = useCallback(
-    (jsonText: string) => {
+    async (jsonText: string): Promise<{ ok: boolean; error?: string; warnings?: string[] }> => {
       if (importLockRef.current) {
         return { ok: false, error: 'Đang xử lý khôi phục hoặc đặt lại dữ liệu. Vui lòng đợi.' };
       }
+      if (!jsonText || !jsonText.trim()) {
+        return { ok: false, error: 'Tệp JSON trống. Vui lòng kiểm tra lại.' };
+      }
+      let parsed: unknown;
       try {
-        const parsed = JSON.parse(jsonText);
-        const validated = validateBackupPayload(parsed);
-        if (!validated.ok) return { ok: false, error: validated.error };
-        importLockRef.current = true;
-        const snapshot = db;
-        safeImportBackupJson(jsonText, snapshot, hydrateV13Async)
-          .then((result) => {
-            if (result.ok && result.state) {
-              setDb(result.state);
-              showToast('Đã khôi phục và lưu dữ liệu từ bản sao lưu JSON.');
-            } else {
-              showToast(result.error || 'Khôi phục bản sao lưu thất bại.', 'info');
-            }
-          })
-          .finally(() => {
-            importLockRef.current = false;
-          });
-        return { ok: true };
+        parsed = JSON.parse(jsonText);
       } catch {
         return { ok: false, error: 'Không thể đọc tệp JSON. Vui lòng kiểm tra định dạng.' };
+      }
+      const validated = validateBackupPayload(parsed);
+      if (!validated.ok) {
+        return { ok: false, error: validated.error };
+      }
+
+      importLockRef.current = true;
+      const snapshot = db;
+      try {
+        const result = await safeImportBackupJson(jsonText, snapshot, hydrateV13Async);
+        if (result.ok && result.state) {
+          setDb(result.state);
+          showToast('Đã khôi phục và lưu dữ liệu từ bản sao lưu JSON.');
+          return { ok: true, warnings: result.warnings };
+        }
+        const errMsg = result.error || 'Khôi phục bản sao lưu thất bại.';
+        showToast(errMsg, 'info');
+        return { ok: false, error: errMsg, warnings: result.warnings };
+      } catch {
+        const errMsg = 'Lỗi bất ngờ khi khôi phục dữ liệu. Dữ liệu cũ đã được giữ nguyên.';
+        showToast(errMsg, 'info');
+        return { ok: false, error: errMsg };
+      } finally {
+        importLockRef.current = false;
       }
     },
     [db, showToast]
@@ -1179,6 +1190,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const commitDbState = useCallback(
     (nextState: UnifiedDatabaseState, toastMessage?: string) => {
+      if (importLockRef.current) {
+        showToast('Đang khôi phục hoặc đặt lại dữ liệu. Vui lòng thử lại sau giây lát.', 'info');
+        return;
+      }
       setDb(nextState);
       if (toastMessage) showToast(toastMessage);
     },

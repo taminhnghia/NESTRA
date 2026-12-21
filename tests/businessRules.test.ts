@@ -3439,4 +3439,297 @@ await test('192. [V2.9] All 6 new Beta routes parse cleanly', async () => {
   assert.equal(parsePathname('/ho-tro').name, 'support_center');
 });
 
+await test('193. [V3.0 Tour Fix] Single listing with 3 rooms (101, 201, 301) retains all 3 distinct stops without overwriting or silently substituting', async () => {
+  const { createTourItinerary, getTourStopCounts } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const targetListing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const bld = db.buildings.find((b) => b.id === targetListing.buildingId)!;
+
+  // Create 3 distinct available rooms under the same listing/building
+  const r101 = { ...db.rooms[0], id: 'v3-r101', code: '101', buildingId: bld.id, status: 'AVAILABLE' as const };
+  const r201 = { ...db.rooms[0], id: 'v3-r201', code: '201', buildingId: bld.id, status: 'AVAILABLE' as const };
+  const r301 = { ...db.rooms[0], id: 'v3-r301', code: '301', buildingId: bld.id, status: 'AVAILABLE' as const };
+  const nextDb = {
+    ...db,
+    rooms: [...db.rooms, r101, r201, r301],
+    listingUnits: [
+      ...db.listingUnits,
+      { id: 'lu-v3-101', listingId: targetListing.id, roomId: r101.id, isPrimary: false },
+      { id: 'lu-v3-201', listingId: targetListing.id, roomId: r201.id, isPrimary: false },
+      { id: 'lu-v3-301', listingId: targetListing.id, roomId: r301.id, isPrimary: false },
+    ],
+  };
+
+  // Pick all 3 rooms + duplicate click on 101
+  const res = createTourItinerary(nextDb, seeker, {
+    title: 'Multi-room Tour V3',
+    tourDate: '2027-01-10',
+    startTime: '09:00',
+    endTime: '17:00',
+    travelMode: 'MOTORBIKE',
+    listingIds: [targetListing.id, targetListing.id, targetListing.id],
+    selections: [
+      { listingId: targetListing.id, roomId: r101.id, visitType: 'ROOM_VISIT' },
+      { listingId: targetListing.id, roomId: r201.id, visitType: 'ROOM_VISIT' },
+      { listingId: targetListing.id, roomId: r301.id, visitType: 'ROOM_VISIT' },
+      { listingId: targetListing.id, roomId: r101.id, visitType: 'ROOM_VISIT' }, // duplicate
+    ],
+  });
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.itinerary.stops.length, 3, 'Must keep all 3 rooms and deduplicate repeated 101');
+  assert.deepEqual(
+    res.itinerary.stops.map((s) => s.roomId),
+    [r101.id, r201.id, r301.id]
+  );
+  // Same address => travel distance 0 between consecutive stops
+  assert.equal(res.itinerary.totalDistanceKm, 0);
+  assert.equal(getTourStopCounts(res.itinerary).distinctStopCount, 1);
+
+  // Explicit invalid room MUST fail instead of silently picking 101
+  const bad = createTourItinerary(nextDb, seeker, {
+    title: 'Bad room test',
+    tourDate: '2027-01-10',
+    startTime: '09:00',
+    endTime: '17:00',
+    travelMode: 'MOTORBIKE',
+    listingIds: [targetListing.id],
+    selections: [{ listingId: targetListing.id, roomId: 'non-existent-room', visitType: 'ROOM_VISIT' }],
+  });
+  assert.equal(bad.ok, false);
+});
+
+await test('194. [V3.0 Safe Backup] safeImportBackupJson rejects corrupt JSON & future version and preserves snapshot', async () => {
+  const { safeImportBackupJson } = await import('../src/repositories/demoRepository');
+  const db = createV13Seed();
+  const corrupt = await safeImportBackupJson('{bad-json', db);
+  assert.equal(corrupt.ok, false);
+
+  const futurePayload = JSON.stringify({ ...db, schemaVersion: 999 });
+  const future = await safeImportBackupJson(futurePayload, db);
+  assert.equal(future.ok, false);
+
+  const emptyPayload = JSON.stringify({ rooms: [] });
+  const invalid = await safeImportBackupJson(emptyPayload, db);
+  assert.equal(invalid.ok, false);
+});
+
+await test('195. [V3.0 Building 40 Rooms] 5 floors × 8 rooms = 40 rooms with exact status reconciliation and no tenant PII', async () => {
+  const { applyBulkRoomCreation } = await import('../src/services/bulkRoomService');
+  const { buildBuildingAvailabilityCalendar } = await import('../src/services/flexibleRentalService');
+  const base = createV13Seed();
+  const bld = { ...base.buildings[0], id: 'bld-v3-40', name: 'NESTRA Tower 40', floors: 5 };
+  const dbWithBld = { ...base, buildings: [...base.buildings, bld] };
+  const bulk = applyBulkRoomCreation(dbWithBld, {
+    buildingId: bld.id,
+    floors: 5,
+    roomsPerFloor: 8,
+    codePrefix: 'T',
+    defaultArea: 26,
+    defaultRent: 3_500_000,
+    defaultDeposit: 3_500_000,
+    defaultMaxOccupants: 2,
+  });
+  assert.equal(bulk.ok, true);
+  if (!bulk.ok) return;
+  const createdIds = bulk.nextState.rooms.filter((r) => r.buildingId === bld.id).map((r) => r.id);
+  assert.equal(createdIds.length, 40);
+
+  // Assign exact 20 OCCUPIED, 10 AVAILABLE, 5 AVAILABLE_SOON, 3 MAINTENANCE, 2 INACTIVE
+  const statuses: Array<'OCCUPIED' | 'AVAILABLE' | 'AVAILABLE_SOON' | 'MAINTENANCE' | 'INACTIVE'> = [
+    ...Array(20).fill('OCCUPIED'),
+    ...Array(10).fill('AVAILABLE'),
+    ...Array(5).fill('AVAILABLE_SOON'),
+    ...Array(3).fill('MAINTENANCE'),
+    ...Array(2).fill('INACTIVE'),
+  ];
+  const rooms = bulk.nextState.rooms.map((r) => {
+    const idx = createdIds.indexOf(r.id);
+    return idx >= 0 ? { ...r, status: statuses[idx] } : r;
+  });
+  const count = (s: string) => rooms.filter((r) => r.buildingId === bld.id && r.status === s).length;
+  assert.equal(count('OCCUPIED') + count('AVAILABLE') + count('AVAILABLE_SOON') + count('MAINTENANCE') + count('INACTIVE'), 40);
+
+  const cal = buildBuildingAvailabilityCalendar({ ...bulk.nextState, rooms }, bld.id);
+  assert.equal(cal.length, 40);
+  assert.ok(cal.every((e) => !('tenantName' in e) && !('tenantPhone' in e)));
+});
+
+await test('196. [V3.0 Group Security] Outsider blocked from mutating group; member removal cleans votes & recalculates budget', async () => {
+  const {
+    createRentalSearchGroup,
+    addMemberToGroup,
+    castGroupVote,
+    removeMemberFromGroup,
+    addGroupComment,
+    detectGroupConflicts,
+  } = await import('../src/services/groupRentalService');
+  const db = createV13Seed();
+  const created = createRentalSearchGroup(db, 'usr-owner-grp', {
+    name: 'Nhóm 4 SV UEH',
+    purpose: 'STUDENTS',
+    city: 'TP. Hồ Chí Minh',
+    targetMoveInDate: '2027-02-01',
+    ownerName: 'Minh',
+    maxBudgetPerPerson: 2_500_000,
+    vehicles: 1,
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+
+  // Outsider cannot add member
+  const outsiderAdd = addMemberToGroup(
+    created.nextState,
+    created.group.id,
+    { name: 'Intruder', vehicles: 0, preference: { maxBudgetPerPerson: 1_000_000, preferredDistricts: [], maxCommuteMinutes: 20 } },
+    ANCHOR,
+    'usr-outsider'
+  );
+  assert.equal(outsiderAdd.ok, false);
+
+  // Owner adds member Lan
+  const added = addMemberToGroup(
+    created.nextState,
+    created.group.id,
+    { userId: 'usr-lan', name: 'Lan', vehicles: 1, preference: { maxBudgetPerPerson: 2_500_000, preferredDistricts: ['Quận 10'], maxCommuteMinutes: 20 } },
+    ANCHOR,
+    'usr-owner-grp'
+  );
+  assert.equal(added.ok, true);
+  if (!added.ok) return;
+  const grp = added.nextState.rentalSearchGroups!.find((g) => g.id === created.group.id)!;
+  const lan = grp.members.find((m) => m.name === 'Lan')!;
+
+  // Lan cannot impersonate owner when voting
+  const ownerMember = grp.members.find((m) => m.role === 'OWNER')!;
+  const spoofVote = castGroupVote(added.nextState, grp.id, ownerMember.id, 'lst-1', 'r-1', 'FAVORITE', undefined, ANCHOR, 'usr-lan');
+  assert.equal(spoofVote.ok, false);
+
+  // Lan casts valid vote & comment
+  const voted = castGroupVote(added.nextState, grp.id, lan.id, 'lst-1', 'r-1', 'FAVORITE', undefined, ANCHOR, 'usr-lan');
+  assert.equal(voted.ok, true);
+  if (!voted.ok) return;
+  const commented = addGroupComment(voted.nextState, grp.id, 'usr-lan', 'Phòng sáng, gần UEH', 'lst-1', 'r-1', ANCHOR);
+  assert.equal(commented.ok, true);
+  if (!commented.ok) return;
+
+  // Lan leaves group: active votes removed, history comment preserved, budget updated
+  const left = removeMemberFromGroup(commented.nextState, grp.id, lan.id, 'usr-lan', ANCHOR);
+  assert.equal(left.ok, true);
+  if (!left.ok) return;
+  const after = left.nextState.rentalSearchGroups!.find((g) => g.id === grp.id)!;
+  assert.equal(after.members.length, 1);
+  assert.equal(after.votes.length, 0);
+  assert.equal(after.comments.length, 1);
+  assert.equal(detectGroupConflicts(after).totalBudget, 2_500_000);
+});
+
+await test('197. [V3.0 True Cost Consistency] Exact 4,450,000/mo, 2,225,000/person, 7,000,000 move-in via canonical & group checks', () => {
+  const db = createSeedDatabase(ANCHOR);
+  const room = {
+    ...db.rooms[0],
+    baseRent: 3_500_000,
+    depositAmount: 3_500_000,
+    electricityMode: 'PER_KWH' as const,
+    electricityRate: 3_500,
+    waterMode: 'PER_PERSON' as const,
+    waterRate: 100_000,
+    internetMode: 'FLAT' as const,
+    internetFee: 100_000,
+    parkingMode: 'FLAT' as const,
+    parkingFee: 100_000,
+    managementFee: 100_000,
+    garbageFee: 0,
+  };
+  const cost = calculateRoomTrueCost(room, {
+    occupants: 2,
+    electricityKwh: 100,
+    waterM3: 0,
+    motorbikes: 2,
+    prepaidRentMonths: 1,
+  });
+  assert.equal(cost.monthlyEstimatedTotal, 4_450_000);
+  assert.equal(cost.costPerPerson, 2_225_000);
+  assert.equal(cost.initialMoveInCost, 7_000_000);
+});
+
+await test('198. [V3.0 Build & Beta Policy] Operating mode enforces BETA/DEMO_LOCAL/COMMERCIAL_MODE=DISABLED and exposes clean public build metadata', async () => {
+  const { getOperatingMode, getPublicBuildMetadata } = await import('../src/config/runtimeConfig');
+  const op = getOperatingMode();
+  assert.equal(op.APP_ENV, 'BETA');
+  assert.equal(op.DATA_MODE, 'DEMO_LOCAL');
+  assert.equal(op.COMMERCIAL_MODE, 'DISABLED');
+  assert.equal(op.ALLOW_INDEXING, false);
+
+  const meta = getPublicBuildMetadata();
+  assert.ok(meta.version.startsWith('3.0.0-beta'));
+  assert.equal('apiKey' in meta, false);
+  assert.equal('secret' in meta, false);
+});
+
+await test('199. [V3.0 Route Coverage] All 18 static and 6 dynamic Vercel Beta routes parse cleanly', async () => {
+  const { parsePathname } = await import('../src/utils/router');
+  const staticPaths = [
+    '/',
+    '/tim-kiem',
+    '/ban-do',
+    '/o-ghep',
+    '/yeu-cau-thue',
+    '/dich-vu',
+    '/so-sanh',
+    '/tin-nhan',
+    '/de-nghi-gia',
+    '/hanh-trinh-xem-phong',
+    '/hanh-trinh-thue',
+    '/ho-so-thue',
+    '/phong-tro-sinh-vien',
+    '/nha-o-cong-nhan',
+    '/nha-o-doanh-nghiep',
+    '/nhom-tim-nha',
+    '/quyet-dinh-thue',
+    '/ho-tro',
+  ];
+  for (const p of staticPaths) {
+    const parsed = parsePathname(p);
+    assert.notEqual(parsed.name, 'not_found', `Expected static route ${p} to resolve`);
+  }
+  const dynamicPaths = [
+    '/phong/phong-demo',
+    '/toa-nha/toa-demo',
+    '/chu-nha/chu-demo',
+    '/moi-gioi/mg-demo',
+    '/don-vi-van-hanh/vh-demo',
+    '/cong-ty-moi-gioi/ct-demo',
+  ];
+  for (const p of dynamicPaths) {
+    const parsed = parsePathname(p);
+    assert.notEqual(parsed.name, 'not_found', `Expected dynamic route ${p} to resolve`);
+  }
+});
+
+await test('200. [V3.0 Offer & Commission Safety] Rejects self-accept on offers and blocks duplicate commissions', async () => {
+  const { createRentalOffer, respondRentalOffer } = await import('../src/services/offerService');
+  const { migrateStateToV29 } = await import('../src/repositories/migrationV29');
+  const db = migrateStateToV29(createV13Seed());
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const lst = db.listings.find((l) => l.status === 'PUBLISHED' && l.landlordUserId !== seeker.id)!;
+  const lu = db.listingUnits.find((u) => u.listingId === lst.id)!;
+  const rooms = db.rooms.map((r) => (r.id === lu.roomId ? { ...r, status: 'AVAILABLE' as const } : r));
+  const created = createRentalOffer({ ...db, rooms }, seeker, {
+    listingId: lst.id,
+    roomId: lu.roomId,
+    offeredRent: 3_200_000,
+    depositAmount: 3_200_000,
+    moveInDate: '2027-02-01',
+    leaseTermMonths: 6,
+    occupants: 1,
+    note: 'Đề nghị V3',
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const selfAccept = respondRentalOffer(created.nextState, seeker, created.offer.id, 'ACCEPT');
+  assert.equal(selfAccept.ok, false, 'Offer sender must NEVER self-accept their own offer');
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

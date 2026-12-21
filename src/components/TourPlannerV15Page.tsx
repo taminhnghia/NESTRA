@@ -29,7 +29,8 @@ import {
 } from '../services/tourService';
 import { getLocalizedListingTitle } from '../i18n/content';
 import { getVietnamDateString } from '../utils/vietnamTime';
-import { ListingPickerModal } from './ListingPickerModal';
+import { ListingPickerModal, type ResolvedTourPick } from './ListingPickerModal';
+import type { TourItineraryStopV23 } from '../types/v29';
 
 const CHECKLIST_EN: Record<string, string> = {
   'check-1': 'Water pressure & drainage speed',
@@ -89,7 +90,7 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('17:00');
   const [travelMode, setTravelMode] = useState<TravelMode>('MOTORBIKE');
-  const [pickedSelections, setPickedSelections] = useState<{ listingId: string; roomId: string }[]>([]);
+  const [pickedSelections, setPickedSelections] = useState<ResolvedTourPick[]>([]);
 
   const updateTour = (nextTour: NonNullable<typeof activeTour>, msg?: string) => {
     commitDbState(
@@ -117,8 +118,6 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const roomSelections: Record<string, string> = {};
-    for (const p of pickedSelections) roomSelections[p.listingId] = p.roomId;
     const res = createTourItinerary(db, currentUser, {
       title,
       tourDate,
@@ -126,7 +125,12 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
       endTime,
       travelMode,
       listingIds: pickedSelections.map((p) => p.listingId),
-      roomSelections,
+      selections: pickedSelections.map((p) => ({
+        listingId: p.listingId,
+        roomId: p.visitType === 'BUILDING_VISIT' ? undefined : p.roomId,
+        bedId: p.bedId,
+        visitType: p.visitType,
+      })),
     });
     if (!res.ok) {
       showToast(res.error, 'info');
@@ -282,6 +286,16 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
                       </div>
                       <h3 className="mt-1 text-sm font-extrabold text-slate-900">
                         {getLocalizedListingTitle(stop.listingId, stop.listingTitle, lang)} ({stop.roomCode})
+                        {(stop as TourItineraryStopV23).visitType === 'BUILDING_VISIT' && (
+                          <span className="ml-2 rounded bg-[#102A43]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#102A43]">
+                            {tr('Xem tòa nhà', 'Building visit')}
+                          </span>
+                        )}
+                        {idx > 0 && activeTour.stops[idx - 1].address && activeTour.stops[idx - 1].address === stop.address && (
+                          <span className="ml-2 rounded bg-[#E5F8F2] px-1.5 py-0.5 text-[10px] font-bold text-[#007F64]">
+                            {tr('Cùng địa điểm', 'Same location')}
+                          </span>
+                        )}
                       </h3>
                       <p className="text-xs text-slate-500">
                         {stop.district} • {stop.address}
@@ -423,6 +437,30 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
                   ? tr(`Đã chọn ${pickedSelections.length}/10 phòng (nhấn để chỉnh sửa)`, `${pickedSelections.length}/10 stops selected (click to edit)`)
                   : tr('Tìm & chọn 1–10 phòng từ toàn bộ kho tin...', 'Search & pick 1–10 rooms across all listings...')}
               </button>
+              {pickedSelections.length > 0 && (
+                <div className="max-h-32 overflow-y-auto space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-2 text-[11px]">
+                  {pickedSelections.map((p) => {
+                    const room = p.roomId ? db.rooms.find((r) => r.id === p.roomId) : undefined;
+                    const lst = db.listings.find((l) => l.id === p.listingId);
+                    return (
+                      <div key={p.selectionId} className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5">
+                        <span className="truncate font-medium text-slate-800">
+                          {p.visitType === 'BUILDING_VISIT'
+                            ? `${tr('[Tòa nhà]', '[Building]')} ${lst?.title || p.listingId}`
+                            : `${lst?.title || p.listingId} · ${room?.code || p.roomId}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPickedSelections((prev) => prev.filter((x) => x.selectionId !== p.selectionId))}
+                          className="text-rose-600 hover:underline shrink-0 cursor-pointer"
+                        >
+                          {tr('Bỏ', 'Remove')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setShowCreate(false)} className="rounded-xl border px-4 py-2 text-xs font-semibold cursor-pointer">{tr('Đóng', 'Close')}</button>
                 <button type="submit" disabled={pickedSelections.length === 0} className="rounded-xl bg-brand-primary px-4 py-2 text-xs font-bold text-white disabled:opacity-40 cursor-pointer">{tr('Tạo hành trình', 'Create')}</button>
@@ -436,8 +474,9 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         multiSelect
+        allowBuildingVisit
         maxSelection={10}
-        selectedListingIds={pickedSelections.map((p) => p.listingId)}
+        selectedSelections={pickedSelections}
         onConfirm={(picks) => setPickedSelections(picks)}
       />
     </div>

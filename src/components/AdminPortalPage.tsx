@@ -1,6 +1,8 @@
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { ShieldCheck, RotateCcw, Download, Upload, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
+import { getPublicBuildMetadata } from '../config/runtimeConfig';
+import { BRAND } from '../config/brand';
 import { runDatabaseIntegrityCheck, runDataQualityWarnings } from '../services/integrityService';
 import { INTEGRATION_REGISTRY } from '../data/demoDatabase';
 import { ECOSYSTEM_MODULES } from '../config/brand';
@@ -92,6 +94,9 @@ export function AdminPortalPage() {
   const [draftBrand, setDraftBrand] = useState<BrandOverrides>(db.brandSettings);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [importError, setImportError] = useState('');
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importSuccess, setImportSuccess] = useState('');
   const [synKey, setSynKey] = useState('');
   const [synValues, setSynValues] = useState('');
   const [newColTitle, setNewColTitle] = useState('');
@@ -107,25 +112,42 @@ export function AdminPortalPage() {
     saveBrandSettings({ ...draftBrand, name: draftBrand.name.trim() });
   };
 
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = importBackupJson(String(reader.result || ''));
-      setImportError(res.ok ? '' : res.error || tr('Không thể nhập tệp JSON.', 'Unable to import JSON file.'));
-    };
-    reader.readAsText(file);
-    e.target.value = '';
+    setImportError('');
+    setImportSuccess('');
+    setImportWarnings([]);
+    setIsImporting(true);
+    try {
+      const text = await file.text();
+      const res = await importBackupJson(text);
+      if (res.ok) {
+        setImportWarnings(res.warnings || []);
+        setImportSuccess(tr('Đã xác minh, di chuyển và lưu bản sao lưu thành công.', 'Backup verified, migrated, and persisted successfully.'));
+      } else {
+        setImportError(res.error || tr('Không thể nhập tệp JSON.', 'Unable to import JSON file.'));
+      }
+    } catch {
+      setImportError(tr('Không thể đọc tệp JSON. Vui lòng thử lại.', 'Unable to read JSON file. Please retry.'));
+    } finally {
+      setIsImporting(false);
+      e.target.value = '';
+    }
   };
 
   return (
     <div className="bg-[#F6F8FB] min-h-[calc(100vh-4rem)] py-8 md:py-10">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6">
         <div>
-          <div className="text-xs font-medium text-[#64748B] mb-1">
-            {db.brandSettings.name} {t.adminBadge} · {lang === 'en' ? 'Local storage' : 'Lưu trữ cục bộ'}: {storageBackend.toUpperCase()} · {lang === 'en' ? 'Schema' : 'Cấu trúc dữ liệu'} v{db.schemaVersion}
-          </div>
+          {(() => {
+            const meta = getPublicBuildMetadata();
+            return (
+              <div className="text-xs font-medium text-[#64748B] mb-1">
+                {db.brandSettings.name} {t.adminBadge} · v{meta.version} ({meta.commitSha}) · {meta.dataMode} · {storageBackend.toUpperCase()} · {lang === 'en' ? 'Schema' : 'Cấu trúc'} v{db.schemaVersion}
+              </div>
+            );
+          })()}
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
             {t.adminTitle}
           </h1>
@@ -756,11 +778,11 @@ export function AdminPortalPage() {
                   onClick={() => {
                     resetBrandSettings();
                     setDraftBrand({
-                      name: 'NESTRA',
-                      taglineVi: 'Tổ ấm thông minh. Cuộc sống tốt hơn.',
-                      taglineEn: 'Smarter Homes. Better Living.',
-                      supportEmail: 'hotro@nestra.vn',
-                      hotline: '1900 6868',
+                      name: BRAND.name,
+                      taglineVi: BRAND.taglineVi,
+                      taglineEn: BRAND.taglineEn,
+                      supportEmail: BRAND.supportEmail,
+                      hotline: BRAND.hotline,
                     });
                   }}
                   className="h-10 px-4 rounded-lg border border-[#E2E8F0] text-sm text-[#475569] cursor-pointer"
@@ -791,9 +813,9 @@ export function AdminPortalPage() {
                   <Download className="w-4 h-4" />
                   {tr('Xuất JSON sao lưu', 'Export Backup JSON')}
                 </button>
-                <button type="button" onClick={() => fileInputRef.current?.click()} className="h-10 px-4 rounded-lg border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[#334155] text-sm font-medium inline-flex items-center gap-2 cursor-pointer">
+                <button type="button" disabled={isImporting} onClick={() => fileInputRef.current?.click()} className="h-10 px-4 rounded-lg border border-[#E2E8F0] hover:bg-[#F8FAFC] disabled:opacity-50 text-[#334155] text-sm font-medium inline-flex items-center gap-2 cursor-pointer">
                   <Upload className="w-4 h-4" />
-                  {tr('Nhập & Khôi phục JSON', 'Import & Restore JSON')}
+                  {isImporting ? tr('Đang khôi phục...', 'Restoring...') : tr('Nhập & Khôi phục JSON', 'Import & Restore JSON')}
                 </button>
                 <input ref={fileInputRef} type="file" accept=".json,application/json" onChange={handleImportFile} className="hidden" />
 
@@ -807,7 +829,7 @@ export function AdminPortalPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        resetDemoData();
+                        void resetDemoData();
                         setConfirmResetOpen(false);
                       }}
                       className="h-10 px-4 rounded-lg bg-red-600 text-white text-sm font-semibold cursor-pointer"
@@ -820,7 +842,13 @@ export function AdminPortalPage() {
                   </div>
                 )}
               </div>
-              {importError && <p className="text-xs text-red-600">{importError}</p>}
+              {importError && <p role="alert" className="text-xs text-red-600 font-medium">{importError}</p>}
+              {importSuccess && <p role="status" className="text-xs text-emerald-700 font-medium">{importSuccess}</p>}
+              {importWarnings.length > 0 && (
+                <ul className="text-xs text-amber-700 list-disc pl-4 space-y-0.5">
+                  {importWarnings.map((w, i) => <li key={i}>{w}</li>)}
+                </ul>
+              )}
             </section>
 
             {db.migrationReport && (

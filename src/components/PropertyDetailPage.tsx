@@ -45,6 +45,7 @@ import { getVietnamDateString } from '../utils/vietnamTime';
 import { checkReviewEligibility, computeListingReviewSummary } from '../services/reviewService';
 import { evaluateListingQuality } from '../services/listingQualityService';
 import { ListingCard } from './ListingCard';
+import { CategorySpecsSection } from './CategorySpecsSection';
 
 const TIME_SLOTS = ['09:00 – 10:30', '10:30 – 12:00', '14:00 – 15:30', '16:00 – 17:30', '18:00 – 19:30'];
 
@@ -649,6 +650,16 @@ export function PropertyDetailPage({
                   </div>
                 </div>
               </div>
+
+              <CategorySpecsSection
+                listing={listing}
+                room={activeRoom}
+                building={activeBuilding}
+                beds={roomBeds}
+                sameBuildingRoomCount={
+                  activeBuilding ? db.rooms.filter((r) => r.buildingId === activeBuilding.id).length : 1
+                }
+              />
 
               <p className="text-sm text-[#334155] leading-relaxed whitespace-pre-line">{localizedDesc}</p>
             </section>

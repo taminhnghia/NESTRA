@@ -185,14 +185,26 @@ export function createRentalSearchGroup(
   };
 }
 
+export function isGroupOwner(group: RentalSearchGroup, userId: string): boolean {
+  return group.ownerUserId === userId;
+}
+
+export function isGroupMember(group: RentalSearchGroup, userId: string): boolean {
+  return group.ownerUserId === userId || group.members.some((m) => m.userId === userId);
+}
+
 export function addMemberToGroup(
   state: UnifiedDatabaseState,
   groupId: string,
   member: Omit<GroupMember, 'id' | 'joinedAt' | 'role'>,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  actorUserId?: string
 ): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
   const group = (state.rentalSearchGroups || []).find((g) => g.id === groupId);
   if (!group) return { ok: false, error: 'Không tìm thấy nhóm.' };
+  if (actorUserId && !isGroupMember(group, actorUserId)) {
+    return { ok: false, error: 'Bạn không có quyền thêm thành viên vào nhóm này.' };
+  }
   const cleanName = member.name.trim();
   if (!cleanName) return { ok: false, error: 'Vui lòng nhập tên thành viên.' };
   const newMember: GroupMember = {
@@ -218,6 +230,116 @@ export function addMemberToGroup(
 }
 
 /**
+ * Removes a member from a group (owner can remove others; member can leave themselves).
+ * Removes their active votes while preserving group comments & history.
+ * Never auto-books or mutates rental transactions.
+ */
+export function removeMemberFromGroup(
+  state: UnifiedDatabaseState,
+  groupId: string,
+  targetMemberId: string,
+  actorUserId: string,
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
+  const group = (state.rentalSearchGroups || []).find((g) => g.id === groupId);
+  if (!group) return { ok: false, error: 'Không tìm thấy nhóm.' };
+  const target = group.members.find((m) => m.id === targetMemberId);
+  if (!target) return { ok: false, error: 'Không tìm thấy thành viên.' };
+  const canRemove = isGroupOwner(group, actorUserId) || (target.userId && target.userId === actorUserId);
+  if (!canRemove) {
+    return { ok: false, error: 'Bạn không có quyền xóa thành viên này khỏi nhóm.' };
+  }
+  if (target.role === 'OWNER' && group.members.length > 1) {
+    return { ok: false, error: 'Trưởng nhóm không thể rời khi còn thành viên khác chưa chuyển quyền.' };
+  }
+
+  const nextMembers = group.members.filter((m) => m.id !== targetMemberId);
+  const nextVotes = group.votes.filter((v) => v.memberId !== targetMemberId);
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      rentalSearchGroups: (state.rentalSearchGroups || []).map((g) =>
+        g.id === groupId
+          ? { ...g, members: nextMembers, votes: nextVotes, updatedAt: nowIso }
+          : g
+      ),
+      updatedAt: nowIso,
+    },
+  };
+}
+
+export function updateGroupExpensePlan(
+  state: UnifiedDatabaseState,
+  groupId: string,
+  actorUserId: string,
+  expensePlan: GroupExpensePlan,
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
+  const group = (state.rentalSearchGroups || []).find((g) => g.id === groupId);
+  if (!group) return { ok: false, error: 'Không tìm thấy nhóm.' };
+  if (!isGroupMember(group, actorUserId)) {
+    return { ok: false, error: 'Chỉ thành viên nhóm mới có quyền cập nhật bảng chia tiền.' };
+  }
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      rentalSearchGroups: (state.rentalSearchGroups || []).map((g) =>
+        g.id === groupId ? { ...g, expensePlan, updatedAt: nowIso } : g
+      ),
+      updatedAt: nowIso,
+    },
+  };
+}
+
+export function addGroupComment(
+  state: UnifiedDatabaseState,
+  groupId: string,
+  actorUserId: string,
+  text: string,
+  listingId?: string,
+  roomId?: string,
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
+  const group = (state.rentalSearchGroups || []).find((g) => g.id === groupId);
+  if (!group) return { ok: false, error: 'Không tìm thấy nhóm.' };
+  const member = group.members.find((m) => m.userId === actorUserId);
+  if (!member) {
+    return { ok: false, error: 'Chỉ thành viên trong nhóm mới có thể bình luận.' };
+  }
+  const cleanText = text.trim();
+  if (!cleanText) return { ok: false, error: 'Nội dung bình luận không được để trống.' };
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      rentalSearchGroups: (state.rentalSearchGroups || []).map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              comments: [
+                ...g.comments,
+                {
+                  id: `gc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                  memberId: member.id,
+                  memberName: member.name,
+                  listingId,
+                  roomId,
+                  text: cleanText,
+                  createdAt: nowIso,
+                },
+              ],
+              updatedAt: nowIso,
+            }
+          : g
+      ),
+      updatedAt: nowIso,
+    },
+  };
+}
+
+/**
  * Records a member's vote on a candidate room.
  * IMPORTANT: Voting NEVER automatically books a viewing or reserves a room.
  */
@@ -229,12 +351,17 @@ export function castGroupVote(
   roomId: string,
   choice: GroupVoteChoice,
   note?: string,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  actorUserId?: string
 ): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
   const group = (state.rentalSearchGroups || []).find((g) => g.id === groupId);
   if (!group) return { ok: false, error: 'Không tìm thấy nhóm.' };
-  if (!group.members.some((m) => m.id === memberId)) {
+  const targetMember = group.members.find((m) => m.id === memberId);
+  if (!targetMember) {
     return { ok: false, error: 'Thành viên không thuộc nhóm này.' };
+  }
+  if (actorUserId && targetMember.userId && targetMember.userId !== actorUserId) {
+    return { ok: false, error: 'Không thể bình chọn thay cho thành viên khác.' };
   }
   const filtered = group.votes.filter(
     (v) => !(v.memberId === memberId && v.listingId === listingId && v.roomId === roomId)

@@ -634,6 +634,19 @@ export interface UnifiedDatabaseState {
   commutePlaces?: import('./v14').CommutePlace[];
   savedSearchPresets?: import('./v14').SavedSearchPreset[];
   verificationEvidence?: import('./v14').VerificationEvidenceRecord[];
+  // V1.5.0 Smart Rental Experience optional extensions
+  conversations?: import('./v15').Conversation[];
+  chatMessages?: import('./v15').ChatMessage[];
+  rentalOffers?: import('./v15').RentalOffer[];
+  tourItineraries?: import('./v15').TourItinerary[];
+  roommateConnections?: import('./v15').RoommateConnection[];
+  livingServiceQuotes?: import('./v15').LivingServiceQuote[];
+  livingServiceReviews?: import('./v15').LivingServiceReview[];
+  livingServiceDisputes?: import('./v15').LivingServiceDispute[];
+  commuteSavedPlaces?: import('./v15').CommuteSavedPlace[];
+  rentalPassports?: import('./v15').RentalPassport[];
+  passportShareGrants?: import('./v15').PassportShareGrant[];
+  moveInChecklists?: import('./v15').MoveInChecklist[];
 }
 
 export type LandmarkCategory =
@@ -986,3 +999,5 @@ export interface MarketplaceListingView {
   leaseMode?: import('./v14').RentalLeaseMode;
   room: Room;
 }
+
+export * from './v15';

@@ -64,6 +64,15 @@ const LivingServicesPage = lazy(() => import('./components/LivingServicesPage').
 const OwnerPortalPage = lazy(() => import('./components/OwnerPortalPage'));
 const BrokerPortalPage = lazy(() => import('./components/BrokerPortalPage'));
 const OperatorERPWorkbench = lazy(() => import('./components/OperatorERPWorkbench'));
+const ChatCenterPage = lazy(() => import('./components/ChatCenterPage').then((m) => ({ default: m.ChatCenterPage })));
+const OffersPage = lazy(() => import('./components/OffersPage').then((m) => ({ default: m.OffersPage })));
+const TourPlannerV15Page = lazy(() => import('./components/TourPlannerV15Page').then((m) => ({ default: m.TourPlannerV15Page })));
+const RentalPassportPage = lazy(() => import('./components/RentalPassportPage').then((m) => ({ default: m.RentalPassportPage })));
+const MoveInChecklistPage = lazy(() => import('./components/MoveInChecklistPage').then((m) => ({ default: m.MoveInChecklistPage })));
+const RentalJourneyPage = lazy(() => import('./components/RentalJourneyPage').then((m) => ({ default: m.RentalJourneyPage })));
+const NeighborhoodExplorerPage = lazy(() => import('./components/NeighborhoodExplorerPage').then((m) => ({ default: m.NeighborhoodExplorerPage })));
+const NotificationsCenterPage = lazy(() => import('./components/NotificationsCenterPage').then((m) => ({ default: m.NotificationsCenterPage })));
+const DemoCenterModal = lazy(() => import('./components/DemoCenterModal').then((m) => ({ default: m.DemoCenterModal })));
 
 const RouteFallback = () => {
   const { t } = useLanguage();
@@ -249,6 +258,7 @@ function NestraShell() {
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [myListingsOnly, setMyListingsOnly] = useState(false);
   const [postModalOpen, setPostModalOpen] = useState(false);
+  const [demoCenterOpen, setDemoCenterOpen] = useState(false);
   const [quickBookListing, setQuickBookListing] = useState<MarketplaceListingView | null>(null);
   const [compareModalOpen, setCompareModalOpen] = useState(() => {
     const initialRoute = parsePathname(window.location.pathname, window.location.search);
@@ -675,6 +685,7 @@ function NestraShell() {
           handleResetFilters();
           navigatePath('/');
         }}
+        onOpenDemoCenter={() => setDemoCenterOpen(true)}
       />
 
       <main className="flex-1">
@@ -737,35 +748,40 @@ function NestraShell() {
             }}
           />
         ) : route.name === 'area_detail' && route.slug ? (
-          <CollectionsPage
-            mode="area"
-            title={
-              lang === 'en'
-                ? `Rentals in ${getCityLabel(AREA_SLUGS[route.slug] || route.slug, lang)}`
-                : `Phòng cho thuê tại ${AREA_SLUGS[route.slug] || route.slug}`
-            }
-            description={
-              lang === 'en'
-                ? 'Available and recently confirmed rental units in this area.'
-                : 'Danh sách phòng đang còn trống và mới được xác nhận tại khu vực này.'
-            }
-            areaName={AREA_SLUGS[route.slug] || route.slug}
-            listings={marketplaceListings}
-            landmarks={landmarks}
-            costProfile={costProfile}
-            synonyms={searchSynonyms}
-            savedIds={db.savedListingIds}
-            compareIds={db.compareListingIds}
-            onBack={() => navigatePath('/')}
-            onSelectListing={openListing}
-            onBookListing={handleQuickBook}
-            onToggleSave={toggleSaveListing}
-            onToggleCompare={toggleCompareListing}
-            onOpenOnMap={() => {
-              setSearchFilter({ provinceId: AREA_SLUGS[route.slug!] || route.slug });
-              navigatePath('/ban-do');
-            }}
-          />
+          <>
+            <Suspense fallback={null}>
+              <NeighborhoodExplorerPage areaSlug={route.slug} onNavigate={navigatePath} />
+            </Suspense>
+            <CollectionsPage
+              mode="area"
+              title={
+                lang === 'en'
+                  ? `Rentals in ${getCityLabel(AREA_SLUGS[route.slug] || route.slug, lang)}`
+                  : `Phòng cho thuê tại ${AREA_SLUGS[route.slug] || route.slug}`
+              }
+              description={
+                lang === 'en'
+                  ? 'Available and recently confirmed rental units in this area.'
+                  : 'Danh sách phòng đang còn trống và mới được xác nhận tại khu vực này.'
+              }
+              areaName={AREA_SLUGS[route.slug] || route.slug}
+              listings={marketplaceListings}
+              landmarks={landmarks}
+              costProfile={costProfile}
+              synonyms={searchSynonyms}
+              savedIds={db.savedListingIds}
+              compareIds={db.compareListingIds}
+              onBack={() => navigatePath('/')}
+              onSelectListing={openListing}
+              onBookListing={handleQuickBook}
+              onToggleSave={toggleSaveListing}
+              onToggleCompare={toggleCompareListing}
+              onOpenOnMap={() => {
+                setSearchFilter({ provinceId: AREA_SLUGS[route.slug!] || route.slug });
+                navigatePath('/ban-do');
+              }}
+            />
+          </>
         ) : route.name === 'university_detail' && selectedLandmark ? (
           <CollectionsPage
             mode="university"
@@ -803,6 +819,7 @@ function NestraShell() {
         ) : route.name === 'rental_requests' ? (
           <Suspense fallback={<RouteFallback />}>
             <RentalRequestsPage
+              onNavigate={navigatePath}
               onOpenListingById={(id) => {
                 const target = allListingsIncludingStale.find((l) => l.id === id);
                 if (target) openListing(target);
@@ -811,11 +828,51 @@ function NestraShell() {
           </Suspense>
         ) : route.name === 'roommates' ? (
           <Suspense fallback={<RouteFallback />}>
-            <RoommateMarketplacePage />
+            <RoommateMarketplacePage
+              initialTab={route.section as 'DISCOVER' | 'INVITES_RECEIVED' | 'CONNECTIONS' | undefined}
+              onNavigate={navigatePath}
+            />
           </Suspense>
         ) : route.name === 'living_services' ? (
           <Suspense fallback={<RouteFallback />}>
-            <LivingServicesPage />
+            <LivingServicesPage
+              initialTab={route.section === 'MY_REQUESTS' ? 'MY_REQUESTS' : 'PROVIDERS'}
+              providerSlug={route.slug}
+            />
+          </Suspense>
+        ) : route.name === 'chat' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <ChatCenterPage conversationId={route.slug} onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'offers' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <OffersPage
+              offerId={route.slug}
+              onOpenListingById={(id) => {
+                const target = allListingsIncludingStale.find((l) => l.id === id);
+                if (target) openListing(target);
+              }}
+            />
+          </Suspense>
+        ) : route.name === 'tour_v15' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <TourPlannerV15Page tourId={route.slug} />
+          </Suspense>
+        ) : route.name === 'passport' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <RentalPassportPage />
+          </Suspense>
+        ) : route.name === 'move_in' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <MoveInChecklistPage onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'journey' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <RentalJourneyPage onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'notifications' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <NotificationsCenterPage />
           </Suspense>
         ) : route.name === 'guide' || route.name === 'guide_detail' ? (
           <Suspense fallback={<RouteFallback />}>
@@ -1306,6 +1363,11 @@ function NestraShell() {
       )}
 
       <PostListingModal isOpen={postModalOpen} onClose={() => setPostModalOpen(false)} onCreateListing={handleCreateListingFromModal} />
+      {demoCenterOpen && (
+        <Suspense fallback={null}>
+          <DemoCenterModal open={demoCenterOpen} onClose={() => setDemoCenterOpen(false)} onNavigate={navigatePath} />
+        </Suspense>
+      )}
       <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );

@@ -127,6 +127,7 @@ export type IndependentVerificationType =
   | 'ACTUAL_PHOTOS'
   | 'LISTING_PRICE'
   | 'RECENT_AVAILABILITY'
+  | 'BROKER_AUTH'
   | 'BROKER_LICENSE'
   | 'PARTNER_ORG';
 
@@ -142,6 +143,8 @@ export interface VerificationEvidenceRecord {
   verifiedAt?: string;
   expiresAt?: string;
   note?: string;
+  history?: import('./v15').TrustVerificationHistoryEntry[];
+  isDemo?: boolean;
 }
 
 export type ReportReasonCode =
@@ -174,11 +177,20 @@ export interface RentalRequestProposal {
   senderRole: 'landlord' | 'broker' | 'property_manager';
   listingId: string;
   roomId?: string;
+  roomCode?: string;
+  buildingId?: string;
+  bedId?: string;
   proposedRent: number;
   estimatedTotalMonthly?: number;
+  unknownFees?: string[];
+  overBudgetWarning?: boolean;
+  budgetDeltaVnd?: number;
   message: string;
-  status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
+  status: import('./v15').RentalProposalStatus;
+  statusHistory?: import('./v15').ProposalStatusHistoryEntry[];
+  expiresAt?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface RentalRequest {
@@ -229,8 +241,10 @@ export interface RoommateInvite {
   fromName: string;
   toUserId: string;
   message: string;
-  status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+  status: import('./v15').RoommateInviteStatus;
   createdAt: string;
+  updatedAt?: string;
+  isDemo?: boolean;
 }
 
 export interface RoommateProfile {
@@ -323,11 +337,19 @@ export interface LivingServiceRequest {
   city: string;
   district: string;
   preferredDate: string;
+  preferredSlot?: string;
   contactName: string;
   contactPhone: string;
   note: string;
-  status: 'SUBMITTED' | 'CONTACTED' | 'SCHEDULED' | 'CANCELLED';
+  status: 'SUBMITTED' | 'CONTACTED' | 'SCHEDULED' | 'CANCELLED' | import('./v15').LivingServiceWorkflowStatus;
+  acceptedQuoteId?: string;
+  scheduledDate?: string;
+  scheduledSlot?: string;
+  completedAt?: string;
+  statusHistory?: import('./v15').LivingServiceStatusEvent[];
   createdAt: string;
+  updatedAt?: string;
+  isDemo?: boolean;
 }
 
 // ==================================================

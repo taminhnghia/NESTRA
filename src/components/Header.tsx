@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Heart, Menu, X } from 'lucide-react';
+import { FlaskConical, Heart, Menu, MessageSquare, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { NotificationCenter } from './NotificationCenter';
 import { DemoAccountSwitcher } from './DemoAccountSwitcher';
@@ -34,6 +34,7 @@ interface HeaderProps {
   onQuickCategory?: (category: 'o-ghep' | 'video') => void;
   onOpenPostModal: () => void;
   onResetHome: () => void;
+  onOpenDemoCenter?: () => void;
 }
 
 export function Header({
@@ -44,6 +45,7 @@ export function Header({
   onQuickCategory,
   onOpenPostModal,
   onResetHome,
+  onOpenDemoCenter,
 }: HeaderProps) {
   const { db, currentUser } = useAppStore();
   const { lang, t } = useLanguage();
@@ -126,6 +128,28 @@ export function Header({
             )}
           </button>
 
+          <button
+            type="button"
+            onClick={() => onNavigatePath('/tin-nhan')}
+            aria-label={lang === 'en' ? 'Messages' : 'Tin nhắn'}
+            title={lang === 'en' ? 'Messages' : 'Tin nhắn'}
+            className="hidden sm:inline-flex relative items-center justify-center w-9 h-9 rounded-lg text-[#334155] hover:bg-[#E5F8F2] hover:text-[#007F64] transition-colors cursor-pointer"
+          >
+            <MessageSquare className="w-4 h-4" />
+          </button>
+
+          {onOpenDemoCenter && (
+            <button
+              type="button"
+              onClick={onOpenDemoCenter}
+              aria-label="Demo Center"
+              title="Demo Center"
+              className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-lg text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
+            >
+              <FlaskConical className="w-4 h-4" />
+            </button>
+          )}
+
           <NotificationCenter onNavigatePath={onNavigatePath} />
 
           <div className="hidden sm:block">
@@ -179,6 +203,12 @@ export function Header({
             { label: t.navFind, action: () => onNavigate('home'), active: currentView === 'home' },
             { label: t.navMap, action: () => onNavigate('map'), active: currentView === 'map' },
             { label: t.navRoommate, action: () => onNavigate('roommates'), active: currentView === 'roommates' },
+            { label: lang === 'en' ? 'My Journey (6 steps)' : 'Hành trình thuê (6 bước)', action: () => onNavigatePath('/hanh-trinh-thue'), active: false },
+            { label: lang === 'en' ? 'Messages' : 'Tin nhắn', action: () => onNavigatePath('/tin-nhan'), active: false },
+            { label: lang === 'en' ? 'Rental Offers' : 'Đề nghị giá thuê', action: () => onNavigatePath('/de-nghi-gia'), active: false },
+            { label: lang === 'en' ? 'Multi-stop Tour' : 'Hành trình xem phòng', action: () => onNavigatePath('/hanh-trinh-xem-phong'), active: false },
+            { label: lang === 'en' ? 'Rental Passport' : 'Hồ sơ thuê (Passport)', action: () => onNavigatePath('/ho-so-thue'), active: false },
+            { label: lang === 'en' ? 'Move-In Checklist' : 'Checklist chuyển nhà', action: () => onNavigatePath('/chuyen-nha'), active: false },
             { label: lang === 'en' ? 'Rental Requests' : 'Yêu cầu thuê', action: () => onNavigate('rental_requests'), active: currentView === 'rental_requests' },
             { label: lang === 'en' ? 'Living Services' : 'Dịch vụ đời sống', action: () => onNavigate('living_services'), active: currentView === 'living_services' },
             { label: `${brandName} AI`, action: () => onNavigate('ai'), active: currentView === 'ai' },

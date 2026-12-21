@@ -1,18 +1,20 @@
-# Production Readiness Checklist — NESTRA
+# NESTRA V1.5.0 — Production Readiness Checklist
 
-## Bảo mật & Hạ tầng
-- [ ] Thay thế `DemoAccountSwitcher` và local repository bằng xác thực + database server-side có Row-Level Security (Supabase/PostgreSQL hoặc Firebase Auth + Firestore).
-- [ ] Không lưu secret/API key trên frontend; đưa toàn bộ Gemini, SMS, Email, Payment calls qua backend API có rate limiting và xác thực chữ ký webhook.
-- [ ] Bật HTTPS, CSP headers, kiểm tra phân quyền RBAC ở server cho mọi mutation (`booking`, `contract`, `invoice`, `payment`, `review moderation`).
+## Đã hoàn thành trong bản Functional Demo V1.5.0
+- Kiến trúc modular React 19 + TypeScript + Vite 8 + Tailwind CSS v4.
+- Schema migration idempotent V1.4 → V1.5 (`V15_SCHEMA_VERSION = 5`), bảo toàn dữ liệu cũ.
+- Kiểm tra phân quyền tại tầng business services (`canUserProposeListing`, `canAccessConversation`, `respondRentalOffer`, `recordTrustVerification`, `resolveListingReport`).
+- Zero fake payments / zero fake online credit scoring / zero fabricated neighborhood safety scores.
+- 125/125 business rule regression tests PASS (`npm test`).
+- TypeScript strict check PASS (`npm run lint`).
+- Build tĩnh tối ưu chia vendor chunks & lazy routes (`npm run build`).
+- Tách biệt hoàn toàn `NESTRA` Marketplace và `NESTRA Pro` (`nestraProSyncService.ts` ở trạng thái decoupled).
 
-## Dữ liệu & Tích hợp ngoài
-- [ ] Thay thế tọa độ `DEMO_APPROXIMATE` bằng dữ liệu xác thực từ Geocoding Provider.
-- [ ] Kết nối Routing Provider để tính thời gian di chuyển xe máy/đi bộ/bus thực tế.
-- [ ] Chuyển lưu trữ ảnh/video phòng và ảnh CCCD/hợp đồng sang Cloud Storage có signed URL.
-- [ ] Tích hợp Payment Gateway cho đặt cọc & thanh toán hóa đơn kèm đối soát idempotency.
-
-## SEO, Hiệu năng & QA
-- [ ] Áp dụng SSR / Pre-rendering cho `/`, `/phong/:slug`, `/bo-suu-tap/:slug`, `/khu-vuc/:slug`, `/gan-truong/:slug` và xuất `sitemap.xml` động từ DB.
-- [ ] Code-split `HostPortalPage`, `TenantPortalPage`, `AdminPortalPage`, `GuideCenterPage` để giảm chunk chính xuống dưới 500 kB.
-- [ ] Đổi `__dirname` sang `import.meta.dirname` trong `vite.config.ts`.
-- [ ] Thiết lập Playwright E2E test trên mobile & desktop + kiểm tra cài đặt PWA trên iOS Safari và Android Chrome.
+## Bắt buộc cấu hình trước khi lên Production thật
+- [ ] Thay thế `DemoAccountSwitcher` / `DemoCenterModal` bằng Auth server-side (JWT/session HTTP-only hoặc Firebase Auth + custom claims) và tắt flag Demo.
+- [ ] Kết nối database PostgreSQL / Cloud SQL hoặc Firestore thật và bật Row-Level Security / Security Rules tương ứng mọi service RBAC.
+- [ ] Tích hợp Realtime WebSocket / Server-Sent Events hoặc Firestore listener cho NESTRA Chat đa thiết bị.
+- [ ] Tích hợp Maps Routing API thật (Google Maps / Mapbox / OSRM) để thay thế ước tính đường chim bay (`isStraightLineEstimate: true`).
+- [ ] Kiểm duyệt quy trình KYC / bằng chứng xác thực `Trust` qua nhân sự thực tế (không dùng cờ `DEMO_SEED`).
+- [ ] Thiết lập biến môi trường trên Vercel/Server (`.env.example`, tuyệt đối không commit secret).
+- [ ] Cấu hình backup định kỳ, logging lỗi (Sentry/OpenTelemetry), rate limiting & chống spam ở tầng API.

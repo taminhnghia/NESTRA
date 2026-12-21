@@ -15,6 +15,13 @@ export type RouteName =
   | 'rental_requests'
   | 'roommates'
   | 'living_services'
+  | 'chat'
+  | 'offers'
+  | 'tour_v15'
+  | 'passport'
+  | 'move_in'
+  | 'journey'
+  | 'notifications'
   | 'ai'
   | 'guide'
   | 'guide_detail'
@@ -70,7 +77,33 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/lich-xem/ke-hoach') return { name: 'tour_planner', path: '/lich-xem/ke-hoach' };
   if (clean === '/yeu-cau-thue') return { name: 'rental_requests', query, path: '/yeu-cau-thue' };
   if (clean === '/o-ghep') return { name: 'roommates', query, path: '/o-ghep' };
+  if (clean === '/o-ghep/loi-moi') return { name: 'roommates', section: 'INVITES_RECEIVED', query, path: clean };
+  if (clean === '/o-ghep/ket-noi') return { name: 'roommates', section: 'CONNECTIONS', query, path: clean };
   if (clean === '/dich-vu') return { name: 'living_services', query, path: '/dich-vu' };
+  if (clean === '/dich-vu/yeu-cau-cua-toi') return { name: 'living_services', section: 'MY_REQUESTS', query, path: clean };
+  if (clean.startsWith('/dich-vu/')) {
+    const slug = decodeURIComponent(clean.slice('/dich-vu/'.length));
+    return { name: 'living_services', slug, query, path: clean };
+  }
+  if (clean === '/tin-nhan') return { name: 'chat', query, path: clean };
+  if (clean.startsWith('/tin-nhan/')) {
+    const slug = decodeURIComponent(clean.slice('/tin-nhan/'.length));
+    return { name: 'chat', slug, query, path: clean };
+  }
+  if (clean === '/de-nghi-gia') return { name: 'offers', query, path: clean };
+  if (clean.startsWith('/de-nghi-gia/')) {
+    const slug = decodeURIComponent(clean.slice('/de-nghi-gia/'.length));
+    return { name: 'offers', slug, query, path: clean };
+  }
+  if (clean === '/hanh-trinh-xem-phong') return { name: 'tour_v15', query, path: clean };
+  if (clean.startsWith('/hanh-trinh-xem-phong/')) {
+    const slug = decodeURIComponent(clean.slice('/hanh-trinh-xem-phong/'.length));
+    return { name: 'tour_v15', slug, query, path: clean };
+  }
+  if (clean === '/ho-so-thue') return { name: 'passport', query, path: clean };
+  if (clean === '/chuyen-nha') return { name: 'move_in', query, path: clean };
+  if (clean === '/hanh-trinh-thue') return { name: 'journey', query, path: clean };
+  if (clean === '/thong-bao') return { name: 'notifications', query, path: clean };
   if (clean === '/tim-bang-ai' || clean === '/ai') return { name: 'ai', path: '/tim-bang-ai' };
   if (clean === '/huong-dan' || clean === '/cam-nang') return { name: 'guide', path: '/huong-dan' };
   if (clean === '/host' || clean === '/chu-nha') return { name: 'host', section: 'dashboard', path: '/host' };

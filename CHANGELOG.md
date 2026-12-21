@@ -1,5 +1,24 @@
 # CHANGELOG — NESTRA Platform
 
+## [1.5.0] — 2026-12-21
+### Đã sửa (P0 Audit V1.4)
+- **Rental Request Marketplace (`rentalRequestService.ts`, `RentalRequestsPage.tsx`)**: Kiểm tra đầy đủ RBAC/tổ chức/quyền sở hữu/ủy quyền môi giới (`brokerId`, `agencyId`, `active`), chặn tự đề xuất, chọn đúng phòng/giường trống (không mặc định lấy phòng đầu tiên), tính True Cost Engine & cảnh báo vượt ngân sách/phí chưa rõ, vòng đời 8 trạng thái kèm lịch sử, chặn chấp nhận đề xuất hết hạn.
+- **Roommate Marketplace (`roommateService.ts`, `RoommateMarketplacePage.tsx`)**: Đủ 7 tab (Khám phá, Hồ sơ của tôi, Đã lưu, Lời mời đã gửi/nhận, Đã kết nối, Đã chặn), nối UI phản hồi lời mời, thu hồi/hủy kết nối/bỏ chặn/tạm ẩn, chặn ngược hai chiều, và **máy tính chia hóa đơn 5 chế độ** khớp chính xác từng đồng VND (`EQUAL`, `BY_AREA`, `BY_DAYS`, `CUSTOM_RATIO`, `ITEMIZED`).
+- **Living Services (`livingServiceService.ts`, `LivingServicesPage.tsx`)**: Workflow 9 trạng thái chặt chẽ (`REQUESTED → RECEIVED → QUOTED → ACCEPTED → SCHEDULED → IN_PROGRESS → COMPLETED` + `CANCELLED`/`DISPUTED`), chi tiết đối tác (`/dich-vu/:slug`), tab Yêu cầu của tôi (`/dich-vu/yeu-cau-cua-toi`), báo giá, hẹn lịch, đánh giá và báo sự cố.
+
+### Đã thêm (V1.5.0 Smart Rental Experience)
+- **NESTRA Chat (`/tin-nhan`, `/tin-nhan/:id`)**: RBAC theo thành viên hội thoại, quick replies, thẻ chi phí thực tế, lưu trữ/chặn/báo cáo (Demo cục bộ).
+- **NESTRA Offer (`/de-nghi-gia`, `/de-nghi-gia/:id`)**: Thương lượng giá thuê có lịch sử vòng lặp, khóa bất biến khi chấp nhận, chặn tự chấp nhận & quá hạn.
+- **NESTRA Tour V1.5 (`/hanh-trinh-xem-phong`, `/hanh-trinh-xem-phong/:id`)**: Lập lộ trình 1–10 phòng, sắp xếp lại, cảnh báo trùng giờ, giữ nguyên lịch đã xác nhận khi chủ khác từ chối, ghi chú riêng tư & xuất `.ics`.
+- **NESTRA Commute đa điểm (`commuteService.ts`)**: Tối ưu 2 người tối đa 3 địa điểm với tọa độ làm tròn (không lộ GPS gốc) và tổng chi phí thuê + di chuyển ước tính.
+- **NESTRA Neighborhood (`/khu-vuc/:slug`)**: Thống kê trung vị, khoảng giá, phân bố loại hình & so sánh khu vực từ dữ liệu thật (không bịa điểm an ninh/ngập lụt/ô nhiễm).
+- **NESTRA Trust (`trustService.ts`)**: 8 loại xác minh độc lập (thêm `BROKER_AUTH`), lịch sử thay đổi và xử lý báo cáo vi phạm cho admin.
+- **NESTRA Passport (`/ho-so-thue`)**: Tự chọn trường chia sẻ, xem trước bản chủ nhà nhìn thấy, chia sẻ có thời hạn & thu hồi (không chấm điểm tín dụng/con người).
+- **NESTRA Move-In (`/chuyen-nha`)**: Checklist 12 nhóm việc, ghi chú, việc tùy chỉnh & liên kết Dịch vụ sinh hoạt.
+- **My Rental Journey (`/hanh-trinh-thue`)** & **Demo Center Modal**.
+- **Migration & Seed V1.5 (`migrationV15.ts`, `v15Seed.ts`)**: Idempotent `V15_SCHEMA_VERSION = 5`, seed deterministic (25 hội thoại, 100 tin nhắn, 15 offer/10 counter, 8 tour, 20 lời mời/10 kết nối, 20 yêu cầu dịch vụ/10 báo giá, 10 checklist chuyển nhà).
+- **Kiểm thử & Tài liệu**: Bổ sung Tests 104–125 (**125/125 PASS**), thêm `docs/DEMO_SCENARIOS.md`, `docs/PRODUCTION_CHECKLIST.md`, `docs/VERCEL_DEPLOYMENT.md`.
+
 ## [1.4.0] — 2026-12-21
 ### Đã sửa (Audit & Bugfixes §03)
 - **Quick Booking (`QuickBookingModal.tsx`)**: Nút Đặt lịch xem phòng mở trực tiếp form đặt lịch cho đúng tin/phòng (chọn phòng khi có nhiều phòng, chọn xem trực tiếp / video, không tự tạo lịch khi chưa xác nhận).

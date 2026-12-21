@@ -57,3 +57,95 @@ export const defaultRoutingProvider: RoutingProvider = {
     return estimateStraightLineCommute(fromLat, fromLng, toLat, toLng, mode);
   },
 };
+
+/**
+ * Round coordinates to 3 decimals (~110m precision) so exact GPS is never persisted or shared in URLs.
+ */
+export function roundApproxCoord(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+const MONTHLY_COMMUTE_COST_PER_KM_PER_DAY: Record<TravelMode, number> = {
+  WALK: 0,
+  BICYCLE: 0,
+  MOTORBIKE: 2800, // fuel/wear heuristic per round-trip km/day * ~24 workdays
+  CAR: 14500,
+  TRANSIT: 1800,
+};
+
+export function evaluateMultiPointCommuteMatches(
+  listings: import('../types/domain').MarketplaceListingView[],
+  savedPlaces: import('../types/v15').CommuteSavedPlace[],
+  costCalculator: (listing: import('../types/domain').MarketplaceListingView) => number
+): import('../types/v15').CommuteListingMatch[] {
+  const activePlaces = savedPlaces.slice(0, 3);
+  if (activePlaces.length === 0) return [];
+
+  const matches: import('../types/v15').CommuteListingMatch[] = [];
+  for (const listing of listings) {
+    if (typeof listing.latitude !== 'number' || typeof listing.longitude !== 'number') continue;
+
+    const perPlaceEstimates = activePlaces.map((place) => {
+      const est = estimateStraightLineCommute(
+        listing.latitude,
+        listing.longitude,
+        place.approxLat,
+        place.approxLng,
+        place.travelMode
+      );
+      const distanceKm = est?.distanceKm ?? 0;
+      const durationMinutes = est?.durationMinutes ?? 99;
+      return {
+        placeId: place.id,
+        label: place.label,
+        ownerTag: place.ownerTag,
+        distanceKm: Number(distanceKm.toFixed(1)),
+        durationMinutes,
+        withinLimit: durationMinutes <= place.maxMinutes,
+      };
+    });
+
+    const maxMinutesAcrossPlaces = Math.max(...perPlaceEstimates.map((e) => e.durationMinutes));
+    const avgMinutesAcrossPlaces = Math.round(
+      perPlaceEstimates.reduce((s, e) => s + e.durationMinutes, 0) / perPlaceEstimates.length
+    );
+
+    const estimatedMonthlyCommuteCost = Math.round(
+      activePlaces.reduce((sum, place, idx) => {
+        const km = perPlaceEstimates[idx].distanceKm;
+        const unit = MONTHLY_COMMUTE_COST_PER_KM_PER_DAY[place.travelMode] || 0;
+        const raw = km * 2 * unit;
+        return sum + (place.travelMode === 'TRANSIT' ? Math.max(200_000, Math.round(raw / 50_000) * 50_000) : Math.round(raw / 10_000) * 10_000);
+      }, 0)
+    );
+
+    const estimatedMonthlyRentAndFees = costCalculator(listing);
+    const hasBoth =
+      perPlaceEstimates.some((p) => p.ownerTag === 'PRIMARY') &&
+      perPlaceEstimates.some((p) => p.ownerTag === 'PARTNER');
+    const spread =
+      perPlaceEstimates.length >= 2
+        ? Math.max(...perPlaceEstimates.map((p) => p.durationMinutes)) -
+          Math.min(...perPlaceEstimates.map((p) => p.durationMinutes))
+        : 0;
+
+    matches.push({
+      listingId: listing.id,
+      title: listing.title,
+      district: listing.district,
+      city: listing.city,
+      baseRent: listing.price,
+      estimatedMonthlyRentAndFees,
+      estimatedMonthlyCommuteCost,
+      combinedMonthlyCost: estimatedMonthlyRentAndFees + estimatedMonthlyCommuteCost,
+      maxMinutesAcrossPlaces,
+      avgMinutesAcrossPlaces,
+      perPlaceEstimates,
+      isBalancedForPair: hasBoth ? spread <= 12 : perPlaceEstimates.every((p) => p.withinLimit),
+      isStraightLineEstimate: true,
+    });
+  }
+
+  return matches.sort((a, b) => a.combinedMonthlyCost - b.combinedMonthlyCost);
+}
+

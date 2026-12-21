@@ -72,6 +72,7 @@ import {
 import { getVietnamDateString } from '../utils/vietnamTime';
 import { BRAND } from '../config/brand';
 import { migrateStateToV13 } from '../repositories/migrationV13';
+import { migrateStateToV15 } from '../repositories/migrationV15';
 
 export interface ToastNotice {
   id: number;
@@ -118,12 +119,15 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
 
 async function hydrateV13Async(state: UnifiedDatabaseState): Promise<UnifiedDatabaseState> {
   const base = hydrateV12Defaults(state);
-  const [v13Mod, v14Mod] = await Promise.all([
+  const [v13Mod, v14Mod, v15Mod] = await Promise.all([
     import('../data/seed/v13Seed'),
     import('../data/seed/v14Seed'),
+    import('../data/seed/v15Seed'),
   ]);
   const withV13 = v13Mod.hydrateV13DemoData(base);
-  return v14Mod.hydrateV14DemoData(withV13);
+  const withV14 = v14Mod.hydrateV14DemoData(withV13);
+  const { nextState: migratedV15 } = migrateStateToV15(withV14);
+  return v15Mod.hydrateV15DemoData(migratedV15);
 }
 
 interface AppStoreContextValue {

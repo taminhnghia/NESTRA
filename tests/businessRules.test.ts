@@ -1736,4 +1736,489 @@ await test('103. [V1.4] New Marketplace routes parse cleanly and NESTRA Pro adap
   assert.equal(demoNestraProSyncAdapter.isConnected, false);
 });
 
+// ==================================================
+// V1.5.0 SMART RENTAL EXPERIENCE REGRESSION SUITE (104-125)
+// ==================================================
+
+await test('104. [V1.5] Proposal RBAC blocks unauthorized landlord from proposing another org listing', async () => {
+  const { createRentalRequest, submitProposalForRequest } = await import('../src/services/rentalRequestService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const otherLandlord = { ...db.users.find((u) => u.role === 'landlord')!, id: 'usr-other-landlord', organizationIds: ['org-unrelated'] };
+  const targetListing = db.listings.find((l) => l.status === 'PUBLISHED' && l.organizationId !== 'org-unrelated')!;
+  const created = createRentalRequest(db, seeker, {
+    city: 'TP. Hồ Chí Minh', district: 'Quận 10', preferredPropertyTypes: ['phong-tro'],
+    budgetMin: 2_000_000, budgetMax: 6_000_000, budgetMode: 'total_monthly',
+    occupants: 1, moveInDate: '2026-12-30', leaseTermMonths: 12, requiredAmenities: [], note: 'Test',
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const blocked = submitProposalForRequest(created.nextState, otherLandlord, created.request.id, targetListing.id, 'Unauthorized', ANCHOR);
+  assert.equal(blocked.ok, false);
+});
+
+await test('105. [V1.5] Proposal blocks self-proposal by request author', async () => {
+  const { createRentalRequest, submitProposalForRequest } = await import('../src/services/rentalRequestService');
+  const db = createV13Seed();
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const ownListing = db.listings.find((l) => l.landlordUserId === landlord.id && l.status === 'PUBLISHED')!;
+  const reqRes = createRentalRequest(db, landlord, {
+    city: 'TP. Hồ Chí Minh', district: 'Quận 10', preferredPropertyTypes: ['phong-tro'],
+    budgetMin: 2_000_000, budgetMax: 6_000_000, budgetMode: 'rent',
+    occupants: 1, moveInDate: '2026-12-30', leaseTermMonths: 12, requiredAmenities: [], note: 'Self test',
+  }, ANCHOR);
+  assert.equal(reqRes.ok, true);
+  if (!reqRes.ok) return;
+  const selfRes = submitProposalForRequest(reqRes.nextState, landlord, reqRes.request.id, ownListing.id, 'Self', ANCHOR);
+  assert.equal(selfRes.ok, false);
+});
+
+await test('106. [V1.5] Proposal selects specific second available room when first room is OCCUPIED', async () => {
+  const { createRentalRequest, getEligibleRoomsForListing, submitProposalForRequest } = await import('../src/services/rentalRequestService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const listing = db.listings.find((l) => l.landlordUserId === landlord.id && l.status === 'PUBLISHED')!;
+  const firstLu = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const extraRoomId = 'rm-v15-second-avail';
+  const modifiedDb = {
+    ...db,
+    rooms: [
+      ...db.rooms.map((r) => (r.id === firstLu.roomId ? { ...r, status: 'OCCUPIED' as const } : r)),
+      { ...db.rooms.find((r) => r.id === firstLu.roomId)!, id: extraRoomId, code: 'P999', status: 'AVAILABLE' as const },
+    ],
+    listingUnits: [...db.listingUnits, { id: 'lu-v15-extra', listingId: listing.id, roomId: extraRoomId, isPrimary: false }],
+  };
+  const opts = getEligibleRoomsForListing(modifiedDb, listing.id);
+  assert.ok(opts.length >= 2);
+  assert.equal(opts.find((o) => o.room.id === extraRoomId)?.available, true);
+
+  const reqRes = createRentalRequest(modifiedDb, seeker, {
+    city: 'TP. Hồ Chí Minh', district: 'Quận 10', preferredPropertyTypes: ['phong-tro'],
+    budgetMin: 2_000_000, budgetMax: 6_000_000, budgetMode: 'total_monthly',
+    occupants: 1, moveInDate: '2026-12-30', leaseTermMonths: 12, requiredAmenities: [], note: 'Multi room',
+  }, ANCHOR);
+  assert.equal(reqRes.ok, true);
+  if (!reqRes.ok) return;
+  const propRes = submitProposalForRequest(reqRes.nextState, landlord, reqRes.request.id, listing.id, 'Choose P999', ANCHOR, { roomId: extraRoomId });
+  assert.equal(propRes.ok, true);
+  if (propRes.ok) {
+    assert.equal(propRes.proposal.roomId, extraRoomId);
+    assert.equal(propRes.proposal.roomCode, 'P999');
+  }
+});
+
+await test('107. [V1.5] Proposal computes True Cost Engine over-budget warning and unknown fees', async () => {
+  const { createRentalRequest, submitProposalForRequest } = await import('../src/services/rentalRequestService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const listing = db.listings.find((l) => l.landlordUserId === landlord.id && l.status === 'PUBLISHED')!;
+  const reqRes = createRentalRequest(db, seeker, {
+    city: 'TP. Hồ Chí Minh', district: 'Quận 10', preferredPropertyTypes: ['phong-tro'],
+    budgetMin: 500_000, budgetMax: 1_000_000, budgetMode: 'total_monthly',
+    occupants: 2, moveInDate: '2026-12-30', leaseTermMonths: 12, requiredAmenities: [], note: 'Low budget',
+  }, ANCHOR);
+  assert.equal(reqRes.ok, true);
+  if (!reqRes.ok) return;
+  const propRes = submitProposalForRequest(reqRes.nextState, landlord, reqRes.request.id, listing.id, 'Test', ANCHOR);
+  assert.equal(propRes.ok, true);
+  if (propRes.ok) {
+    assert.equal(propRes.proposal.overBudgetWarning, true);
+    assert.ok((propRes.proposal.budgetDeltaVnd || 0) > 0);
+    assert.ok((propRes.proposal.estimatedTotalMonthly || 0) >= propRes.proposal.proposedRent);
+  }
+});
+
+await test('108. [V1.5] Proposal lifecycle blocks accepting expired proposal and records status history', async () => {
+  const { createRentalRequest, submitProposalForRequest, updateProposalStatus } = await import('../src/services/rentalRequestService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const listing = db.listings.find((l) => l.landlordUserId === landlord.id && l.status === 'PUBLISHED')!;
+  const reqRes = createRentalRequest(db, seeker, {
+    city: 'TP. Hồ Chí Minh', district: 'Quận 10', preferredPropertyTypes: ['phong-tro'],
+    budgetMin: 2_000_000, budgetMax: 8_000_000, budgetMode: 'rent',
+    occupants: 1, moveInDate: '2026-12-30', leaseTermMonths: 12, requiredAmenities: [], note: 'Expiry check',
+  }, ANCHOR);
+  assert.equal(reqRes.ok, true);
+  if (!reqRes.ok) return;
+  const propRes = submitProposalForRequest(reqRes.nextState, landlord, reqRes.request.id, listing.id, 'Draft', ANCHOR, { expiresInDays: -1 });
+  assert.equal(propRes.ok, true);
+  if (!propRes.ok) return;
+  const expiredAccept = updateProposalStatus(propRes.nextState, seeker, reqRes.request.id, propRes.proposal.id, 'ACCEPTED', ANCHOR);
+  assert.equal(expiredAccept.ok, false);
+});
+
+await test('109. [V1.5] Proposal draft can be sent to PENDING and withdrawn by sender only', async () => {
+  const { createRentalRequest, submitProposalForRequest, updateProposalStatus } = await import('../src/services/rentalRequestService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const listing = db.listings.find((l) => l.landlordUserId === landlord.id && l.status === 'PUBLISHED')!;
+  const reqRes = createRentalRequest(db, seeker, {
+    city: 'TP. Hồ Chí Minh', district: 'Quận 10', preferredPropertyTypes: ['phong-tro'],
+    budgetMin: 2_000_000, budgetMax: 8_000_000, budgetMode: 'rent',
+    occupants: 1, moveInDate: '2026-12-30', leaseTermMonths: 12, requiredAmenities: [], note: 'Draft flow',
+  }, ANCHOR);
+  if (!reqRes.ok) return;
+  const draftRes = submitProposalForRequest(reqRes.nextState, landlord, reqRes.request.id, listing.id, 'Draft', ANCHOR, { draftOnly: true });
+  assert.equal(draftRes.ok, true);
+  if (!draftRes.ok) return;
+  assert.equal(draftRes.proposal.status, 'DRAFT');
+  const sent = updateProposalStatus(draftRes.nextState, landlord, reqRes.request.id, draftRes.proposal.id, 'PENDING', ANCHOR);
+  assert.equal(sent.ok, true);
+  if (!sent.ok) return;
+  const badWithdraw = updateProposalStatus(sent.nextState, seeker, reqRes.request.id, draftRes.proposal.id, 'WITHDRAWN', ANCHOR);
+  assert.equal(badWithdraw.ok, false);
+  const okWithdraw = updateProposalStatus(sent.nextState, landlord, reqRes.request.id, draftRes.proposal.id, 'WITHDRAWN', ANCHOR);
+  assert.equal(okWithdraw.ok, true);
+});
+
+await test('110. [V1.5] Roommate reverse-block prevents blocked user from sending invite', async () => {
+  const { blockRoommateProfile, createRoommateProfile, sendRoommateInvite } = await import('../src/services/roommateService');
+  const db = createV13Seed();
+  const userA = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const userB = db.users.find((u) => u.id === 'usr-tenant-1')!;
+  const pA = createRoommateProfile(db, userA, {
+    type: 'SEEKING_CO_RENTER', city: 'TP. Hồ Chí Minh', district: 'Quận 10', budgetPerPerson: 2_500_000,
+    moveInDate: '2026-12-30', occupationLabel: 'Dev', bio: 'A',
+    lifestyle: { schedule: 'FLEXIBLE', cleanliness: 'VERY_TIDY', noise: 'QUIET', smoking: 'NO', pets: 'NO', guests: 'RARELY', cooking: 'OFTEN', workMode: 'REMOTE' },
+  }, ANCHOR);
+  assert.equal(pA.ok, true);
+  if (!pA.ok) return;
+  const blockedState = blockRoommateProfile(pA.nextState, userB.id, pA.profile.id);
+  const pB = createRoommateProfile(blockedState, userB, {
+    type: 'HAS_ROOM', city: 'TP. Hồ Chí Minh', district: 'Quận 10', budgetPerPerson: 2_500_000,
+    moveInDate: '2026-12-30', occupationLabel: 'Designer', bio: 'B',
+    lifestyle: { schedule: 'FLEXIBLE', cleanliness: 'VERY_TIDY', noise: 'QUIET', smoking: 'NO', pets: 'NO', guests: 'RARELY', cooking: 'OFTEN', workMode: 'REMOTE' },
+  }, ANCHOR);
+  assert.equal(pB.ok, true);
+  if (!pB.ok) return;
+  const invRes = sendRoommateInvite(pB.nextState, userA, pB.profile.id, 'Hi', ANCHOR);
+  assert.equal(invRes.ok, false);
+});
+
+await test('111. [V1.5] Roommate invite accept creates active connection, withdraw and cancel work', async () => {
+  const { cancelRoommateConnection, createRoommateProfile, respondRoommateInvite, sendRoommateInvite, withdrawRoommateInvite } = await import('../src/services/roommateService');
+  const db = createV13Seed();
+  const userA = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const userB = db.users.find((u) => u.id === 'usr-tenant-1')!;
+  const pB = createRoommateProfile(db, userB, {
+    type: 'HAS_ROOM', city: 'TP. Hồ Chí Minh', district: 'Quận 1', budgetPerPerson: 3_000_000,
+    moveInDate: '2026-12-30', occupationLabel: 'QA', bio: 'B',
+    lifestyle: { schedule: 'EARLY_BIRD', cleanliness: 'MODERATE', noise: 'QUIET', smoking: 'NO', pets: 'NO', guests: 'RARELY', cooking: 'SOMETIMES', workMode: 'OFFICE' },
+  }, ANCHOR);
+  if (!pB.ok) return;
+  const inv1 = sendRoommateInvite(pB.nextState, userA, pB.profile.id, 'Hello', ANCHOR);
+  assert.equal(inv1.ok, true);
+  if (!inv1.ok) return;
+  const wd = withdrawRoommateInvite(inv1.nextState, userA, inv1.invite.id, ANCHOR);
+  assert.equal(wd.ok, true);
+  if (!wd.ok) return;
+  const inv2 = sendRoommateInvite(wd.nextState, userA, pB.profile.id, 'Hello again', ANCHOR);
+  assert.equal(inv2.ok, true);
+  if (!inv2.ok) return;
+  const acc = respondRoommateInvite(inv2.nextState, userB, inv2.invite.id, 'ACCEPTED', ANCHOR);
+  assert.equal(acc.ok, true);
+  assert.ok(acc.ok && acc.connection);
+  if (!acc.ok || !acc.connection) return;
+  const canc = cancelRoommateConnection(acc.nextState, userA, acc.connection.id, ANCHOR);
+  assert.equal(canc.ok, true);
+});
+
+await test('112. [V1.5] 5-mode bill splitter guarantees exact VND sum across EQUAL/BY_AREA/BY_DAYS/CUSTOM_RATIO/ITEMIZED', async () => {
+  const { calculateBillSplitV15 } = await import('../src/services/roommateService');
+  const modes = ['EQUAL', 'BY_AREA', 'BY_DAYS', 'CUSTOM_RATIO', 'ITEMIZED'] as const;
+  for (const mode of modes) {
+    const res = calculateBillSplitV15({
+      mode,
+      totalRent: 5_000_003,
+      electricityTotal: 333_333,
+      waterTotal: 100_001,
+      internetFee: 150_000,
+      parkingTotal: 200_000,
+      otherSharedTotal: 50_000,
+      members: [
+        { id: 'm1', name: 'A', areaSqm: 18, stayDays: 30, customRatio: 40, personalItemsTotal: 50_000 },
+        { id: 'm2', name: 'B', areaSqm: 12, stayDays: 20, customRatio: 35, personalItemsTotal: 75_000 },
+        { id: 'm3', name: 'C', areaSqm: 10, stayDays: 10, customRatio: 25, personalItemsTotal: 0 },
+      ],
+    });
+    const sum = res.allocations.reduce((s, a) => s + a.totalShare, 0);
+    assert.equal(sum, res.grandTotal, `Mode ${mode} sum mismatch: ${sum} != ${res.grandTotal}`);
+    assert.equal(res.isExactSum, true);
+  }
+});
+
+await test('113. [V1.5] Living Services state machine validates transitions, quote accept, review, and dispute', async () => {
+  const { customerAcceptQuote, openServiceDispute, providerSendQuote, scheduleServiceRequest, submitLivingServiceRequest, submitServiceReview, transitionServiceRequestStatus } = await import('../src/services/livingServiceService');
+  const db = createV13Seed();
+  const user = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const host = db.users.find((u) => u.role === 'landlord')!;
+  const created = submitLivingServiceRequest(db, user, {
+    category: 'cleaning', city: 'TP. Hồ Chí Minh', district: 'Quận 10', preferredDate: '2026-12-25',
+    contactName: user.fullName, contactPhone: '0901234567', note: 'Deep clean',
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  // Cannot jump directly from REQUESTED to COMPLETED
+  const invalid = transitionServiceRequestStatus(created.nextState, user, created.request.id, 'COMPLETED', undefined, ANCHOR);
+  assert.equal(invalid.ok, false);
+  const quoted = providerSendQuote(created.nextState, host, {
+    requestId: created.request.id, providerId: 'prov-1', quotedPrice: 350_000,
+    estimatedDurationLabel: '2h', includedItems: 'Clean', excludedItems: 'None',
+  }, ANCHOR);
+  assert.equal(quoted.ok, true);
+  if (!quoted.ok) return;
+  const accepted = customerAcceptQuote(quoted.nextState, user, created.request.id, quoted.quote.id, ANCHOR);
+  assert.equal(accepted.ok, true);
+  if (!accepted.ok) return;
+  const sched = scheduleServiceRequest(accepted.nextState, host, created.request.id, '2026-12-26', '09:00 – 11:00', ANCHOR);
+  assert.equal(sched.ok, true);
+  if (!sched.ok) return;
+  const prog = transitionServiceRequestStatus(sched.nextState, host, created.request.id, 'IN_PROGRESS', undefined, ANCHOR);
+  if (!prog.ok) return;
+  const comp = transitionServiceRequestStatus(prog.nextState, user, created.request.id, 'COMPLETED', undefined, ANCHOR);
+  assert.equal(comp.ok, true);
+  if (!comp.ok) return;
+  const rev = submitServiceReview(comp.nextState, user, { requestId: created.request.id, rating: 5, comment: 'Clean!' }, ANCHOR);
+  assert.equal(rev.ok, true);
+  if (!rev.ok) return;
+  const disp = openServiceDispute(rev.nextState, user, { requestId: created.request.id, reason: 'Missed spot', detail: 'Balcony' }, ANCHOR);
+  assert.equal(disp.ok, true);
+});
+
+await test('114. [V1.5] Chat service enforces participant RBAC and blocks messages on blocked thread', async () => {
+  const { blockConversation, getOrCreateConversation, sendChatMessage } = await import('../src/services/chatService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const outsider = db.users.find((u) => u.id === 'usr-tenant-2')!;
+  const convRes = getOrCreateConversation(db, seeker, { otherUserId: landlord.id, subject: 'Ask room' }, ANCHOR);
+  assert.equal(convRes.ok, true);
+  if (!convRes.ok) return;
+  const badSend = sendChatMessage(convRes.nextState, outsider, convRes.conversation.id, 'Spy', undefined, ANCHOR);
+  assert.equal(badSend.ok, false);
+  const okSend = sendChatMessage(convRes.nextState, seeker, convRes.conversation.id, 'Is it free?', undefined, ANCHOR);
+  assert.equal(okSend.ok, true);
+  if (!okSend.ok) return;
+  const blocked = blockConversation(okSend.nextState, landlord, convRes.conversation.id);
+  const afterBlock = sendChatMessage(blocked, seeker, convRes.conversation.id, 'Ping', undefined, ANCHOR);
+  assert.equal(afterBlock.ok, false);
+});
+
+await test('115. [V1.5] Offer negotiation keeps version history, locks accepted offer, blocks self-accept', async () => {
+  const { counterRentalOffer, createRentalOffer, respondRentalOffer } = await import('../src/services/offerService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const listing = db.listings.find((l) => l.landlordUserId === landlord.id && l.status === 'PUBLISHED')!;
+  const created = createRentalOffer(db, seeker, {
+    listingId: listing.id, offeredRent: 3_500_000, depositAmount: 3_500_000,
+    leaseTermMonths: 12, moveInDate: '2026-12-30', occupants: 1, note: 'Offer v1',
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  // Renter cannot accept own offer
+  assert.equal(respondRentalOffer(created.nextState, seeker, created.offer.id, 'ACCEPT', ANCHOR).ok, false);
+  const countered = counterRentalOffer(created.nextState, landlord, created.offer.id, {
+    offeredRent: 3_800_000, depositAmount: 3_800_000, leaseTermMonths: 12, note: 'Counter v2',
+  }, ANCHOR);
+  assert.equal(countered.ok, true);
+  if (!countered.ok) return;
+  assert.equal(countered.offer.revisions.length, 2);
+  // Landlord cannot self-accept own counter
+  assert.equal(respondRentalOffer(countered.nextState, landlord, created.offer.id, 'ACCEPT', ANCHOR).ok, false);
+  const accepted = respondRentalOffer(countered.nextState, seeker, created.offer.id, 'ACCEPT', ANCHOR);
+  assert.equal(accepted.ok, true);
+  if (!accepted.ok) return;
+  // Accepted offer is immutable
+  assert.equal(counterRentalOffer(accepted.nextState, landlord, created.offer.id, {
+    offeredRent: 4_000_000, depositAmount: 4_000_000, leaseTermMonths: 12, note: 'Too late',
+  }, ANCHOR).ok, false);
+});
+
+await test('116. [V1.5] Offer blocks expired acceptance', async () => {
+  const { createRentalOffer, respondRentalOffer } = await import('../src/services/offerService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const listing = db.listings.find((l) => l.landlordUserId === landlord.id && l.status === 'PUBLISHED')!;
+  const created = createRentalOffer(db, seeker, {
+    listingId: listing.id, offeredRent: 3_500_000, depositAmount: 3_500_000,
+    leaseTermMonths: 12, moveInDate: '2026-12-30', occupants: 1, note: 'Short expiry', expiresInDays: -2,
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  assert.equal(respondRentalOffer(created.nextState, landlord, created.offer.id, 'ACCEPT', ANCHOR).ok, false);
+});
+
+await test('117. [V1.5] Tour V1.5 plans stops, preserves confirmed stop on decline, exports valid .ics', async () => {
+  const { buildTourIcsContent, createTourItinerary, recalculateAfterDecline, reorderTourStops } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const ids = db.listings.filter((l) => l.status === 'PUBLISHED').slice(0, 3).map((l) => l.id);
+  const created = createTourItinerary(db, seeker, {
+    title: 'Weekend tour', tourDate: '2026-12-28', startTime: '09:00', endTime: '17:00',
+    travelMode: 'MOTORBIKE', listingIds: ids,
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const withConfirmed = {
+    ...created.itinerary,
+    stops: created.itinerary.stops.map((s, i) => (i === 0 ? { ...s, hostConfirmedStatus: 'CONFIRMED' as const } : s)),
+  };
+  const reordered = reorderTourStops(withConfirmed, 1, 2);
+  assert.equal(reordered.stops.length, 3);
+  const afterDecline = recalculateAfterDecline(reordered, reordered.stops[1].id, false);
+  assert.equal(afterDecline.stops.find((s) => s.id === withConfirmed.stops[0].id)?.hostConfirmedStatus, 'CONFIRMED');
+  const ics = buildTourIcsContent(afterDecline);
+  assert.ok(ics.includes('BEGIN:VCALENDAR'));
+  assert.ok(ics.includes('BEGIN:VEVENT'));
+  assert.ok(ics.includes('END:VCALENDAR'));
+});
+
+await test('118. [V1.5] Commute multi-point rounds coords and balances dual-person commute+rent cost', async () => {
+  const { evaluateMultiPointCommuteMatches, roundApproxCoord } = await import('../src/services/commuteService');
+  const { buildMarketplaceListings } = await import('../src/services/listingService');
+  const db = createV13Seed();
+  const views = buildMarketplaceListings(db);
+  assert.equal(roundApproxCoord(10.7702456), 10.77);
+  const matches = evaluateMultiPointCommuteMatches(
+    views,
+    [
+      { id: 'p1', label: 'UEH', category: 'SCHOOL', ownerTag: 'PRIMARY', approxLat: 10.768, approxLng: 106.668, travelMode: 'MOTORBIKE', maxMinutes: 20 },
+      { id: 'p2', label: 'Q1 Office', category: 'WORK', ownerTag: 'PARTNER', approxLat: 10.776, approxLng: 106.701, travelMode: 'MOTORBIKE', maxMinutes: 25 },
+    ],
+    (l) => l.price + 500_000
+  );
+  assert.ok(matches.length > 0);
+  assert.ok(matches[0].combinedMonthlyCost >= matches[0].baseRent);
+  assert.equal(matches[0].isStraightLineEstimate, true);
+});
+
+await test('119. [V1.5] Trust verification enforces admin role, tracks history, and resolves reports', async () => {
+  const { recordTrustVerification, resolveListingReport } = await import('../src/services/trustService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const admin = db.users.find((u) => u.role === 'admin')!;
+  const listing = db.listings[0];
+  assert.equal(recordTrustVerification(db, seeker, {
+    entityType: 'LISTING', entityId: listing.id, type: 'ACTUAL_PHOTOS', status: 'VERIFIED', source: 'FIELD_VISIT',
+  }, ANCHOR).ok, false);
+  const ok = recordTrustVerification(db, admin, {
+    entityType: 'LISTING', entityId: listing.id, type: 'ACTUAL_PHOTOS', status: 'VERIFIED', source: 'FIELD_VISIT',
+  }, ANCHOR);
+  assert.equal(ok.ok, true);
+  if (ok.ok) assert.equal(ok.record.history?.length, 1);
+
+  const dbWithReport = {
+    ...db,
+    listingReports: [{
+      id: 'rep-v15-1', listingId: listing.id, reporterUserId: seeker.id, reason: 'WRONG_PRICE', detail: 'Check', status: 'OPEN' as const, createdAt: ANCHOR,
+    }],
+  };
+  const mod = resolveListingReport(dbWithReport, admin, 'rep-v15-1', 'RESOLVED', 'Verified & fixed', ANCHOR);
+  assert.equal(mod.ok, true);
+});
+
+await test('120. [V1.5] Rental Passport enforces selective field projection and revocation (no credit score)', async () => {
+  const { createPassportShareGrant, projectSharedPassportFields, revokePassportShareGrant, upsertRentalPassport } = await import('../src/services/passportService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const saved = upsertRentalPassport(db, seeker, {
+    displayName: 'Minh Demo', occupation: 'Engineer', occupants: 2, expectedMoveIn: '2027-01-01',
+    preferredTermMonths: 12, budgetMin: 4_000_000, budgetMax: 6_000_000, hasPets: true, petNote: '1 cat',
+    lifestyleNote: 'Quiet', contactPhoneMasked: '090***111', defaultVisibleFields: ['displayName', 'occupants'],
+  }, ANCHOR);
+  const proj = projectSharedPassportFields(saved.passport, ['displayName', 'occupants']);
+  assert.equal(proj.displayName, 'Minh Demo');
+  assert.equal(proj.occupants, 2);
+  assert.equal('budgetRange' in proj, false);
+  const grant = createPassportShareGrant(saved.nextState, seeker, {
+    recipientUserId: landlord.id, recipientName: landlord.fullName, sharedFields: ['displayName'],
+  }, ANCHOR);
+  assert.equal(grant.ok, true);
+  if (!grant.ok) return;
+  const rev = revokePassportShareGrant(grant.nextState, seeker, grant.grant.id, ANCHOR);
+  assert.equal(rev.ok, true);
+});
+
+await test('121. [V1.5] Move-In checklist initializes 12 task groups, toggles progress, supports custom tasks', async () => {
+  const { addCustomMoveInTask, createMoveInChecklist, toggleMoveInTask } = await import('../src/services/moveInService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const created = createMoveInChecklist(db, seeker, { title: 'My move-in', moveInDate: '2027-01-05' }, ANCHOR);
+  assert.equal(created.checklist.tasks.length, 12);
+  const toggled = toggleMoveInTask(created.nextState, created.checklist.id, created.checklist.tasks[0].id);
+  assert.equal(toggled.moveInChecklists?.[0].tasks[0].done, true);
+  const added = addCustomMoveInTask(toggled, created.checklist.id, 'first-week', 'Buy curtains');
+  assert.equal(added.moveInChecklists?.[0].tasks.length, 13);
+});
+
+await test('122. [V1.5] Migration V1.4 -> V1.5 is idempotent and preserves existing records', async () => {
+  const { migrateStateToV15, V15_SCHEMA_VERSION } = await import('../src/repositories/migrationV15');
+  const db = {
+    ...createV13Seed(),
+    schemaVersion: 4,
+    livingServiceRequests: [{
+      id: 'legacy-srq-1', userId: 'usr-seeker-1', category: 'moving' as const, city: 'TP. Hồ Chí Minh', district: 'Quận 10',
+      preferredDate: '2026-12-30', contactName: 'A', contactPhone: '0901234567', note: 'Old', status: 'SUBMITTED' as const, createdAt: ANCHOR,
+    }],
+  };
+  const first = migrateStateToV15(db, ANCHOR);
+  assert.equal(first.migrated, true);
+  assert.equal(first.nextState.schemaVersion, V15_SCHEMA_VERSION);
+  assert.equal(first.nextState.livingServiceRequests?.[0].status, 'REQUESTED');
+  const second = migrateStateToV15(first.nextState, ANCHOR);
+  assert.equal(second.migrated, false);
+  assert.equal(second.nextState.livingServiceRequests?.length, 1);
+});
+
+await test('123. [V1.5] Deterministic V1.5 seed meets exact scale targets and is idempotent', async () => {
+  const { hydrateV14DemoData } = await import('../src/data/seed/v14Seed');
+  const { hydrateV15DemoData } = await import('../src/data/seed/v15Seed');
+  const v14 = hydrateV14DemoData(createV13Seed(), ANCHOR);
+  const v15 = hydrateV15DemoData(v14);
+  assert.ok((v15.conversations?.length || 0) >= 25);
+  assert.ok((v15.chatMessages?.length || 0) >= 100);
+  assert.ok((v15.rentalOffers?.length || 0) >= 15);
+  assert.ok((v15.rentalOffers || []).filter((o) => o.revisions.length >= 2).length >= 10);
+  assert.ok((v15.tourItineraries?.length || 0) >= 8);
+  assert.ok((v15.roommateInvites?.length || 0) >= 20);
+  assert.ok((v15.roommateConnections?.length || 0) >= 10);
+  assert.ok((v15.livingServiceRequests?.length || 0) >= 20);
+  assert.ok((v15.livingServiceQuotes?.length || 0) >= 10);
+  assert.ok((v15.moveInChecklists?.length || 0) >= 10);
+  const twice = hydrateV15DemoData(v15);
+  assert.equal(twice.conversations?.length, v15.conversations?.length);
+  assert.equal(twice.chatMessages?.length, v15.chatMessages?.length);
+});
+
+await test('124. [V1.5] All new V1.5 routes parse accurately without collisions', async () => {
+  assert.equal(parsePathname('/tin-nhan').name, 'chat');
+  assert.equal(parsePathname('/tin-nhan/v15-conv-1').slug, 'v15-conv-1');
+  assert.equal(parsePathname('/de-nghi-gia').name, 'offers');
+  assert.equal(parsePathname('/de-nghi-gia/v15-off-1').slug, 'v15-off-1');
+  assert.equal(parsePathname('/hanh-trinh-xem-phong').name, 'tour_v15');
+  assert.equal(parsePathname('/hanh-trinh-xem-phong/v15-tour-1').slug, 'v15-tour-1');
+  assert.equal(parsePathname('/o-ghep/loi-moi').section, 'INVITES_RECEIVED');
+  assert.equal(parsePathname('/o-ghep/ket-noi').section, 'CONNECTIONS');
+  assert.equal(parsePathname('/dich-vu/yeu-cau-cua-toi').section, 'MY_REQUESTS');
+  assert.equal(parsePathname('/dich-vu/v14-svc-1').slug, 'v14-svc-1');
+  assert.equal(parsePathname('/ho-so-thue').name, 'passport');
+  assert.equal(parsePathname('/chuyen-nha').name, 'move_in');
+  assert.equal(parsePathname('/hanh-trinh-thue').name, 'journey');
+  assert.equal(parsePathname('/thong-bao').name, 'notifications');
+});
+
+await test('125. [V1.5] NESTRA Marketplace stays decoupled from NESTRA Pro sync adapter', async () => {
+  const { demoNestraProSyncAdapter } = await import('../src/services/nestraProSyncService');
+  assert.equal(demoNestraProSyncAdapter.isConnected, false);
+  const updates = await demoNestraProSyncAdapter.pullAvailabilityUpdates(ANCHOR);
+  assert.ok(Array.isArray(updates));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

@@ -5,6 +5,11 @@ export type RouteName =
   | 'listing_detail'
   | 'building_detail'
   | 'landlord_profile'
+  | 'broker_profile'
+  | 'operator_profile'
+  | 'agency_profile'
+  | 'partners'
+  | 'plans'
   | 'collection_detail'
   | 'area_detail'
   | 'university_detail'
@@ -74,7 +79,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/da-luu') return { name: 'saved', path: '/da-luu' };
   if (clean === '/so-sanh') return { name: 'compare', query, path: '/so-sanh' };
   if (clean === '/lich-xem') return { name: 'bookings', path: '/lich-xem' };
-  if (clean === '/lich-xem/ke-hoach') return { name: 'tour_planner', path: '/lich-xem/ke-hoach' };
+  if (clean === '/lich-xem/ke-hoach') return { name: 'tour_planner', section: 'unified_alias', path: '/hanh-trinh-xem-phong' };
   if (clean === '/yeu-cau-thue') return { name: 'rental_requests', query, path: '/yeu-cau-thue' };
   if (clean === '/o-ghep') return { name: 'roommates', query, path: '/o-ghep' };
   if (clean === '/o-ghep/loi-moi') return { name: 'roommates', section: 'INVITES_RECEIVED', query, path: clean };
@@ -109,6 +114,10 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/host' || clean === '/chu-nha') return { name: 'host', section: 'dashboard', path: '/host' };
   if (clean === '/tenant' || clean === '/nguoi-thue') return { name: 'tenant', path: '/tenant' };
   if (clean === '/admin') return { name: 'admin', path: '/admin' };
+  if (clean === '/doi-tac') return { name: 'partners', section: 'overview', path: '/doi-tac' };
+  if (clean === '/doi-tac/dang-ky') return { name: 'partners', section: 'register', path: '/doi-tac/dang-ky' };
+  if (clean === '/doi-tac/dashboard') return { name: 'partners', section: 'dashboard', path: '/doi-tac/dashboard' };
+  if (clean === '/goi-dich-vu') return { name: 'plans', path: '/goi-dich-vu' };
 
   // V1.3 Owner Portal routes
   if (clean === '/owner' || clean === '/owner/dashboard') {
@@ -138,6 +147,9 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     { prefix: '/phong/', name: 'listing_detail' },
     { prefix: '/toa-nha/', name: 'building_detail' },
     { prefix: '/chu-nha/', name: 'landlord_profile' },
+    { prefix: '/moi-gioi/', name: 'broker_profile' },
+    { prefix: '/don-vi-van-hanh/', name: 'operator_profile' },
+    { prefix: '/cong-ty-moi-gioi/', name: 'agency_profile' },
     { prefix: '/bo-suu-tap/', name: 'collection_detail' },
     { prefix: '/khu-vuc/', name: 'area_detail' },
     { prefix: '/gan-truong/', name: 'university_detail' },

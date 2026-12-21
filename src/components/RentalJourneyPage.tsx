@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   Compass,
   Heart,
@@ -8,13 +9,26 @@ import {
   MessageSquare,
   ShieldCheck,
   ArrowRight,
+  Layers,
+  Info,
 } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { PIPELINE_STAGE_META, type PipelineStage } from '../types/v16';
+import { buildRentalPipelines } from '../services/rentalPipelineService';
+import { getLocalizedListingTitle } from '../i18n/content';
 
 export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { db, currentUser } = useAppStore();
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
+
+  const pipelines = useMemo(() => buildRentalPipelines(db, currentUser), [db, currentUser]);
+
+  const stageMap = useMemo(() => {
+    const map = new Map<PipelineStage, { vi: string; en: string; order: number }>();
+    for (const m of PIPELINE_STAGE_META) map.set(m.stage, { vi: m.vi, en: m.en, order: m.order });
+    return map;
+  }, []);
 
   const savedCount = db.savedListingIds.length;
   const compareCount = db.compareListingIds.length;
@@ -88,19 +102,19 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
-            NESTRA Journey • V1.5
+            NESTRA Journey • V1.6
           </span>
           <h1 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
             {tr('Hành trình thuê nhà của tôi', 'My Rental Journey')}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             {tr(
-              'Theo dõi trọn vẹn 6 bước từ tìm phòng đến ngày dọn vào ở. Số liệu tính trực tiếp từ dữ liệu tài khoản hiện tại.',
-              'Track all 6 steps from search to move-in. Metrics are calculated live from your current account state.'
+              'Theo dõi trọn vẹn 6 bước từ tìm phòng đến ngày dọn vào ở cùng pipeline kết nối trực tiếp từng phòng.',
+              'Track all 6 steps from search to move-in with live connected room pipelines.'
             )}
           </p>
         </div>
@@ -108,19 +122,129 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
           <button
             type="button"
             onClick={() => onNavigate('/tin-nhan')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 cursor-pointer"
           >
             <MessageSquare className="h-4 w-4 text-brand-primary" /> {tr('Tin nhắn', 'Messages')} ({convCount})
           </button>
           <button
             type="button"
             onClick={() => onNavigate('/ho-so-thue')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
           >
             <ShieldCheck className="h-4 w-4" /> Rental Passport
           </button>
         </div>
       </div>
+
+      {/* Connected Rental Pipeline (Derived live from Chat / Viewing / Offer / Passport / Move-In) */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Layers className="h-5 w-5 text-brand-primary" />
+            <h2 className="text-base font-extrabold text-slate-900">
+              {tr('Pipeline giao dịch đang kết nối', 'Connected Rental Pipeline')} ({pipelines.length})
+            </h2>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+            <Info className="h-3.5 w-3.5" />
+            {tr('Chưa tạo hợp đồng pháp lý', 'No legal contract created')}
+          </span>
+        </div>
+
+        {pipelines.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+            {tr(
+              'Chưa có pipeline giao dịch nào cho tài khoản hiện tại. Hãy nhắn tin, đặt lịch xem phòng hoặc gửi đề nghị giá từ trang chi tiết phòng.',
+              'No active pipelines for this account yet. Start a chat, request a viewing, or submit an offer from any listing page.'
+            )}
+          </div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {pipelines.map((p) => {
+              const meta = stageMap.get(p.currentStage);
+              const badgeClass =
+                p.currentStage === 'CANCELLED' || p.currentStage === 'LOST'
+                  ? 'bg-rose-50 text-rose-700'
+                  : p.currentStage === 'COMPLETED' || p.currentStage === 'TERMS_AGREED'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-blue-50 text-blue-700';
+
+              return (
+                <div key={p.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-extrabold text-slate-900">
+                        {getLocalizedListingTitle(p.listingId, p.listingTitle, lang)}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {tr('Phòng', 'Room')}: <strong className="text-slate-700">{p.roomCode || p.roomId}</strong>
+                      </p>
+                    </div>
+                    <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold ${badgeClass}`}>
+                      {meta ? (lang === 'en' ? meta.en : meta.vi) : p.currentStage}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] font-semibold text-amber-800">
+                    {tr(
+                      'Lưu ý: Chưa tạo hợp đồng pháp lý (bước đồng thuận chỉ ghi nhận điều khoản dự kiến).',
+                      'Note: No legal contract created yet (agreed terms are non-binding until signed externally).'
+                    )}
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] font-semibold">
+                    {p.conversationId && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(`/tin-nhan/${encodeURIComponent(p.conversationId!)}`)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-brand-primary cursor-pointer"
+                      >
+                        {tr('Mở Chat', 'Open Chat')}
+                      </button>
+                    )}
+                    {p.appointmentId && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('/lich-xem')}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-brand-primary cursor-pointer"
+                      >
+                        {tr('Lịch xem', 'Viewing')}
+                      </button>
+                    )}
+                    {p.offerId && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(`/de-nghi-gia/${encodeURIComponent(p.offerId!)}`)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-brand-primary cursor-pointer"
+                      >
+                        {tr('Đề nghị giá', 'Offer')}
+                      </button>
+                    )}
+                    {p.passportGrantId && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('/ho-so-thue')}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-brand-primary cursor-pointer"
+                      >
+                        Passport
+                      </button>
+                    )}
+                    {p.checklistId && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('/chuyen-nha')}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-brand-primary cursor-pointer"
+                      >
+                        {tr('Chuyển nhà', 'Move-in')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {steps.map((s) => {
@@ -141,7 +265,7 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
               <button
                 type="button"
                 onClick={() => onNavigate(s.path)}
-                className="mt-auto pt-4 inline-flex items-center gap-1 text-xs font-bold text-slate-900 hover:text-brand-primary"
+                className="mt-auto pt-4 inline-flex items-center gap-1 text-xs font-bold text-slate-900 hover:text-brand-primary cursor-pointer"
               >
                 {s.cta} <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -149,6 +273,37 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
           );
         })}
       </div>
+
+      {/* V2.0 Multi-Journey Workspace */}
+      {(db.rentalJourneys || []).length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <h2 className="text-base font-extrabold text-[#102A43]">
+            {tr('Các hành trình thuê đang theo dõi (Multi-Journey • V2.0)', 'Active Multi-Journeys (V2.0)')}
+          </h2>
+          <div className="grid md:grid-cols-2 gap-3">
+            {(db.rentalJourneys || []).map((j) => {
+              const doneCount = j.steps.filter((st) => st.status === 'DONE').length;
+              return (
+                <div key={j.id} className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#102A43] text-sm">{j.title}</span>
+                    <span className="rounded-full bg-[#E5F8F2] px-2.5 py-0.5 font-semibold text-[#007F64]">
+                      {j.purpose}
+                    </span>
+                  </div>
+                  <p className="text-slate-500">
+                    {j.city} · {j.occupants} {tr('người', 'people')} · {doneCount}/10 {tr('bước hoàn tất', 'steps done')}
+                  </p>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full bg-[#00A982]" style={{ width: `${Math.round((doneCount / 10) * 100)}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

@@ -53,9 +53,125 @@ function resolveOrgId(req: Request): string {
   return /^[a-zA-Z0-9_-]{3,80}$/.test(candidate) ? candidate : DEFAULT_ORG_ID;
 }
 
+function isDbConfigured(): boolean {
+  return Boolean(process.env.SQL_HOST && process.env.SQL_USER && process.env.SQL_DB_NAME);
+}
+
 // Health endpoint (no DB probe on startup/health)
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ ok: true, service: 'nestra-platform' });
+});
+
+// Non-secret runtime status for Admin System Status panel (§16–§17)
+app.get('/api/system/status', (_req: Request, res: Response) => {
+  const dbConfigured = isDbConfigured();
+  const firebaseAdminConfigured = Boolean(process.env.FIREBASE_PROJECT_ID);
+  const paymentWebhookConfigured = Boolean(process.env.PAYMENT_WEBHOOK_SECRET);
+  const dataMode = process.env.VITE_DATA_MODE === 'CONNECTED' ? 'CONNECTED' : 'DEMO_LOCAL';
+  const deploymentEnv = process.env.DEPLOY_ENV || (isProduction ? 'PREVIEW' : 'DEVELOPMENT');
+  res.json({
+    appVersion: '2.2.0',
+    deploymentEnv,
+    dataMode,
+    schemaVersion: 7,
+    dbConfigured,
+    firebaseAdminConfigured,
+    paymentWebhookConfigured,
+    notificationsMode: 'IN_APP_DEMO_ONLY',
+    storageStatus: 'NOT_CONFIGURED',
+    nestraProSyncStatus: 'DECOUPLED_INTERFACE_ONLY',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Payment webhook skeleton (NEVER trusts client-side redirect PAID spoofing)
+app.post('/api/payments/webhook', (req: Request, res: Response) => {
+  const secret = process.env.PAYMENT_WEBHOOK_SECRET;
+  const sig = pickString(req.headers['x-webhook-signature'], 200);
+  const eventId = pickString(req.body?.eventId, 120);
+  if (!secret || !isDbConfigured()) {
+    res.status(503).json({
+      error: 'SERVICE_NOT_CONFIGURED',
+      message: 'Payment webhook secret or PostgreSQL is not configured. Demo Sandbox payments stay local.',
+    });
+    return;
+  }
+  if (!sig || !eventId) {
+    res.status(401).json({
+      error: 'WEBHOOK_SIGNATURE_REQUIRED',
+      message: 'Missing verified webhook signature or eventId. Client-side PAID updates are rejected.',
+    });
+    return;
+  }
+  res.status(501).json({
+    error: 'PAYMENT_WEBHOOK_MIGRATION_REQUIRED',
+    message: 'Attach provider HMAC verification and V2.2 payments SQL migration before accepting live webhooks.',
+  });
+});
+
+// Connected multi-user viewings API skeleton (strictly 503 when PostgreSQL is not configured — NO silent fallback)
+app.get('/api/viewings', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
+  if (!isDbConfigured()) {
+    res.status(503).json({
+      error: 'SERVICE_NOT_CONFIGURED',
+      message: 'PostgreSQL is not configured for CONNECTED mode viewings.',
+    });
+    return;
+  }
+  res.status(501).json({
+    error: 'VIEWINGS_TABLE_MIGRATION_REQUIRED',
+    message: 'Run the V1.6 viewings SQL migration before serving live viewing requests.',
+  });
+});
+
+app.post('/api/viewings', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const idempotencyKey = pickString(req.headers['idempotency-key'], 120);
+  if (!idempotencyKey || idempotencyKey.length < 8) {
+    res.status(400).json({ error: 'Idempotency-Key header (min 8 chars) is required.' });
+    return;
+  }
+  const body = req.body || {};
+  const listingId = pickString(body.listingId, 100);
+  const roomId = pickString(body.roomId, 100);
+  const visitDate = pickString(body.visitDate || body.preferredDate, 20);
+  const timeSlot = pickString(body.timeSlot, 40);
+  if (!listingId || !roomId || !visitDate || !timeSlot) {
+    res.status(400).json({ error: 'listingId, roomId, visitDate, and timeSlot are required.' });
+    return;
+  }
+  if (!isDbConfigured()) {
+    res.status(503).json({
+      error: 'SERVICE_NOT_CONFIGURED',
+      message: 'PostgreSQL is not configured. Silent fallback to DEMO_LOCAL is disabled.',
+    });
+    return;
+  }
+  res.status(501).json({
+    error: 'VIEWINGS_TABLE_MIGRATION_REQUIRED',
+    message: 'Run the V1.6 viewings SQL migration before creating live viewing requests.',
+  });
+});
+
+app.post('/api/viewings/:id/decision', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const viewingId = pickString(req.params.id, 100);
+  const body = req.body || {};
+  const decision = pickString(body.decision || body.status, 30);
+  const allowed = new Set(['CONFIRMED', 'DECLINED', 'RESCHEDULED', 'COMPLETED', 'CANCELLED']);
+  if (!viewingId || !allowed.has(decision)) {
+    res.status(400).json({ error: 'Valid viewing id and decision are required.' });
+    return;
+  }
+  if (!isDbConfigured()) {
+    res.status(503).json({
+      error: 'SERVICE_NOT_CONFIGURED',
+      message: 'PostgreSQL is not configured. Silent fallback to DEMO_LOCAL is disabled.',
+    });
+    return;
+  }
+  res.status(501).json({
+    error: 'VIEWINGS_TABLE_MIGRATION_REQUIRED',
+    message: 'Run the V1.6 viewings SQL migration before updating live viewing decisions.',
+  });
 });
 
 // Authenticated user sync & profile

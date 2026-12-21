@@ -1,6 +1,12 @@
-/* NESTRA Service Worker V1.2 — Static assets only (never caches private records, contracts, or invoices). */
-const CACHE_NAME = 'nestra-static-v1.2.0';
-const STATIC_ASSETS = [
+/* NESTRA Service Worker V2.2.0-beta — Safe static caching only.
+ * NEVER caches /api/*, account records, contracts, invoices, or external map tiles.
+ * Only cleans caches owned by NESTRA ('nestra-' prefix).
+ */
+const CACHE_PREFIX = 'nestra-static-';
+const CACHE_VERSION = 'v2.2.0-beta';
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
+
+const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
@@ -10,7 +16,7 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => undefined)
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => undefined)
   );
   self.skipWaiting();
 });
@@ -20,10 +26,20 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith('nestra-') && k !== CACHE_NAME)
+            .map((k) => caches.delete(k))
+        )
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -31,28 +47,44 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never cache external map tiles, API routes, or private dynamic responses
+  // Never cache cross-origin requests, API responses, or private dynamic routes
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+  if (
+    url.pathname.startsWith('/admin') ||
+    url.pathname.startsWith('/tin-nhan') ||
+    url.pathname.startsWith('/ho-so-thue')
+  ) {
+    return;
+  }
 
+  // HTML navigations: Network-first with offline index.html fallback
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/index.html'))
+      fetch(request)
+        .then((res) => {
+          if (res.ok && res.headers.get('content-type')?.includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match('/index.html'))
     );
     return;
   }
 
-  // Static assets cache-first with network fallback
-  if (
-    url.pathname.startsWith('/assets/') ||
-    /\.(png|jpg|jpeg|svg|webp|woff2|css|js|webmanifest)$/.test(url.pathname)
-  ) {
+  // Hashed Vite static assets & icons: Cache-first, only cache valid non-HTML responses
+  const isHashedAsset = url.pathname.startsWith('/assets/');
+  const isStaticMedia = /\.(png|jpg|jpeg|svg|webp|woff2|webmanifest|ico)$/.test(url.pathname);
+  if (isHashedAsset || isStaticMedia) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
           cached ||
           fetch(request).then((res) => {
-            if (res.ok) {
+            const ct = res.headers.get('content-type') || '';
+            if (res.ok && !ct.includes('text/html')) {
               const copy = res.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
             }

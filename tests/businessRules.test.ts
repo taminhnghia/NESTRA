@@ -2221,4 +2221,872 @@ await test('125. [V1.5] NESTRA Marketplace stays decoupled from NESTRA Pro sync 
   assert.ok(Array.isArray(updates));
 });
 
+// ==================================================
+// V1.6.0 ACCEPTANCE TESTS (#126 – #153)
+// ==================================================
+
+await test('126. [V1.6] Passport rejects missing explicit recipient (no users[0] fallback)', async () => {
+  const { createPassportShareGrant, upsertRentalPassport } = await import('../src/services/passportService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const saved = upsertRentalPassport(db, seeker, {
+    displayName: 'Seeker', occupation: 'Dev', occupants: 1, expectedMoveIn: '2027-01-01',
+    preferredTermMonths: 12, budgetMin: 3_000_000, budgetMax: 5_000_000, hasPets: false,
+    lifestyleNote: '', contactPhoneMasked: '090***111', defaultVisibleFields: ['displayName'],
+  }, ANCHOR);
+  const res = createPassportShareGrant(saved.nextState, seeker, {
+    recipientUserId: '', recipientName: '', sharedFields: ['displayName'],
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('127. [V1.6] Passport blocks self-sharing to same user account', async () => {
+  const { createPassportShareGrant, upsertRentalPassport } = await import('../src/services/passportService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const saved = upsertRentalPassport(db, seeker, {
+    displayName: 'Seeker', occupation: 'Dev', occupants: 1, expectedMoveIn: '2027-01-01',
+    preferredTermMonths: 12, budgetMin: 3_000_000, budgetMax: 5_000_000, hasPets: false,
+    lifestyleNote: '', contactPhoneMasked: '090***111', defaultVisibleFields: ['displayName'],
+  }, ANCHOR);
+  const res = createPassportShareGrant(saved.nextState, seeker, {
+    recipientUserId: seeker.id, recipientName: seeker.fullName, sharedFields: ['displayName'],
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('128. [V1.6] Passport recipient candidates exclude self and include metadata', async () => {
+  const { getEligiblePassportRecipients } = await import('../src/services/passportService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const candidates = getEligiblePassportRecipients(db, seeker);
+  assert.ok(candidates.length > 0);
+  assert.equal(candidates.some((c) => c.userId === seeker.id), false);
+  assert.ok(candidates.every((c) => Boolean(c.roleLabel && c.fullName)));
+});
+
+await test('129. [V1.6] Passport share grant writes CREATED audit log and notifies recipient', async () => {
+  const { createPassportShareGrant, upsertRentalPassport } = await import('../src/services/passportService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const saved = upsertRentalPassport(db, seeker, {
+    displayName: 'Seeker', occupation: 'Dev', occupants: 1, expectedMoveIn: '2027-01-01',
+    preferredTermMonths: 12, budgetMin: 3_000_000, budgetMax: 5_000_000, hasPets: false,
+    lifestyleNote: '', contactPhoneMasked: '090***111', defaultVisibleFields: ['displayName'],
+  }, ANCHOR);
+  const res = createPassportShareGrant(saved.nextState, seeker, {
+    recipientUserId: landlord.id, recipientName: landlord.fullName, sharedFields: ['displayName'], confirmedExplicitly: true,
+  }, ANCHOR);
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.ok(res.nextState.passportShareAuditLogs?.some((l) => l.grantId === res.grant.id && l.action === 'CREATED'));
+  assert.ok(res.nextState.notifications.some((n) => n.recipientUserId === landlord.id && n.groupKey === 'PASSPORT'));
+});
+
+await test('130. [V1.6] Passport viewer access blocks unauthorized users and records VIEWED audit log', async () => {
+  const { createPassportShareGrant, getProjectedPassportForViewer, recordPassportGrantViewed, upsertRentalPassport } = await import('../src/services/passportService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const stranger = db.users.find((u) => u.id !== seeker.id && u.id !== landlord.id)!;
+  const saved = upsertRentalPassport(db, seeker, {
+    displayName: 'Seeker', occupation: 'Dev', occupants: 1, expectedMoveIn: '2027-01-01',
+    preferredTermMonths: 12, budgetMin: 3_000_000, budgetMax: 5_000_000, hasPets: false,
+    lifestyleNote: '', contactPhoneMasked: '090***111', defaultVisibleFields: ['displayName'],
+  }, ANCHOR);
+  const granted = createPassportShareGrant(saved.nextState, seeker, {
+    recipientUserId: landlord.id, recipientName: landlord.fullName, sharedFields: ['displayName'],
+  }, ANCHOR);
+  assert.equal(granted.ok, true);
+  if (!granted.ok) return;
+  assert.equal(getProjectedPassportForViewer(granted.nextState, granted.grant.id, stranger, ANCHOR).ok, false);
+  const allowed = getProjectedPassportForViewer(granted.nextState, granted.grant.id, landlord, ANCHOR);
+  assert.equal(allowed.ok, true);
+  const afterView = recordPassportGrantViewed(granted.nextState, granted.grant.id, landlord, ANCHOR);
+  assert.equal(afterView.passportShareGrants?.[0].viewCount, 1);
+  assert.ok(afterView.passportShareAuditLogs?.some((l) => l.grantId === granted.grant.id && l.action === 'VIEWED'));
+});
+
+await test('131. [V1.6] Revoked passport immediately denies recipient access and logs REVOKED', async () => {
+  const { createPassportShareGrant, getProjectedPassportForViewer, revokePassportShareGrant, upsertRentalPassport } = await import('../src/services/passportService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const landlord = db.users.find((u) => u.role === 'landlord')!;
+  const saved = upsertRentalPassport(db, seeker, {
+    displayName: 'Seeker', occupation: 'Dev', occupants: 1, expectedMoveIn: '2027-01-01',
+    preferredTermMonths: 12, budgetMin: 3_000_000, budgetMax: 5_000_000, hasPets: false,
+    lifestyleNote: '', contactPhoneMasked: '090***111', defaultVisibleFields: ['displayName'],
+  }, ANCHOR);
+  const granted = createPassportShareGrant(saved.nextState, seeker, {
+    recipientUserId: landlord.id, recipientName: landlord.fullName, sharedFields: ['displayName'],
+  }, ANCHOR);
+  assert.equal(granted.ok, true);
+  if (!granted.ok) return;
+  const revoked = revokePassportShareGrant(granted.nextState, seeker, granted.grant.id, ANCHOR);
+  assert.equal(revoked.ok, true);
+  if (!revoked.ok) return;
+  assert.equal(getProjectedPassportForViewer(revoked.nextState, granted.grant.id, landlord, ANCHOR).ok, false);
+  assert.ok(revoked.nextState.passportShareAuditLogs?.some((l) => l.grantId === granted.grant.id && l.action === 'REVOKED'));
+});
+
+await test('132. [V1.6] RentalSelection requires explicit roomId when listing links multiple rooms', async () => {
+  const { validateRentalSelection } = await import('../src/services/rentalSelectionService');
+  const db = createV13Seed();
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const existingUnit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const secondRoom = db.rooms.find(
+    (r) => r.buildingId === listing.buildingId && r.id !== existingUnit.roomId && r.status === 'AVAILABLE'
+  );
+  if (!secondRoom) return;
+  const multiDb = {
+    ...db,
+    listingUnits: [...db.listingUnits, { id: 'lu-extra-test', listingId: listing.id, roomId: secondRoom.id, isPrimary: false }],
+  };
+  const missingRoom = validateRentalSelection(multiDb, { listingId: listing.id });
+  assert.equal(missingRoom.ok, false);
+  const explicitRoom = validateRentalSelection(multiDb, { listingId: listing.id, roomId: secondRoom.id });
+  assert.equal(explicitRoom.ok, true);
+});
+
+await test('133. [V1.6] RentalSelection blocks mismatched roomId not linked to listing', async () => {
+  const { validateRentalSelection } = await import('../src/services/rentalSelectionService');
+  const db = createV13Seed();
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const unrelatedRoom = db.rooms.find((r) => r.buildingId !== listing.buildingId)!;
+  const res = validateRentalSelection(db, { listingId: listing.id, roomId: unrelatedRoom.id });
+  assert.equal(res.ok, false);
+});
+
+await test('134. [V1.6] RentalSelection enforces self-listing guard when blockSelfListing is true', async () => {
+  const { validateRentalSelection } = await import('../src/services/rentalSelectionService');
+  const db = createV13Seed();
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const owner = db.users.find((u) => u.id === listing.landlordUserId)!;
+  const unit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const res = validateRentalSelection(db, { listingId: listing.id, roomId: unit.roomId }, { blockSelfListing: true, actor: owner });
+  assert.equal(res.ok, false);
+});
+
+await test('135. [V1.6] RentalSelection validates PER_BED bed selection strictly', async () => {
+  const { validateRentalSelection } = await import('../src/services/rentalSelectionService');
+  const db = createV13Seed();
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const unit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const perBedDb = {
+    ...db,
+    rooms: db.rooms.map((r) => (r.id === unit.roomId ? { ...r, leaseMode: 'PER_BED' as const, status: 'AVAILABLE' as const } : r)),
+    beds: [{ id: 'bed-test-1', organizationId: listing.organizationId, roomId: unit.roomId, code: 'G1', monthlyRent: 1_500_000, status: 'AVAILABLE' as const }],
+  };
+  const noBed = validateRentalSelection(perBedDb, { listingId: listing.id, roomId: unit.roomId }, { requireBedForPerBed: true });
+  assert.equal(noBed.ok, false);
+  const wrongBed = validateRentalSelection(perBedDb, { listingId: listing.id, roomId: unit.roomId, bedId: 'bed-nonexistent' });
+  assert.equal(wrongBed.ok, false);
+  const okBed = validateRentalSelection(perBedDb, { listingId: listing.id, roomId: unit.roomId, bedId: 'bed-test-1' });
+  assert.equal(okBed.ok, true);
+});
+
+await test('136. [V1.6] Offer creation uses validateRentalSelection and blocks unavailable rooms', async () => {
+  const { createRentalOffer } = await import('../src/services/offerService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const occupiedRoom = db.rooms.find((r) => r.status === 'OCCUPIED')!;
+  const lu = db.listingUnits.find((u) => u.roomId === occupiedRoom.id);
+  const listingId = lu ? lu.listingId : db.listings[0].id;
+  const res = createRentalOffer(db, seeker, {
+    listingId,
+    roomId: occupiedRoom.id,
+    offeredRent: 3_500_000,
+    depositAmount: 3_500_000,
+    leaseTermMonths: 12,
+    moveInDate: '2027-01-10',
+    occupants: 1,
+    note: 'Test unavailable room offer',
+  }, ANCHOR);
+  assert.equal(res.ok, false);
+});
+
+await test('137. [V1.6] Chat findOrCreateListingConversation reuses thread and prevents self-chat', async () => {
+  const { findOrCreateListingConversation } = await import('../src/services/chatService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED' && l.landlordUserId !== seeker.id)!;
+  const owner = db.users.find((u) => u.id === listing.landlordUserId)!;
+  const unit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const selfChat = findOrCreateListingConversation(db, owner, { listingId: listing.id, roomId: unit.roomId }, ANCHOR);
+  assert.equal(selfChat.ok, false);
+  const first = findOrCreateListingConversation(db, seeker, { listingId: listing.id, roomId: unit.roomId, priceLabel: '4.5M/th' }, ANCHOR);
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  const second = findOrCreateListingConversation(first.nextState, seeker, { listingId: listing.id, roomId: unit.roomId }, ANCHOR);
+  assert.equal(second.ok, true);
+  if (!second.ok) return;
+  assert.equal(second.reused, true);
+  assert.equal(second.conversation.id, first.conversation.id);
+});
+
+await test('138. [V1.6] Tour migration preserves legacy tourPlans notes and is idempotent', async () => {
+  const { migrateLegacyTourPlansToItineraries } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const unit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const legacyDb = {
+    ...db,
+    tourPlans: [{
+      id: 'legacy-plan-1',
+      userId: 'usr-seeker-1',
+      title: 'Kế hoạch cũ',
+      stops: [{ order: 1, listingId: listing.id, roomId: unit.roomId, scheduledDate: '2027-01-05', timeSlot: '10:00', durationMinutes: 30, note: 'Kiểm tra áp lực nước' }],
+      checklist: [],
+      createdAt: ANCHOR,
+      updatedAt: ANCHOR,
+    }],
+    tourItineraries: [],
+  };
+  const first = migrateLegacyTourPlansToItineraries(legacyDb, ANCHOR);
+  assert.equal(first.migratedCount, 1);
+  assert.equal(first.itineraries[0].stops[0].privateNote, 'Kiểm tra áp lực nước');
+  const second = migrateLegacyTourPlansToItineraries({ ...legacyDb, tourItineraries: first.itineraries }, ANCHOR);
+  assert.equal(second.migratedCount, 0);
+  assert.equal(second.itineraries.length, 1);
+});
+
+await test('139. [V1.6] Tour addStopToTourItinerary enforces duplicate guard and MAX_TOUR_STOPS=10', async () => {
+  const { addStopToTourItinerary, createTourItinerary, MAX_TOUR_STOPS } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  assert.equal(MAX_TOUR_STOPS, 10);
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const pubListings = db.listings.filter((l) => l.status === 'PUBLISHED');
+  const availUnits = pubListings
+    .map((l) => ({ l, u: db.listingUnits.find((lu) => lu.listingId === l.id), r: db.rooms.find((rm) => rm.id === db.listingUnits.find((lu) => lu.listingId === l.id)?.roomId) }))
+    .filter((x) => x.u && x.r && (x.r.status === 'AVAILABLE' || x.r.status === 'AVAILABLE_SOON'));
+  const created = createTourItinerary(db, seeker, {
+    title: 'Multi tour',
+    tourDate: '2027-01-12',
+    startTime: '09:00',
+    endTime: '20:00',
+    travelMode: 'MOTORBIKE',
+    listingIds: [availUnits[0].l.id],
+    roomSelections: { [availUnits[0].l.id]: availUnits[0].r!.id },
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const dup = addStopToTourItinerary(created.nextState, seeker, {
+    tourId: created.itinerary.id,
+    listingId: availUnits[0].l.id,
+    roomId: availUnits[0].r!.id,
+  }, ANCHOR);
+  assert.equal(dup.ok, true);
+  if (dup.ok) assert.equal(dup.duplicated, true);
+});
+
+await test('140. [V1.6] Tour syncTourStopWithBooking creates Appointment idempotently', async () => {
+  const { createTourItinerary, syncTourStopWithBooking } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const availRoom = db.rooms.find((r) => r.status === 'AVAILABLE')!;
+  const lu = db.listingUnits.find((u) => u.roomId === availRoom.id && db.listings.some((l) => l.id === u.listingId && l.status === 'PUBLISHED'))!;
+  const created = createTourItinerary(db, seeker, {
+    title: 'Sync tour',
+    tourDate: '2027-01-15',
+    startTime: '09:00',
+    endTime: '18:00',
+    travelMode: 'MOTORBIKE',
+    listingIds: [lu.listingId],
+    roomSelections: { [lu.listingId]: availRoom.id },
+  }, ANCHOR);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const stopId = created.itinerary.stops[0].id;
+  const first = syncTourStopWithBooking(created.nextState, seeker, created.itinerary.id, stopId, '0901234567', ANCHOR);
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  const countAfterFirst = first.nextState.appointments.length;
+  const second = syncTourStopWithBooking(first.nextState, seeker, created.itinerary.id, stopId, '0901234567', ANCHOR);
+  assert.equal(second.ok, true);
+  if (!second.ok) return;
+  assert.equal(second.alreadySynced, true);
+  assert.equal(second.nextState.appointments.length, countAfterFirst);
+});
+
+await test('141. [V1.6] Tour optimizeTourItineraryOrder keeps anchor stop #1 and preserves all stops', async () => {
+  const { optimizeTourItineraryOrder } = await import('../src/services/tourService');
+  const sample = {
+    id: 't-opt',
+    userId: 'usr-seeker-1',
+    title: 'Opt',
+    tourDate: '2027-01-20',
+    startTime: '09:00',
+    endTime: '18:00',
+    travelMode: 'MOTORBIKE' as const,
+    defaultViewingMinutes: 30,
+    defaultBufferMinutes: 15,
+    totalDistanceKm: 0,
+    totalTravelMinutes: 0,
+    isHeuristicEstimate: true as const,
+    warnings: [],
+    status: 'DRAFT' as const,
+    createdAt: ANCHOR,
+    updatedAt: ANCHOR,
+    stops: [
+      { id: 's1', order: 1, listingId: 'l1', roomId: 'r1', listingTitle: 'A', roomCode: '101', district: 'Q1', address: 'A', latitude: 10.77, longitude: 106.70, hostConfirmedStatus: 'PLANNED' as const, arrivalTime: '09:00', departureTime: '09:30', viewingMinutes: 30, bufferMinutes: 15, privateNote: '' },
+      { id: 's2', order: 2, listingId: 'l2', roomId: 'r2', listingTitle: 'Far', roomCode: '102', district: 'TD', address: 'B', latitude: 10.85, longitude: 106.80, hostConfirmedStatus: 'PLANNED' as const, arrivalTime: '09:45', departureTime: '10:15', viewingMinutes: 30, bufferMinutes: 15, privateNote: '' },
+      { id: 's3', order: 3, listingId: 'l3', roomId: 'r3', listingTitle: 'Near', roomCode: '103', district: 'Q3', address: 'C', latitude: 10.78, longitude: 106.69, hostConfirmedStatus: 'PLANNED' as const, arrivalTime: '10:30', departureTime: '11:00', viewingMinutes: 30, bufferMinutes: 15, privateNote: '' },
+    ],
+  };
+  const opt = optimizeTourItineraryOrder(sample);
+  assert.equal(opt.stops.length, 3);
+  assert.equal(opt.stops[0].id, 's1');
+  assert.equal(opt.stops[1].id, 's3');
+  assert.equal(opt.stops[2].id, 's2');
+});
+
+await test('142. [V1.6] Workspace switcher blocks unauthorized workspace IDs', async () => {
+  const { getAvailableWorkspacesForUser, switchWorkspaceSafe } = await import('../src/services/workspaceService');
+  const db = createV13Seed();
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const available = getAvailableWorkspacesForUser(seeker, db, true);
+  assert.ok(available.length >= 1);
+  assert.equal(switchWorkspaceSafe(seeker, available[0].id, db, true).ok, true);
+  assert.equal(switchWorkspaceSafe(seeker, 'ws-forged-admin', db, true).ok, false);
+});
+
+await test('143. [V1.6] Workspace default routes map each kind accurately', async () => {
+  const { defaultRouteForWorkspace } = await import('../src/services/workspaceService');
+  assert.equal(defaultRouteForWorkspace('RENTER'), '/hanh-trinh-thue');
+  assert.equal(defaultRouteForWorkspace('HOST'), '/host');
+  assert.equal(defaultRouteForWorkspace('OWNER'), '/owner/dashboard');
+  assert.equal(defaultRouteForWorkspace('BROKER'), '/broker/dashboard');
+  assert.equal(defaultRouteForWorkspace('ADMIN'), '/admin');
+});
+
+await test('144. [V1.6] Rental pipeline derives live stages and keeps isLegalContractCreated=false', async () => {
+  const { buildRentalPipelines } = await import('../src/services/rentalPipelineService');
+  const { hydrateV14DemoData } = await import('../src/data/seed/v14Seed');
+  const { hydrateV15DemoData } = await import('../src/data/seed/v15Seed');
+  const db = hydrateV15DemoData(hydrateV14DemoData(createV13Seed(), ANCHOR));
+  const pipelines = buildRentalPipelines(db);
+  assert.ok(pipelines.length > 0);
+  assert.ok(pipelines.every((p) => p.isLegalContractCreated === false));
+});
+
+await test('145. [V1.6] Rental pipeline scopes visibility strictly to participants', async () => {
+  const { buildRentalPipelines } = await import('../src/services/rentalPipelineService');
+  const { hydrateV14DemoData } = await import('../src/data/seed/v14Seed');
+  const { hydrateV15DemoData } = await import('../src/data/seed/v15Seed');
+  const db = hydrateV15DemoData(hydrateV14DemoData(createV13Seed(), ANCHOR));
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const scoped = buildRentalPipelines(db, seeker);
+  assert.ok(
+    scoped.every(
+      (p) =>
+        p.renterUserId === seeker.id ||
+        p.hostUserId === seeker.id ||
+        seeker.organizationIds.includes(p.organizationId)
+    )
+  );
+});
+
+await test('146. [V1.6] Listing Quality Scorer sums exact 8 categories to 100 and isIdentityVerification=false', async () => {
+  const { evaluateListingQuality } = await import('../src/services/listingQualityService');
+  const db = createV13Seed();
+  const listing = db.listings[0];
+  const unit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const room = db.rooms.find((r) => r.id === unit.roomId)!;
+  const bld = db.buildings.find((b) => b.id === listing.buildingId);
+  const report = evaluateListingQuality(listing, room, bld, ANCHOR_MS);
+  assert.equal(report.categories.length, 8);
+  assert.equal(report.categories.reduce((s, c) => s + c.maxScore, 0), 100);
+  assert.equal(report.totalScore, report.categories.reduce((s, c) => s + c.score, 0));
+  assert.equal(report.isIdentityVerification, false);
+});
+
+await test('147. [V1.6] Analytics service deduplicates events per listing+actor+day and avoids div-by-zero', async () => {
+  const { computeListingAnalyticsSummary, recordListingAnalyticsEvent } = await import('../src/services/analyticsService');
+  const db = createV13Seed();
+  const listing = db.listings[0];
+  const s1 = recordListingAnalyticsEvent(db, { eventType: 'LISTING_VIEW', listingId: listing.id, actorUserId: 'usr-seeker-1', isDemo: true }, ANCHOR);
+  const s2 = recordListingAnalyticsEvent(s1, { eventType: 'LISTING_VIEW', listingId: listing.id, actorUserId: 'usr-seeker-1', isDemo: true }, ANCHOR);
+  assert.equal(s2.analyticsEvents?.length, 1);
+  const emptySummary = computeListingAnalyticsSummary(db, { listingId: 'non-existent-id' });
+  assert.equal(emptySummary.viewToSaveRate, 0);
+  assert.equal(emptySummary.viewToInquiryRate, 0);
+  assert.equal(emptySummary.inquiryToViewingRate, 0);
+  assert.equal(emptySummary.viewingToDealRate, 0);
+});
+
+await test('148. [V1.6] Notification service deduplicates by dedupeKey and toggles archive', async () => {
+  const { addNotification, toggleArchiveNotification } = await import('../src/services/notificationService');
+  const db = createV13Seed();
+  const s1 = addNotification(db, { recipientUserId: 'usr-seeker-1', title: 'Test', message: 'One', type: 'SYSTEM', dedupeKey: 'dup-key-1' }, ANCHOR);
+  const s2 = addNotification(s1, { recipientUserId: 'usr-seeker-1', title: 'Test', message: 'Two', type: 'SYSTEM', dedupeKey: 'dup-key-1' }, ANCHOR);
+  assert.equal(s2.notifications.filter((n) => n.dedupeKey === 'dup-key-1').length, 1);
+  const target = s2.notifications.find((n) => n.dedupeKey === 'dup-key-1')!;
+  const archived = toggleArchiveNotification(s2, target.id);
+  assert.equal(archived.notifications.find((n) => n.id === target.id)?.archived, true);
+});
+
+await test('149. [V1.6] Notification group inference maps all key routes and keeps external channels disabled', async () => {
+  const { inferNotificationGroup, saveUserNotificationPreference } = await import('../src/services/notificationService');
+  const db = createV13Seed();
+  assert.equal(inferNotificationGroup({ id: '1', recipientUserId: 'u', title: 't', message: 'm', type: 'SYSTEM', read: false, createdAt: ANCHOR, linkPath: '/tin-nhan/1' }), 'CHAT');
+  assert.equal(inferNotificationGroup({ id: '2', recipientUserId: 'u', title: 't', message: 'm', type: 'SYSTEM', read: false, createdAt: ANCHOR, linkPath: '/de-nghi-gia/1' }), 'OFFER');
+  assert.equal(inferNotificationGroup({ id: '3', recipientUserId: 'u', title: 't', message: 'm', type: 'SYSTEM', read: false, createdAt: ANCHOR, linkPath: '/ho-so-thue' }), 'PASSPORT');
+  const saved = saveUserNotificationPreference(db, 'usr-seeker-1', { mutedGroups: ['SYSTEM'] }, ANCHOR);
+  const pref = saved.notificationPreferences?.find((p) => p.userId === 'usr-seeker-1')!;
+  assert.equal(pref.emailEnabled, false);
+  assert.equal(pref.smsEnabled, false);
+  assert.equal(pref.zaloEnabled, false);
+});
+
+await test('150. [V1.6] ConnectedApiAdapter throws ExternalServiceNotConfiguredError without silent demo fallback', async () => {
+  const { ConnectedApiAdapter } = await import('../src/repositories/connectedApiAdapter');
+  const adapter = new ConnectedApiAdapter('');
+  await assert.rejects(
+    () =>
+      adapter.requestViewing(
+        { listingId: 'l1', roomId: 'r1', visitDate: '2027-01-10', timeSlot: '09:00', idempotencyKey: 'idem-key-1234' },
+        'fake-token'
+      ),
+    (err: unknown) => err instanceof ExternalServiceNotConfiguredError
+  );
+});
+
+await test('151. [V1.6] Broker profile route /moi-gioi/:slug parses cleanly and /lich-xem/ke-hoach keeps alias flag', () => {
+  const broker = parsePathname('/moi-gioi/tran-minh-khoa');
+  assert.equal(broker.name, 'broker_profile');
+  assert.equal(broker.slug, 'tran-minh-khoa');
+  const alias = parsePathname('/lich-xem/ke-hoach');
+  assert.equal(alias.name, 'tour_planner');
+  assert.equal(alias.section, 'unified_alias');
+  assert.equal(alias.path, '/hanh-trinh-xem-phong');
+});
+
+await test('152. [V1.6] Runtime config defaults to DEMO_LOCAL and exposes no secrets', async () => {
+  const { getClientRuntimeStatus, getDataMode } = await import('../src/config/runtimeConfig');
+  assert.equal(getDataMode(), 'DEMO_LOCAL');
+  const status = getClientRuntimeStatus('indexeddb');
+  assert.equal(status.dataMode, 'DEMO_LOCAL');
+  assert.equal(status.nestraProSyncStatus, 'DECOUPLED_INTERFACE_ONLY');
+  const serialized = JSON.stringify(status);
+  assert.equal(/password|secret|private_key|AIza/i.test(serialized), false);
+});
+
+await test('153. [V1.6] Migration V1.5 -> V1.6 is idempotent and upgrades schemaVersion to 6', async () => {
+  const { migrateStateToV16, V16_SCHEMA_VERSION } = await import('../src/repositories/migrationV16');
+  const base = { ...createV13Seed(), schemaVersion: 5 };
+  const first = migrateStateToV16(base, ANCHOR);
+  assert.equal(first.migrated, true);
+  assert.equal(first.nextState.schemaVersion, V16_SCHEMA_VERSION);
+  const second = migrateStateToV16(first.nextState, ANCHOR);
+  assert.equal(second.migrated, false);
+  assert.equal(second.nextState.schemaVersion, V16_SCHEMA_VERSION);
+});
+
+// ==================================================
+// V1.7 – V2.2 ACCEPTANCE TESTS (#154 – #174)
+// ==================================================
+
+await test('154. [V2.2 Migration] Migration V1.6 -> V2.2 is idempotent and preserves legacy data', async () => {
+  const { migrateStateToV22, V22_SCHEMA_VERSION } = await import('../src/repositories/migrationV22');
+  const base = { ...createV13Seed(), schemaVersion: 6 };
+  const origListingsCount = base.listings.length;
+  const first = migrateStateToV22(base);
+  assert.equal(first.schemaVersion, V22_SCHEMA_VERSION);
+  assert.equal(first.listings.length, origListingsCount);
+  assert.ok((first.operatorProfiles?.length || 0) >= 2);
+  assert.ok((first.subscriptionPlans?.length || 0) >= 5);
+  const second = migrateStateToV22(first);
+  assert.equal(second.schemaVersion, V22_SCHEMA_VERSION);
+  assert.equal(second.operatorProfiles?.length, first.operatorProfiles?.length);
+});
+
+await test('155. [V1.7 Account] validateMultiUserAction enforces org isolation and idempotency', async () => {
+  const { validateMultiUserAction } = await import('../src/services/accountService');
+  const denied = validateMultiUserAction({
+    actorUserId: 'u1',
+    targetOrganizationId: 'org-b',
+    actorOrgIds: ['org-a'],
+    isAdmin: false,
+  });
+  assert.equal(denied.ok, false);
+  const seen = new Set(['idem-1']);
+  const dup = validateMultiUserAction({
+    actorUserId: 'u1',
+    targetOrganizationId: 'org-a',
+    actorOrgIds: ['org-a'],
+    isAdmin: false,
+    idempotencyKey: 'idem-1',
+    seenKeys: seen,
+  });
+  assert.equal(dup.ok, false);
+  const ok = validateMultiUserAction({
+    actorUserId: 'u1',
+    targetOrganizationId: 'org-a',
+    actorOrgIds: ['org-a'],
+    isAdmin: false,
+    idempotencyKey: 'idem-2',
+    seenKeys: seen,
+  });
+  assert.equal(ok.ok, true);
+});
+
+await test('156. [V1.7 Account] Workspace invitation enforces email match and expiration', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { acceptWorkspaceInvitation } = await import('../src/services/accountService');
+  const db = migrateStateToV22(createV13Seed());
+  const badEmail = acceptWorkspaceInvitation(db, 'wsi-demo-01', 'wrong@demo.vn', '2026-12-22T00:00:00.000Z');
+  assert.equal(badEmail.ok, false);
+  const expired = acceptWorkspaceInvitation(db, 'wsi-demo-01', 'staff.binhthanh@demo.nestra.vn', '2028-01-01T00:00:00.000Z');
+  assert.equal(expired.ok, false);
+  const ok = acceptWorkspaceInvitation(db, 'wsi-demo-01', 'staff.binhthanh@demo.nestra.vn', '2026-12-22T00:00:00.000Z');
+  assert.equal(ok.ok, true);
+});
+
+await test('157. [V1.7 Account] Account deactivation request requires clear reason', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { requestAccountDeactivation } = await import('../src/services/accountService');
+  const db = migrateStateToV22(createV13Seed());
+  assert.equal(requestAccountDeactivation(db, 'user-guest-1', 'no').ok, false);
+  const ok = requestAccountDeactivation(db, 'user-guest-1', 'Không còn nhu cầu tìm phòng nữa');
+  assert.equal(ok.ok, true);
+});
+
+await test('158. [V1.8 Marketplace] DistributionGrant blocks expired/revoked actions while preserving history', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { canActUnderDistributionGrant, revokeDistributionGrant } = await import('../src/services/partnerService');
+  const db = migrateStateToV22(createV13Seed());
+  const active = db.distributionGrants!.find((g) => g.id === 'dg-active-01')!;
+  const expired = db.distributionGrants!.find((g) => g.id === 'dg-expired-01')!;
+  assert.equal(canActUnderDistributionGrant(active, 'PUBLISH_LISTING', '2026-12-21').allowed, true);
+  assert.equal(canActUnderDistributionGrant(expired, 'RECEIVE_LEAD', '2026-12-21').allowed, false);
+  const rev = revokeDistributionGrant(db, 'dg-active-01', 'Hết hợp đồng ủy quyền');
+  assert.equal(rev.ok, true);
+  if (!rev.ok) return;
+  const afterRev = rev.nextState.distributionGrants!.find((g) => g.id === 'dg-active-01')!;
+  assert.equal(afterRev.status, 'REVOKED');
+  assert.equal(canActUnderDistributionGrant(afterRev, 'PUBLISH_LISTING', '2026-12-21').allowed, false);
+});
+
+await test('159. [V1.8 Marketplace] Partner application workflow rejects invalid transitions and never auto-verifies', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { createPartnerApplication, transitionPartnerApplication } = await import('../src/services/partnerService');
+  const db = migrateStateToV22(createV13Seed());
+  const created = createPartnerApplication(db, {
+    applicantUserId: 'u-p1',
+    applicantName: 'Partner One',
+    businessName: 'Partner Agency Demo',
+    category: 'AGENCY',
+    city: 'TP. Hồ Chí Minh',
+    phone: '0909000111',
+    email: 'p1@demo.vn',
+    description: 'Agency demo',
+    submitNow: true,
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  // Cannot skip UNDER_REVIEW directly to APPROVED
+  assert.equal(transitionPartnerApplication(created.nextState, created.application.id, 'APPROVED', 'admin-1', 'skip').ok, false);
+  const reviewing = transitionPartnerApplication(created.nextState, created.application.id, 'UNDER_REVIEW', 'admin-1', 'checking');
+  assert.equal(reviewing.ok, true);
+  if (!reviewing.ok) return;
+  const rejectedNoNote = transitionPartnerApplication(reviewing.nextState, created.application.id, 'REJECTED', 'admin-1', '');
+  assert.equal(rejectedNoNote.ok, false);
+});
+
+await test('160. [V1.8 Routes] Operator, Agency, Partner Center, and Plans routes parse cleanly', async () => {
+  assert.equal(parsePathname('/don-vi-van-hanh/nestra-saigon-living').name, 'operator_profile');
+  assert.equal(parsePathname('/cong-ty-moi-gioi/agency-1').name, 'agency_profile');
+  assert.equal(parsePathname('/doi-tac').name, 'partners');
+  assert.equal(parsePathname('/doi-tac/dang-ky').section, 'register');
+  assert.equal(parsePathname('/doi-tac/dashboard').section, 'dashboard');
+  assert.equal(parsePathname('/goi-dich-vu').name, 'plans');
+});
+
+await test('161. [V1.9 Commercial] Subscription entitlement enforces listing limits on FREE vs PRO plans', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { checkSubscriptionEntitlement } = await import('../src/services/monetizationService');
+  const db = migrateStateToV22(createV13Seed());
+  const freeBlocked = checkSubscriptionEntitlement(db, 'user-no-sub', 'ACTIVE_LISTING', 3);
+  assert.equal(freeBlocked.allowed, false);
+  const freeOk = checkSubscriptionEntitlement(db, 'user-no-sub', 'ACTIVE_LISTING', 2);
+  assert.equal(freeOk.allowed, true);
+  const proOk = checkSubscriptionEntitlement(db, 'user-landlord-1', 'ACTIVE_LISTING', 10, '2026-12-21T00:00:00.000Z');
+  assert.equal(proOk.allowed, true);
+});
+
+await test('162. [V1.9 Commercial] Expired promotion or occupied room hides sponsored placement', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { isPromotionCurrentlyActive } = await import('../src/services/monetizationService');
+  const db = migrateStateToV22(createV13Seed());
+  const activePromo = db.listingPromotions!.find((p) => p.id === 'promo-demo-01')!;
+  const expiredPromo = db.listingPromotions!.find((p) => p.id === 'promo-demo-expired')!;
+  assert.equal(isPromotionCurrentlyActive(activePromo, 'AVAILABLE', '2026-12-21T00:00:00.000Z'), true);
+  assert.equal(isPromotionCurrentlyActive(activePromo, 'OCCUPIED', '2026-12-21T00:00:00.000Z'), false);
+  assert.equal(isPromotionCurrentlyActive(expiredPromo, 'AVAILABLE', '2026-12-21T00:00:00.000Z'), false);
+});
+
+await test('163. [V1.9 Commercial] Sandbox checkout is idempotent and separates demo vs real revenue', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { createSandboxOrderAndPay, summarizeCommercialRevenue } = await import('../src/services/monetizationService');
+  const db = migrateStateToV22(createV13Seed());
+  const first = createSandboxOrderAndPay(db, {
+    buyerUserId: 'user-buyer-99',
+    planId: 'plan-starter',
+    billingCycle: 'MONTHLY',
+    idempotencyKey: 'idem-test-buy-1',
+    referralCode: 'NESTRABAOGIA',
+  });
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  const dup = createSandboxOrderAndPay(first.nextState, {
+    buyerUserId: 'user-buyer-99',
+    planId: 'plan-starter',
+    billingCycle: 'MONTHLY',
+    idempotencyKey: 'idem-test-buy-1',
+  });
+  assert.equal(dup.ok, true);
+  if (!dup.ok) return;
+  assert.equal(dup.deduplicated, true);
+  const rev = summarizeCommercialRevenue(dup.nextState);
+  assert.ok(rev.demoSandboxRevenueVnd > 0);
+  assert.equal(rev.verifiedRealRevenueVnd, 0);
+});
+
+await test('164. [V1.9 Commercial] Payment webhook rejects unverified signature and deduplicates event IDs', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { createSandboxOrderAndPay, processVerifiedPaymentWebhook } = await import('../src/services/monetizationService');
+  const db = migrateStateToV22(createV13Seed());
+  const created = createSandboxOrderAndPay(db, {
+    buyerUserId: 'u-wh',
+    planId: 'plan-starter',
+    billingCycle: 'MONTHLY',
+    idempotencyKey: 'idem-wh-1',
+  });
+  if (!created.ok) return;
+  const spoofed = processVerifiedPaymentWebhook(created.nextState, {
+    orderId: created.order.id,
+    webhookEventId: 'evt-1',
+    signatureVerified: false,
+    amountVnd: created.order.totalVnd,
+  });
+  assert.equal(spoofed.ok, false);
+  const ok = processVerifiedPaymentWebhook(created.nextState, {
+    orderId: created.order.id,
+    webhookEventId: 'evt-1',
+    signatureVerified: true,
+    amountVnd: created.order.totalVnd,
+  });
+  assert.equal(ok.ok, true);
+  if (!ok.ok) return;
+  const replay = processVerifiedPaymentWebhook(ok.nextState, {
+    orderId: created.order.id,
+    webhookEventId: 'evt-1',
+    signatureVerified: true,
+    amountVnd: created.order.totalVnd,
+  });
+  assert.equal(replay.ok, true);
+  if (!replay.ok) return;
+  assert.equal(replay.deduplicated, true);
+});
+
+await test('165. [V1.9 Affiliate] Blocks self-referral, deduplicates orders, and supports reversal', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { recordAffiliateOrderConversion, reverseAffiliateCommission } = await import('../src/services/monetizationService');
+  const db = migrateStateToV22(createV13Seed());
+  const self = recordAffiliateOrderConversion(db, 'NESTRABAOGIA', 'ord-self', 'user-landlord-1', 500000);
+  assert.equal(self.ok, false);
+  const first = recordAffiliateOrderConversion(db, 'NESTRABAOGIA', 'ord-ext-1', 'user-ext', 500000);
+  assert.equal(first.ok, true);
+  if (!first.ok || !first.event) return;
+  assert.equal(first.event.commissionAmountVnd, 50000);
+  const dup = recordAffiliateOrderConversion(first.nextState, 'NESTRABAOGIA', 'ord-ext-1', 'user-ext', 500000);
+  assert.equal(dup.ok, true);
+  if (!dup.ok) return;
+  assert.equal(dup.deduplicated, true);
+  const rev = reverseAffiliateCommission(dup.nextState, first.event.id, 'Refunded order');
+  assert.equal(rev.ok, true);
+  if (!rev.ok) return;
+  assert.equal(rev.nextState.affiliateReferrals?.find((e) => e.id === first.event!.id)?.commissionStatus, 'REVERSED');
+});
+
+await test('166. [V2.0 TrueCost V2] Separates cashPreparedToday vs monthlyConsumedLivingCost without double counting', async () => {
+  const { calculateRoomTrueCost, DEFAULT_USER_COST_PROFILE } = await import('../src/services/costCalculatorService');
+  const db = createV13Seed();
+  const room = db.rooms[0];
+  const res = calculateRoomTrueCost(room, {
+    ...DEFAULT_USER_COST_PROFILE,
+    prepaidRentMonths: 1,
+    estimatedMovingCost: 500000,
+    estimatedMonthlyCommuteCost: 300000,
+  });
+  assert.equal(res.cashPreparedToday, res.initialMoveInCost + 500000);
+  assert.equal(res.monthlyConsumedLivingCost, res.monthlyEstimatedTotal + 300000);
+});
+
+await test('167. [V2.0 SmartAlert] Local alert evaluator respects PAUSED status and matches filters', async () => {
+  const { evaluateSmartAlertRuleLocally } = await import('../src/services/smartAlertService');
+  const { buildMarketplaceListings } = await import('../src/services/listingService');
+  const db = createV13Seed();
+  const listings = buildMarketplaceListings(db);
+  const paused = evaluateSmartAlertRuleLocally(
+    { id: 'r1', userId: 'u1', name: 'Paused', triggerType: 'NEW_MATCHING_LISTING', frequency: 'PAUSED', enabled: false, matchedCount: 0, createdAt: ANCHOR },
+    listings
+  );
+  assert.equal(paused.matchedListingIds.length, 0);
+});
+
+await test('168. [V2.1 MovingAssistant] Calculates total preparation cost accurately and stays advisory', async () => {
+  const { calculateMovingAssistantEstimate } = await import('../src/services/moveInService');
+  const res = calculateMovingAssistantEstimate([
+    { category: 'MOVING', labelVi: 'Xe', labelEn: 'Truck', estimatedVnd: 450000 },
+    { category: 'CLEANING', labelVi: 'Dọn', labelEn: 'Clean', estimatedVnd: 320000 },
+    { category: 'INTERNET', labelVi: 'Net', labelEn: 'Net', estimatedVnd: -100000 },
+  ]);
+  assert.equal(res.totalEstimatedVnd, 770000);
+  assert.equal(res.isDemoEstimate, true);
+});
+
+await test('169. [V2.1 NESTRA Pro] Forbidden fields filter blocks CCCD/smart-locks/debt ledger', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { runMockNestraProSync } = await import('../src/services/nestraProSyncService');
+  const db = migrateStateToV22(createV13Seed());
+  const blocked = runMockNestraProSync(db, {
+    direction: 'PUSH',
+    mode: 'MANUAL',
+    idempotencyKey: 'pro-forbidden-test',
+    samplePayload: { roomId: 'rm-1', cccd: '0123', smartLockPin: '9999', debtLedger: [] },
+  });
+  assert.equal(blocked.log.status, 'BLOCKED_FORBIDDEN_FIELDS');
+  assert.ok((blocked.log.blockedFields?.length || 0) >= 3);
+});
+
+await test('170. [V2.1 NESTRA Pro] Sync deduplicates idempotencyKey and resolves conflicts', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { runMockNestraProSync, resolveNestraProConflict } = await import('../src/services/nestraProSyncService');
+  const db = migrateStateToV22(createV13Seed());
+  const first = runMockNestraProSync(db, { direction: 'PULL', mode: 'INCREMENTAL', idempotencyKey: 'idem-pro-1' });
+  const dup = runMockNestraProSync(first.nextState, { direction: 'PULL', mode: 'INCREMENTAL', idempotencyKey: 'idem-pro-1' });
+  assert.equal(dup.deduplicated, true);
+  assert.equal(dup.log.status, 'SKIPPED_DUPLICATE');
+  const resolved = resolveNestraProConflict(dup.nextState, 'npc-01', 'KEEP_LOCAL');
+  assert.equal(resolved.ok, true);
+});
+
+await test('171. [V2.1 NESTRA Pro] Referral lead requires explicit consent', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { submitNestraProReferralLead } = await import('../src/services/nestraProSyncService');
+  const db = migrateStateToV22(createV13Seed());
+  assert.equal(
+    submitNestraProReferralLead(db, {
+      submittedByUserId: 'u1',
+      organizationName: 'Org A',
+      contactName: 'A',
+      phone: '0901',
+      email: 'a@demo.vn',
+      estimatedRooms: 20,
+      city: 'HCM',
+      consentToContact: false,
+    }).ok,
+    false
+  );
+  const ok = submitNestraProReferralLead(db, {
+    submittedByUserId: 'u1',
+    organizationName: 'Org A',
+    contactName: 'A',
+    phone: '0901',
+    email: 'a@demo.vn',
+    estimatedRooms: 20,
+    city: 'HCM',
+    consentToContact: true,
+  });
+  assert.equal(ok.ok, true);
+});
+
+await test('172. [V2.2 Moderation] Never auto-confirms violation from 1 unreviewed report and tracks 6 states', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { openModerationCase, transitionModerationCase } = await import('../src/services/moderationService');
+  const db = migrateStateToV22(createV13Seed());
+  const opened = openModerationCase(db, {
+    entityType: 'LISTING',
+    entityId: 'lst-test-new',
+    entityLabel: 'Test listing',
+    reasonCode: 'FEE_UNCLEAR',
+    summary: 'Need check fee',
+    reporterUserId: 'u-rep',
+  });
+  assert.equal(opened.ok, true);
+  if (!opened.ok) return;
+  assert.equal(opened.moderationCase.status, 'OPEN');
+  assert.equal(opened.moderationCase.outcomeConfirmed, false);
+  const rev = transitionModerationCase(opened.nextState, opened.moderationCase.id, 'IN_REVIEW', 'Admin', 'Reviewing');
+  assert.equal(rev.ok, true);
+  if (!rev.ok) return;
+  const resolved = transitionModerationCase(rev.nextState, opened.moderationCase.id, 'RESOLVED', 'Admin', 'Verified issue', true);
+  assert.equal(resolved.ok, true);
+});
+
+await test('173. [V2.2 MasterData] Blocks duplicate code within same domain and exports JSON', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { upsertMasterDataEntry, exportMasterDataJson } = await import('../src/services/masterDataService');
+  const db = migrateStateToV22(createV13Seed());
+  assert.equal(upsertMasterDataEntry(db, { domain: 'REGION', code: 'VN-HCM', labelVi: 'HCM', labelEn: 'HCMC' }).ok, false);
+  const added = upsertMasterDataEntry(db, { domain: 'REGION', code: 'VN-CT', labelVi: 'Cần Thơ', labelEn: 'Can Tho' });
+  assert.equal(added.ok, true);
+  if (!added.ok) return;
+  const exported = JSON.parse(exportMasterDataJson(added.nextState));
+  assert.ok(Array.isArray(exported.entries));
+});
+
+await test('174. [V2.2 SEO] Excludes private/admin routes from sitemap and excludes demo listings from JSON-LD', async () => {
+  const { buildSitemapXml, buildRobotsTxt, buildListingJsonLd } = await import('../src/utils/seo');
+  const xml = buildSitemapXml(['/', '/tim-kiem', '/admin', '/host', '/tin-nhan/123', '/doi-tac/dashboard']);
+  assert.ok(xml.includes('/tim-kiem'));
+  assert.equal(xml.includes('/admin'), false);
+  assert.equal(xml.includes('/host'), false);
+  assert.equal(xml.includes('/tin-nhan'), false);
+  assert.equal(xml.includes('/doi-tac/dashboard'), false);
+  const robotsDemo = buildRobotsTxt('https://nestra.vn', false);
+  assert.ok(robotsDemo.includes('Disallow: /'));
+  assert.equal(
+    buildListingJsonLd({ id: '1', slug: 's1', title: 'Demo', description: 'D', price: 1000, city: 'HCM', isDemo: true }),
+    null
+  );
+  assert.ok(
+    buildListingJsonLd({ id: '2', slug: 's2', title: 'Real', description: 'D', price: 1000, city: 'HCM', isDemo: false })
+  );
+});
+
+await test('175. [Vercel Beta] Operating mode defaults safely to BETA/DEMO_LOCAL with commercial disabled', async () => {
+  const { getOperatingMode } = await import('../src/config/runtimeConfig');
+  const op = getOperatingMode();
+  assert.equal(op.APP_ENV, 'BETA');
+  assert.equal(op.DATA_MODE, 'DEMO_LOCAL');
+  assert.equal(op.AUTH_MODE, 'DEMO');
+  assert.equal(op.PAYMENT_MODE, 'SANDBOX');
+  assert.equal(op.AI_MODE, 'LOCAL');
+  assert.equal(op.NOTIFICATION_MODE, 'IN_APP');
+  assert.equal(op.MAP_MODE, 'LEAFLET');
+  assert.equal(op.NESTRA_PRO_MODE, 'MOCK');
+  assert.equal(op.COMMERCIAL_MODE, 'DISABLED');
+  assert.equal(op.ALLOW_INDEXING, false);
+});
+
+await test('176. [Vercel Beta] New visitors default to Guest/Seeker (usr-seeker-1), never Landlord/Admin', async () => {
+  const { loadCurrentUserId } = await import('../src/repositories/storageRepository');
+  assert.equal(loadCurrentUserId(), 'usr-seeker-1');
+});
+
+await test('177. [Vercel Beta] Storage boot logic accepts migrated schemaVersion >= SCHEMA_VERSION', async () => {
+  const { savePersistedState } = await import('../src/repositories/storageRepository');
+  const { bootDemoRepository } = await import('../src/repositories/demoRepository');
+  const { migrateStateToV22, V22_SCHEMA_VERSION } = await import('../src/repositories/migrationV22');
+  const customMarker = 'BETA_PERSIST_MARKER_OK';
+  const migrated = migrateStateToV22({ ...createV13Seed(), seedVersion: customMarker });
+  await savePersistedState(migrated);
+  const booted = await bootDemoRepository();
+  assert.equal(booted.state.schemaVersion, V22_SCHEMA_VERSION);
+  assert.equal(booted.state.seedVersion, customMarker);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

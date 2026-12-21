@@ -14,6 +14,7 @@ import {
 import { useAppStore } from '../contexts/AppStoreContext';
 import { getAccessibleOrganizationIds } from '../services/authService';
 import { evaluateRoomAvailability } from '../services/availabilityService';
+import { computeListingAnalyticsSummary } from '../services/analyticsService';
 import { INVOICE_STATUS_META, ROOM_STATUS_META, TICKET_STATUS_META } from '../data/demoDatabase';
 import { formatVND } from '../utils/format';
 import type { RoomStatus, TicketStatus } from '../types/saas';
@@ -403,8 +404,47 @@ export function HostPortalPage({
         </div>
 
         {/* OVERVIEW */}
-        {tab === 'overview' && (
+        {tab === 'overview' && (() => {
+          const analytics = computeListingAnalyticsSummary(db, {
+            landlordUserId: currentUser.role === 'admin' || currentUser.role === 'super_admin' ? undefined : currentUser.id,
+          });
+          return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <section className="lg:col-span-12 bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#0F172A]">
+                    {tr('Phễu tương tác tin đăng (dữ liệu sự kiện thực tế)', 'Listing Funnel Analytics (event-backed)')}
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    {tr(
+                      'Tính trực tiếp từ sự kiện cục bộ, hội thoại, lịch xem và đề nghị giá — không dùng số liệu ngẫu nhiên.',
+                      'Derived live from deduplicated local events, chats, viewings, and offers — zero random numbers.'
+                    )}
+                  </p>
+                </div>
+                {analytics.hasDemoData && (
+                  <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    DEMO / LOCAL
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
+                {[
+                  { label: tr('Lượt xem', 'Views'), value: analytics.views },
+                  { label: tr('Hội thoại', 'Chats'), value: analytics.chatsStarted },
+                  { label: tr('Yêu cầu xem', 'Viewing reqs'), value: analytics.viewingRequests },
+                  { label: tr('Đã xác nhận', 'Confirmed'), value: analytics.viewingConfirmed },
+                  { label: tr('Đề nghị giá', 'Offers'), value: analytics.offersSubmitted },
+                  { label: tr('Chốt điều khoản', 'Agreed terms'), value: analytics.dealsCompleted },
+                ].map((m) => (
+                  <div key={m.label} className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3">
+                    <div className="text-[#64748B]">{m.label}</div>
+                    <div className="mt-1 font-display text-xl font-bold text-[#102A43] tabular-nums">{m.value}</div>
+                  </div>
+                ))}
+              </div>
+            </section>
             <section className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-2xl p-6">
               <div className="flex items-center justify-between gap-4 mb-6">
                 <div>
@@ -495,7 +535,8 @@ export function HostPortalPage({
               </div>
             </section>
           </div>
-        )}
+          );
+        })()}
 
         {/* ROOMS TAB */}
         {tab === 'rooms' && (

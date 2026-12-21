@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { ShieldCheck, RotateCcw, Download, Upload, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { runDatabaseIntegrityCheck, runDataQualityWarnings } from '../services/integrityService';
@@ -8,8 +8,11 @@ import type { BrandOverrides, FeatureFlags } from '../types/saas';
 import { useLanguage } from '../contexts/LanguageContext';
 import { AdminLanguagesPanel } from './admin/AdminLanguagesPanel';
 import { getRoomStatusLabel } from '../i18n/labels';
+import { getClientRuntimeStatus } from '../config/runtimeConfig';
 
-type AdminTab = 'system' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
+const AdminV22Panel = lazy(() => import('./AdminV22Panel'));
+
+type AdminTab = 'system' | 'v22' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
 
 const FLAG_LABELS_I18N: Record<'vi' | 'en', Record<keyof FeatureFlags, string>> = {
   vi: {
@@ -133,6 +136,7 @@ export function AdminPortalPage() {
           {(
             [
               { id: 'system', label: t.adminTabSystem },
+              { id: 'v22', label: lang === 'en' ? 'V2.2 Operations' : 'Vận hành V2.2' },
               { id: 'marketplace', label: t.adminTabMarketplace },
               { id: 'verify', label: t.adminTabVerify },
               { id: 'integrity', label: t.adminTabIntegrity(integrityIssues.length, qualityWarnings.length) },
@@ -190,9 +194,65 @@ export function AdminPortalPage() {
           </div>
         </div>
 
+        {tab === 'v22' && (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading V2.2 operations…</div>}>
+            <AdminV22Panel />
+          </Suspense>
+        )}
+
         {/* SYSTEM TAB */}
-        {tab === 'system' && (
+        {tab === 'system' && (() => {
+          const runtime = getClientRuntimeStatus(storageBackend);
+          const rows: { label: string; value: string; tone: 'demo' | 'connected' | 'off' }[] = [
+            { label: tr('Phiên bản ứng dụng', 'App Version'), value: `v${runtime.appVersion}`, tone: 'connected' },
+            { label: tr('Chế độ dữ liệu', 'Data Mode'), value: runtime.dataMode, tone: runtime.dataMode === 'CONNECTED' ? 'connected' : 'demo' },
+            { label: tr('Xác thực (Auth)', 'Auth Mode'), value: runtime.authMode, tone: runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
+            { label: tr('Cơ sở dữ liệu', 'Database'), value: runtime.databaseStatus, tone: runtime.databaseStatus === 'POSTGRESQL_CONFIGURED' ? 'connected' : runtime.databaseStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
+            { label: tr('Lưu trữ tệp', 'File Storage'), value: runtime.storageStatus, tone: runtime.storageStatus === 'CLOUD_OBJECT_STORAGE' ? 'connected' : runtime.storageStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
+            { label: tr('Thông báo', 'Notifications'), value: runtime.notificationsMode, tone: 'demo' },
+            { label: tr('Trợ lý AI', 'AI Mode'), value: runtime.aiMode, tone: runtime.aiMode === 'SERVER_GEMINI_PROXY' ? 'connected' : 'demo' },
+            { label: tr('Bản đồ & Định tuyến', 'Maps Mode'), value: runtime.mapsMode, tone: 'demo' },
+            { label: 'NESTRA Pro Sync', value: runtime.nestraProSyncStatus, tone: 'off' },
+          ];
+          return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <section className="lg:col-span-12 bg-white border border-[#E2E8F0] rounded-2xl p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#0F172A]">
+                    {tr('Trạng thái vận hành hệ thống (không lộ khóa bí mật)', 'System Runtime Status (non-secret)')}
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    {tr(
+                      'Hiển thị trung thực chế độ DEMO_LOCAL hoặc CONNECTED. Không bao giờ tự fallback về dữ liệu mẫu khi đang ở CONNECTED.',
+                      'Honestly reports DEMO_LOCAL vs CONNECTED mode. Never silently falls back to demo data in CONNECTED mode.'
+                    )}
+                  </p>
+                </div>
+                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-mono text-slate-700">
+                  {runtime.dataMode}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {rows.map((r) => (
+                  <div key={r.label} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#475569]">{r.label}</span>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-mono font-semibold whitespace-nowrap ${
+                        r.tone === 'connected'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : r.tone === 'demo'
+                            ? 'bg-amber-50 text-amber-800'
+                            : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {r.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
             <section className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
               <h2 className="font-display text-lg font-bold text-[#0F172A]">{t.adminFlagHeading}</h2>
               <div className="divide-y divide-[#F1F5F9]">
@@ -277,7 +337,8 @@ export function AdminPortalPage() {
               </div>
             </section>
           </div>
-        )}
+          );
+        })()}
 
         {/* MARKETPLACE V1.2 TAB */}
         {tab === 'marketplace' && (

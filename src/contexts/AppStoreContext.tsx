@@ -10,6 +10,7 @@ import { loadCurrentUserId, saveCurrentUserId, type StorageBackend } from '../re
 import type { AutoSearchAlert } from '../types/rental';
 import type { BrandOverrides, FeatureFlags, RoomStatus, TicketStatus } from '../types/saas';
 import type {
+  ActiveWorkspace,
   AppointmentStatus,
   AvailabilityPolicy,
   BookingPolicy,
@@ -73,6 +74,11 @@ import { getVietnamDateString } from '../utils/vietnamTime';
 import { BRAND } from '../config/brand';
 import { migrateStateToV13 } from '../repositories/migrationV13';
 import { migrateStateToV15 } from '../repositories/migrationV15';
+import { migrateStateToV16 } from '../repositories/migrationV16';
+import { addStopToTourItinerary } from '../services/tourService';
+import { findOrCreateListingConversation } from '../services/chatService';
+import { recordListingAnalyticsEvent } from '../services/analyticsService';
+import { getAvailableWorkspacesForUser, resolveActiveWorkspace, switchWorkspaceSafe } from '../services/workspaceService';
 
 export interface ToastNotice {
   id: number;
@@ -119,19 +125,27 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
 
 async function hydrateV13Async(state: UnifiedDatabaseState): Promise<UnifiedDatabaseState> {
   const base = hydrateV12Defaults(state);
-  const [v13Mod, v14Mod, v15Mod] = await Promise.all([
+  const [v13Mod, v14Mod, v15Mod, v22MigMod] = await Promise.all([
     import('../data/seed/v13Seed'),
     import('../data/seed/v14Seed'),
     import('../data/seed/v15Seed'),
+    import('../repositories/migrationV22'),
   ]);
   const withV13 = v13Mod.hydrateV13DemoData(base);
   const withV14 = v14Mod.hydrateV14DemoData(withV13);
   const { nextState: migratedV15 } = migrateStateToV15(withV14);
-  return v15Mod.hydrateV15DemoData(migratedV15);
+  const withV15 = v15Mod.hydrateV15DemoData(migratedV15);
+  const withV16 = migrateStateToV16(withV15).nextState;
+  return v22MigMod.migrateStateToV22(withV16);
 }
+
+export type AppLoadState = 'INITIALIZING' | 'LOADING' | 'READY' | 'EMPTY' | 'ERROR';
 
 interface AppStoreContextValue {
   ready: boolean;
+  loadState: AppLoadState;
+  loadError: string | null;
+  retryBootstrap: () => void;
   storageBackend: StorageBackend;
   db: UnifiedDatabaseState;
   currentUser: DemoUser;
@@ -215,6 +229,13 @@ interface AppStoreContextValue {
   resetDemoData: () => Promise<void>;
   // V1.3 controlled state mutator for modular ERP services
   commitDbState: (nextState: UnifiedDatabaseState, toastMessage?: string) => void;
+  // V1.6 Universal Workspace, Follow, Chat reuse, and Analytics
+  activeWorkspace: ActiveWorkspace;
+  availableWorkspaces: ActiveWorkspace[];
+  switchWorkspace: (workspaceId: string) => { ok: boolean; error?: string };
+  toggleFollow: (targetType: 'OWNER' | 'BROKER' | 'BUILDING', targetSlug: string, targetName: string) => void;
+  startListingChat: (listingId: string, roomId?: string, priceLabel?: string) => string | null;
+  recordListingViewed: (listingId: string, roomId?: string) => void;
 }
 
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
@@ -222,11 +243,16 @@ const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<UnifiedDatabaseState>(() => hydrateV12Defaults(createSeedDatabase()));
   const [ready, setReady] = useState(false);
+  const [loadState, setLoadState] = useState<AppLoadState>('INITIALIZING');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [bootAttempt, setBootAttempt] = useState(0);
   const [storageBackend, setStorageBackend] = useState<StorageBackend>('indexeddb');
-  const [currentUserId, setCurrentUserId] = useState<string>(() => loadCurrentUserId('usr-landlord-1'));
+  const [currentUserId, setCurrentUserId] = useState<string>(() => loadCurrentUserId('usr-seeker-1'));
   const [costProfile, setCostProfile] = useState<UserCostProfile>(DEFAULT_COST_DEFAULTS);
   const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
   const toastTimerRef = useRef<number | null>(null);
+  const bootIdRef = useRef(0);
 
   const showToast = useCallback((message: string, tone: 'success' | 'info' = 'success') => {
     setToast({ id: Date.now(), message, tone });
@@ -236,22 +262,37 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
 
-  // Boot & migrate from IndexedDB / legacy localStorage + lazy-hydrate V1.3 seed
-  useEffect(() => {
-    let active = true;
-    bootDemoRepository().then(async ({ state, backend }) => {
-      if (!active) return;
-      const hydrated = await hydrateV13Async(state);
-      if (!active) return;
-      setDb(hydrated);
-      if (hydrated.costDefaults) setCostProfile(hydrated.costDefaults);
-      setStorageBackend(backend);
-      setReady(true);
-    });
-    return () => {
-      active = false;
-    };
+  const retryBootstrap = useCallback(() => {
+    setLoadError(null);
+    setReady(false);
+    setLoadState('LOADING');
+    setBootAttempt((n) => n + 1);
   }, []);
+
+  // Boot & migrate from IndexedDB / legacy localStorage + lazy-hydrate V1.3–V2.2 seeds once per attempt
+  useEffect(() => {
+    const attemptId = ++bootIdRef.current;
+    setLoadState('LOADING');
+    setLoadError(null);
+
+    bootDemoRepository()
+      .then(async ({ state, backend }) => {
+        if (attemptId !== bootIdRef.current) return;
+        const hydrated = await hydrateV13Async(state);
+        if (attemptId !== bootIdRef.current) return;
+        setDb(hydrated);
+        if (hydrated.costDefaults) setCostProfile(hydrated.costDefaults);
+        setStorageBackend(backend);
+        setReady(true);
+        setLoadState(hydrated.listings.length === 0 ? 'EMPTY' : 'READY');
+      })
+      .catch((err: unknown) => {
+        if (attemptId !== bootIdRef.current) return;
+        const msg = err instanceof Error ? err.message : 'Không thể khởi tạo dữ liệu cục bộ.';
+        setLoadError(msg);
+        setLoadState('ERROR');
+      });
+  }, [bootAttempt]);
 
   // Persist changes asynchronously after hydration
   useEffect(() => {
@@ -313,10 +354,35 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const target = db.users.find((u) => u.id === userId);
       if (!target) return;
       setCurrentUserId(target.id);
+      setActiveWorkspaceId(''); // Reset workspace-private selection cleanly on identity switch
       saveCurrentUserId(target.id);
       showToast(`Đã chuyển sang tài khoản Demo: ${target.fullName}.`, 'info');
     },
     [db.users, showToast]
+  );
+
+  const availableWorkspaces = useMemo(
+    () => getAvailableWorkspacesForUser(currentUser, db, true),
+    [currentUser, db]
+  );
+
+  const activeWorkspace = useMemo(
+    () => resolveActiveWorkspace(currentUser, activeWorkspaceId || undefined, db, true),
+    [currentUser, activeWorkspaceId, db]
+  );
+
+  const switchWorkspace = useCallback(
+    (workspaceId: string) => {
+      const res = switchWorkspaceSafe(currentUser, workspaceId, db, true);
+      if (!res.ok) {
+        showToast(res.error, 'info');
+        return res;
+      }
+      setActiveWorkspaceId(res.workspace.id);
+      showToast(`Đã chuyển không gian làm việc: ${res.workspace.labelVi}.`, 'info');
+      return { ok: true };
+    },
+    [currentUser, db, showToast]
   );
 
   const toggleSaveListing = useCallback(
@@ -751,31 +817,46 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const d = new Date(Date.now() + 86_400_000).toISOString();
         return getVietnamDateString(d);
       })();
-      upsertTourPlan((plan) => {
-        if (plan.stops.some((s) => s.listingId === listingId)) {
-          showToast('Phòng này đã có trong kế hoạch xem phòng.', 'info');
-          return plan;
+      // Keep legacy tourPlans synchronized AND write into unified V1.6 tourItineraries
+      setDb((prev) => {
+        const unified = addStopToTourItinerary(prev, currentUser, { listingId, roomId, tourDate: defaultDate });
+        if (!unified.ok) {
+          showToast(unified.error, 'info');
+          return prev;
         }
-        showToast('Đã thêm vào Kế hoạch đi xem phòng.');
-        return {
-          ...plan,
-          stops: [
-            ...plan.stops,
-            {
-              listingId,
-              roomId,
-              order: plan.stops.length + 1,
-              scheduledDate: defaultDate,
-              timeSlot,
-              durationMinutes: 45,
-              note: '',
-            },
-          ],
-          updatedAt: new Date().toISOString(),
-        };
+        if (unified.duplicated) {
+          showToast('Phòng này đã có trong hành trình xem phòng.', 'info');
+          return prev;
+        }
+        showToast('Đã thêm vào Hành trình xem phòng (chưa gửi xác nhận tới chủ nhà).');
+        const existingPlans = unified.nextState.tourPlans || [];
+        const plan = existingPlans.find((p) => p.userId === currentUser.id);
+        const nextPlans = plan
+          ? existingPlans.map((p) =>
+              p.id !== plan.id || p.stops.some((s) => s.listingId === listingId && s.roomId === roomId)
+                ? p
+                : {
+                    ...p,
+                    stops: [
+                      ...p.stops,
+                      {
+                        listingId,
+                        roomId,
+                        order: p.stops.length + 1,
+                        scheduledDate: defaultDate,
+                        timeSlot,
+                        durationMinutes: 45,
+                        note: '',
+                      },
+                    ],
+                    updatedAt: new Date().toISOString(),
+                  }
+            )
+          : existingPlans;
+        return { ...unified.nextState, tourPlans: nextPlans };
       });
     },
-    [upsertTourPlan, showToast]
+    [currentUser, showToast]
   );
 
   const removeTourStop = useCallback(
@@ -1076,10 +1157,93 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [showToast]
   );
 
+  const toggleFollow = useCallback(
+    (targetType: 'OWNER' | 'BROKER' | 'BUILDING', targetSlug: string, targetName: string) => {
+      setDb((prev) => {
+        const list = prev.follows || [];
+        const exists = list.some(
+          (f) => f.userId === currentUser.id && f.targetType === targetType && f.targetSlug === targetSlug
+        );
+        if (exists) {
+          showToast(`Đã bỏ theo dõi ${targetName}.`, 'info');
+          return {
+            ...prev,
+            follows: list.filter(
+              (f) => !(f.userId === currentUser.id && f.targetType === targetType && f.targetSlug === targetSlug)
+            ),
+          };
+        }
+        showToast(`Đã theo dõi ${targetName}.`);
+        return {
+          ...prev,
+          follows: [
+            {
+              id: `fol-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+              userId: currentUser.id,
+              targetType,
+              targetSlug,
+              targetName,
+              createdAt: new Date().toISOString(),
+            },
+            ...list,
+          ],
+        };
+      });
+    },
+    [currentUser.id, showToast]
+  );
+
+  const startListingChat = useCallback(
+    (listingId: string, roomId?: string, priceLabel?: string): string | null => {
+      let createdConvId: string | null = null;
+      const res = findOrCreateListingConversation(db, currentUser, { listingId, roomId, priceLabel });
+      if (!res.ok) {
+        showToast(res.error, 'info');
+        return null;
+      }
+      createdConvId = res.conversation.id;
+      const nextWithEvt = recordListingAnalyticsEvent(res.nextState, {
+        eventType: 'CHAT_STARTED',
+        listingId,
+        roomId,
+        actorUserId: currentUser.id,
+      });
+      setDb(nextWithEvt);
+      if (res.reused) {
+        showToast('Đã mở lại hội thoại sẵn có cho phòng này.', 'info');
+      } else {
+        showToast('Đã mở hội thoại mới kèm thẻ phòng & giá thuê.');
+      }
+      return createdConvId;
+    },
+    [db, currentUser, showToast]
+  );
+
+  const recordListingViewed = useCallback(
+    (listingId: string, roomId?: string) => {
+      setDb((prev) => {
+        const viewed = prev.viewedListingIds || [];
+        const nextViewed = [listingId, ...viewed.filter((id) => id !== listingId)].slice(0, 50);
+        const withEvt = recordListingAnalyticsEvent(prev, {
+          eventType: 'LISTING_VIEW',
+          listingId,
+          roomId,
+          actorUserId: currentUser.id,
+        });
+        if (withEvt === prev && viewed[0] === listingId) return prev;
+        return { ...withEvt, viewedListingIds: nextViewed };
+      });
+    },
+    [currentUser.id]
+  );
+
   return (
     <AppStoreContext.Provider
       value={{
         ready,
+        loadState,
+        loadError,
+        retryBootstrap,
         storageBackend,
         db,
         currentUser,
@@ -1158,6 +1322,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         importBackupJson,
         resetDemoData,
         commitDbState,
+        activeWorkspace,
+        availableWorkspaces,
+        switchWorkspace,
+        toggleFollow,
+        startListingChat,
+        recordListingViewed,
       }}
     >
       {children}

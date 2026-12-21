@@ -16,7 +16,7 @@ export interface BootRepositoryResult {
 export async function bootDemoRepository(): Promise<BootRepositoryResult> {
   const { data: existing, backend } = await loadPersistedState<UnifiedDatabaseState>();
 
-  if (existing && existing.schemaVersion === SCHEMA_VERSION && Array.isArray(existing.rooms) && existing.rooms.length > 0) {
+  if (existing && (existing.schemaVersion || 0) >= SCHEMA_VERSION && Array.isArray(existing.rooms) && existing.rooms.length > 0) {
     return { state: existing, backend };
   }
 

@@ -128,3 +128,32 @@ export function addCustomMoveInTask(
     ),
   };
 }
+
+export interface MovingAssistantEstimateResult {
+  items: import('../types/v22').MovingCostEstimateItem[];
+  totalEstimatedVnd: number;
+  selectedQuoteCount: number;
+  isDemoEstimate: boolean;
+}
+
+/**
+ * V2.1 Moving Assistant estimator across moving, cleaning, internet, furniture, essentials, and repairs.
+ * Strictly advisory — NEVER auto-books any service provider.
+ */
+export function calculateMovingAssistantEstimate(
+  items: import('../types/v22').MovingCostEstimateItem[]
+): MovingAssistantEstimateResult {
+  const safeItems = items.map((item) => ({
+    ...item,
+    estimatedVnd: Math.max(0, Math.round(item.estimatedVnd || 0)),
+  }));
+  const totalEstimatedVnd = safeItems.reduce((sum, i) => sum + i.estimatedVnd, 0);
+  const selectedQuoteCount = safeItems.filter((i) => Boolean(i.selectedQuoteId)).length;
+  return {
+    items: safeItems,
+    totalEstimatedVnd,
+    selectedQuoteCount,
+    isDemoEstimate: true,
+  };
+}
+

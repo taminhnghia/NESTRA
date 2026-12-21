@@ -7,8 +7,10 @@ import type {
 } from '../types/domain';
 import type { TravelMode } from '../types/v14';
 import { estimateStraightLineCommute } from './commuteService';
+import { validateRentalSelection } from './rentalSelectionService';
+import { ACTIVE_APPOINTMENT_STATUSES, createAppointment } from './bookingService';
 
-const MAX_TOUR_STOPS = 10;
+export const MAX_TOUR_STOPS = 10;
 
 function parseTimeMinutes(hhmm: string): number {
   const [h, m] = (hhmm || '09:00').split(':').map((n) => Number(n) || 0);
@@ -26,9 +28,7 @@ function formatTimeMinutes(totalMin: number): string {
  * Recomputes arrival/departure times, straight-line travel estimates,
  * and overlap/conflict warnings for a sequence of stops.
  */
-export function recalculateTourItinerary(
-  itinerary: TourItinerary
-): TourItinerary {
+export function recalculateTourItinerary(itinerary: TourItinerary): TourItinerary {
   const stops = [...itinerary.stops].slice(0, MAX_TOUR_STOPS);
   const endLimitMin = parseTimeMinutes(itinerary.endTime || '19:00');
   let cursor = parseTimeMinutes(itinerary.startTime || '09:00');
@@ -127,6 +127,7 @@ export function createTourItinerary(
     endTime: string;
     travelMode: TravelMode;
     listingIds: string[];
+    roomSelections?: Record<string, string>; // listingId -> explicit roomId
     defaultViewingMinutes?: number;
     defaultBufferMinutes?: number;
   },
@@ -139,12 +140,29 @@ export function createTourItinerary(
 
   const stops: TourItineraryStop[] = [];
   for (const id of uniqueIds) {
-    const listing = state.listings.find((l) => l.id === id && l.status === 'PUBLISHED');
-    if (!listing) continue;
-    const lu = state.listingUnits.find((u) => u.listingId === listing.id);
-    const room = lu ? state.rooms.find((r) => r.id === lu.roomId) : undefined;
-    const bld = state.buildings.find((b) => b.id === listing.buildingId);
-    if (!room) continue;
+    const explicitRoomId = input.roomSelections?.[id];
+    const sel = validateRentalSelection(
+      state,
+      { listingId: id, roomId: explicitRoomId },
+      { requireAvailable: false }
+    );
+    let listing: UnifiedDatabaseState['listings'][number] | undefined;
+    let room: UnifiedDatabaseState['rooms'][number] | undefined;
+
+    if (sel.ok) {
+      listing = sel.listing;
+      room = sel.room;
+    } else {
+      // Allow multi-unit fallback only during batch create when listing has multiple available rooms
+      listing = state.listings.find((l) => l.id === id && l.status === 'PUBLISHED');
+      if (!listing) continue;
+      const units = state.listingUnits.filter((u) => u.listingId === listing!.id);
+      const primary = units.find((u) => u.isPrimary) || units[0];
+      room = primary ? state.rooms.find((r) => r.id === primary.roomId) : undefined;
+      if (!room) continue;
+    }
+
+    const bld = state.buildings.find((b) => b.id === listing!.buildingId);
     stops.push({
       id: `stop-${Date.now()}-${stops.length + 1}`,
       order: stops.length + 1,
@@ -157,13 +175,17 @@ export function createTourItinerary(
       latitude: bld?.latitude,
       longitude: bld?.longitude,
       hostUserId: listing.landlordUserId,
-      hostConfirmedStatus: 'PLANNED',
+      hostConfirmedStatus: 'PLANNED', // Never auto-confirmed on add
       arrivalTime: input.startTime || '09:00',
       departureTime: input.startTime || '09:30',
       viewingMinutes: input.defaultViewingMinutes || 30,
       bufferMinutes: input.defaultBufferMinutes ?? 15,
       privateNote: '',
     });
+  }
+
+  if (stops.length === 0) {
+    return { ok: false, error: 'Không có phòng hợp lệ nào trong danh sách đã chọn.' };
   }
 
   const raw: TourItinerary = {
@@ -198,6 +220,195 @@ export function createTourItinerary(
   };
 }
 
+/**
+ * Adds a concrete listing+room stop to the user's active TourItinerary (creates one if none).
+ * Protects against duplicate stops and enforces max 10 stops.
+ * Never auto-confirms with the host.
+ */
+export function addStopToTourItinerary(
+  state: UnifiedDatabaseState,
+  user: DemoUser,
+  input: { listingId: string; roomId?: string; bedId?: string; tourId?: string; tourDate?: string },
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState; itinerary: TourItinerary; duplicated: boolean } | { ok: false; error: string } {
+  const selCheck = validateRentalSelection(
+    state,
+    { listingId: input.listingId, roomId: input.roomId, bedId: input.bedId },
+    { requireAvailable: false }
+  );
+  if (!selCheck.ok) return { ok: false, error: selCheck.error };
+  const { listing, room, bed } = selCheck;
+  const bld = state.buildings.find((b) => b.id === listing.buildingId);
+
+  const list = state.tourItineraries || [];
+  let target =
+    (input.tourId ? list.find((t) => t.id === input.tourId && t.userId === user.id) : undefined) ||
+    list.find((t) => t.userId === user.id && t.status !== 'COMPLETED');
+
+  if (target) {
+    const alreadyExists = target.stops.some(
+      (s) => s.listingId === listing.id && s.roomId === room.id
+    );
+    if (alreadyExists) {
+      return { ok: true, nextState: state, itinerary: target, duplicated: true };
+    }
+    if (target.stops.length >= MAX_TOUR_STOPS) {
+      return { ok: false, error: `Mỗi hành trình tối đa ${MAX_TOUR_STOPS} phòng xem trong ngày.` };
+    }
+
+    const newStop: TourItineraryStop = {
+      id: `stop-${Date.now()}-${target.stops.length + 1}`,
+      order: target.stops.length + 1,
+      listingId: listing.id,
+      roomId: room.id,
+      bedId: bed?.id,
+      listingTitle: listing.title,
+      roomCode: room.code,
+      district: bld?.district || '',
+      address: bld?.address || '',
+      latitude: bld?.latitude,
+      longitude: bld?.longitude,
+      hostUserId: listing.landlordUserId,
+      hostConfirmedStatus: 'PLANNED',
+      arrivalTime: target.startTime || '09:00',
+      departureTime: target.startTime || '09:30',
+      viewingMinutes: target.defaultViewingMinutes || 30,
+      bufferMinutes: target.defaultBufferMinutes ?? 15,
+      privateNote: '',
+    };
+    const updated = recalculateTourItinerary({
+      ...target,
+      stops: [...target.stops, newStop],
+      updatedAt: nowIso,
+    });
+    return {
+      ok: true,
+      duplicated: false,
+      itinerary: updated,
+      nextState: {
+        ...state,
+        tourItineraries: list.map((t) => (t.id === updated.id ? updated : t)),
+        updatedAt: nowIso,
+      },
+    };
+  }
+
+  const created = createTourItinerary(
+    state,
+    user,
+    {
+      title: `Hành trình xem phòng của ${user.fullName}`,
+      tourDate: input.tourDate || nowIso.slice(0, 10),
+      startTime: '09:00',
+      endTime: '18:00',
+      travelMode: 'MOTORBIKE',
+      listingIds: [listing.id],
+      roomSelections: { [listing.id]: room.id },
+    },
+    nowIso
+  );
+  if (!created.ok) return created;
+  return { ok: true, duplicated: false, nextState: created.nextState, itinerary: created.itinerary };
+}
+
+/**
+ * Sends a real Appointment booking request for a tour stop using bookingService.
+ * Guards against double-clicking by reusing existing linked appointment if still active.
+ */
+export function syncTourStopWithBooking(
+  state: UnifiedDatabaseState,
+  user: DemoUser,
+  tourId: string,
+  stopId: string,
+  visitorPhone?: string,
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState; alreadySynced?: boolean } | { ok: false; error: string } {
+  const tour = (state.tourItineraries || []).find((t) => t.id === tourId);
+  if (!tour) return { ok: false, error: 'Không tìm thấy hành trình xem phòng.' };
+  const stop = tour.stops.find((s) => s.id === stopId);
+  if (!stop) return { ok: false, error: 'Không tìm thấy điểm dừng.' };
+
+  if (stop.appointmentId) {
+    const existing = state.appointments.find(
+      (a) => a.id === stop.appointmentId && ACTIVE_APPOINTMENT_STATUSES.includes(a.status)
+    );
+    if (existing) {
+      return { ok: true, nextState: state, alreadySynced: true };
+    }
+  }
+
+  const phone = (visitorPhone || user.phone || '0900000000').trim();
+  const timeSlot = `${stop.arrivalTime} – ${stop.departureTime}`;
+  const res = createAppointment(
+    state,
+    {
+      listingId: stop.listingId,
+      roomId: stop.roomId,
+      visitorName: user.fullName,
+      visitorPhone: phone,
+      date: tour.tourDate,
+      timeSlot,
+      note: stop.privateNote ? 'Đặt từ hành trình xem phòng.' : `Đặt từ hành trình "${tour.title}"`,
+      seekerUserId: user.id,
+    },
+    nowIso
+  );
+  if (!res.ok) return res;
+
+  const updatedTour: TourItinerary = {
+    ...tour,
+    stops: tour.stops.map((s) =>
+      s.id === stopId
+        ? { ...s, appointmentId: res.appointment.id, hostConfirmedStatus: 'PENDING_CONFIRMATION' }
+        : s
+    ),
+    updatedAt: nowIso,
+  };
+
+  return {
+    ok: true,
+    nextState: {
+      ...res.nextState,
+      tourItineraries: (res.nextState.tourItineraries || []).map((t) =>
+        t.id === tourId ? updatedTour : t
+      ),
+      updatedAt: nowIso,
+    },
+  };
+}
+
+/**
+ * Optimizes stop order greedily by nearest straight-line distance while keeping stop #1 as anchor.
+ */
+export function optimizeTourItineraryOrder(itinerary: TourItinerary): TourItinerary {
+  if (itinerary.stops.length <= 2) return recalculateTourItinerary(itinerary);
+  const remaining = [...itinerary.stops];
+  const ordered: TourItineraryStop[] = [remaining.shift()!];
+
+  while (remaining.length > 0) {
+    const last = ordered[ordered.length - 1];
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < remaining.length; i++) {
+      const cand = remaining[i];
+      const est = estimateStraightLineCommute(
+        last.latitude,
+        last.longitude,
+        cand.latitude,
+        cand.longitude,
+        itinerary.travelMode
+      );
+      const d = est ? est.distanceKm : 999;
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    ordered.push(remaining.splice(bestIdx, 1)[0]);
+  }
+  return recalculateTourItinerary({ ...itinerary, stops: ordered });
+}
+
 export function reorderTourStops(
   itinerary: TourItinerary,
   fromIndex: number,
@@ -210,6 +421,78 @@ export function reorderTourStops(
   const [moved] = next.splice(fromIndex, 1);
   next.splice(toIndex, 0, moved);
   return recalculateTourItinerary({ ...itinerary, stops: next });
+}
+
+/**
+ * Non-destructive migration of legacy V1.2/V1.4 `db.tourPlans` into unified `db.tourItineraries`.
+ * Preserves all stops, private notes, and never creates duplicates when run multiple times.
+ */
+export function migrateLegacyTourPlansToItineraries(
+  state: UnifiedDatabaseState,
+  nowIso: string = new Date().toISOString()
+): { itineraries: TourItinerary[]; migratedCount: number } {
+  const existing = [...(state.tourItineraries || [])];
+  const existingIds = new Set(existing.map((t) => t.id));
+  let migratedCount = 0;
+
+  for (const plan of state.tourPlans || []) {
+    if (!plan.stops || plan.stops.length === 0) continue;
+    const migratedId = `tour-migrated-${plan.id}`;
+    if (existingIds.has(migratedId)) continue;
+
+    const stops: TourItineraryStop[] = plan.stops
+      .slice(0, MAX_TOUR_STOPS)
+      .map((s, idx) => {
+        const listing = state.listings.find((l) => l.id === s.listingId);
+        const room = state.rooms.find((r) => r.id === s.roomId);
+        const bld = listing ? state.buildings.find((b) => b.id === listing.buildingId) : undefined;
+        return {
+          id: `stop-mig-${plan.id}-${idx + 1}`,
+          order: idx + 1,
+          listingId: s.listingId,
+          roomId: s.roomId,
+          listingTitle: listing?.title || s.listingId,
+          roomCode: room?.code || s.roomId,
+          district: bld?.district || '',
+          address: bld?.address || '',
+          latitude: bld?.latitude,
+          longitude: bld?.longitude,
+          hostUserId: listing?.landlordUserId,
+          hostConfirmedStatus: 'PLANNED',
+          arrivalTime: (s.timeSlot || '09:00').slice(0, 5),
+          departureTime: '09:30',
+          viewingMinutes: s.durationMinutes || 30,
+          bufferMinutes: 15,
+          privateNote: s.note || '',
+        };
+      });
+
+    existing.push(
+      recalculateTourItinerary({
+        id: migratedId,
+        userId: plan.userId,
+        title: plan.title || 'Kế hoạch xem phòng (đã chuyển đổi)',
+        tourDate: plan.stops[0]?.scheduledDate || nowIso.slice(0, 10),
+        startTime: '09:00',
+        endTime: '18:00',
+        travelMode: 'MOTORBIKE',
+        defaultViewingMinutes: 30,
+        defaultBufferMinutes: 15,
+        stops,
+        totalDistanceKm: 0,
+        totalTravelMinutes: 0,
+        isHeuristicEstimate: true,
+        warnings: [],
+        status: 'DRAFT',
+        createdAt: plan.createdAt || nowIso,
+        updatedAt: nowIso,
+      })
+    );
+    existingIds.add(migratedId);
+    migratedCount++;
+  }
+
+  return { itineraries: existing, migratedCount };
 }
 
 /**
@@ -240,11 +523,11 @@ export function buildTourIcsContent(itinerary: TourItinerary): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//NESTRA//Tour Planner V1.5//VI',
+    'PRODID:-//NESTRA//Tour Planner V1.6//VI',
     'CALSCALE:GREGORIAN',
   ];
   for (const stop of itinerary.stops) {
-    if (stop.hostConfirmedStatus === 'DECLINED') continue;
+    if (stop.hostConfirmedStatus === 'DECLINED' || stop.hostConfirmedStatus === 'CANCELLED') continue;
     lines.push(
       'BEGIN:VEVENT',
       `UID:${stop.id}@nestra.local`,

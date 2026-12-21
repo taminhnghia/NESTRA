@@ -82,6 +82,77 @@ export function getOrCreateConversation(
   };
 }
 
+/**
+ * Reuses an existing thread between renter and host for the same listing+room when available,
+ * or creates one with an optional initial listing card attached (no duplicate threads).
+ */
+export function findOrCreateListingConversation(
+  state: UnifiedDatabaseState,
+  user: DemoUser,
+  input: {
+    listingId: string;
+    roomId?: string;
+    priceLabel?: string;
+    subject?: string;
+  },
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState; conversation: Conversation; reused: boolean } | { ok: false; error: string } {
+  const listing = state.listings.find((l) => l.id === input.listingId);
+  if (!listing) return { ok: false, error: 'Không tìm thấy tin đăng phòng.' };
+  if (listing.landlordUserId === user.id) {
+    return { ok: false, error: 'Bạn không thể tự nhắn tin cho tin đăng của chính mình.' };
+  }
+
+  const room = input.roomId ? state.rooms.find((r) => r.id === input.roomId) : undefined;
+  const list = state.conversations || [];
+  const existing = list.find(
+    (c) =>
+      c.participantUserIds.includes(user.id) &&
+      c.participantUserIds.includes(listing.landlordUserId) &&
+      c.listingId === listing.id &&
+      (!input.roomId || !c.roomId || c.roomId === input.roomId)
+  );
+  if (existing) {
+    return { ok: true, nextState: state, conversation: existing, reused: true };
+  }
+
+  const created = getOrCreateConversation(
+    state,
+    user,
+    {
+      otherUserId: listing.landlordUserId,
+      otherUserName: listing.landlordName,
+      otherUserRole: 'landlord',
+      listingId: listing.id,
+      roomId: room?.id,
+      subject: input.subject || `${listing.title}${room ? ` (${room.code})` : ''}`,
+    },
+    nowIso
+  );
+  if (!created.ok) return created;
+
+  const sent = sendChatMessage(
+    created.nextState,
+    user,
+    created.conversation.id,
+    `Xin chào, tôi quan tâm đến phòng ${room ? `${room.code} — ` : ''}${listing.title}.`,
+    {
+      kind: 'LISTING',
+      entityId: listing.id,
+      title: `${listing.title}${room ? ` (${room.code})` : ''}`,
+      subtitle: room ? `${room.area} m²` : undefined,
+      priceLabel: input.priceLabel || (room ? `${room.baseRent.toLocaleString('vi-VN')} đ/tháng` : undefined),
+    },
+    nowIso
+  );
+  if (!sent.ok) {
+    return { ok: true, nextState: created.nextState, conversation: created.conversation, reused: false };
+  }
+  const updatedConv =
+    (sent.nextState.conversations || []).find((c) => c.id === created.conversation.id) || created.conversation;
+  return { ok: true, nextState: sent.nextState, conversation: updatedConv, reused: false };
+}
+
 export function sendChatMessage(
   state: UnifiedDatabaseState,
   user: DemoUser,

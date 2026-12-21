@@ -1,11 +1,42 @@
 import type { NestraProSyncAdapter } from '../types/v14';
+import type {
+  NestraProConflict,
+  NestraProReferralLead,
+  NestraProSyncLog,
+  UnifiedDatabaseState,
+} from '../types/domain';
+
+export const NESTRA_PRO_CONTRACT_VERSION = '2.1.0';
+
+/**
+ * Fields that MUST NEVER be synced between NESTRA Marketplace and NESTRA Pro
+ * to preserve tenant privacy and product decoupling.
+ */
+export const FORBIDDEN_NESTRA_PRO_SYNC_FIELDS = [
+  'cccd',
+  'idNumber',
+  'idNumberMasked',
+  'privateContractPdf',
+  'debtLedger',
+  'smartLockPin',
+  'fingerprintHash',
+  'cameraStreamUrl',
+  'biometricData',
+] as const;
+
+export function detectForbiddenSyncFields(payload: Record<string, unknown>): string[] {
+  const keys = Object.keys(payload);
+  return keys.filter((k) =>
+    FORBIDDEN_NESTRA_PRO_SYNC_FIELDS.some((f) => k.toLowerCase().includes(f.toLowerCase()))
+  );
+}
 
 /**
  * Isolated integration boundary between NESTRA Marketplace and NESTRA Pro.
  * Marketplace operates 100% independently when NESTRA Pro is not connected.
  */
 export const demoNestraProSyncAdapter: NestraProSyncAdapter = {
-  providerName: 'NESTRA Pro Sync Bridge (Not Connected)',
+  providerName: 'NESTRA Pro Sync Bridge (Mock Demo — Not Connected)',
   isConnected: false,
   async pullAvailabilityUpdates() {
     return [];
@@ -13,7 +44,161 @@ export const demoNestraProSyncAdapter: NestraProSyncAdapter = {
   async pushListingLink() {
     return {
       ok: false,
-      error: 'NESTRA Pro chưa được kết nối trong chế độ Demo. Danh sách phòng vẫn đồng bộ nội bộ bình thường.',
+      error:
+        'NESTRA Pro chưa được kết nối thật trong chế độ Demo. Hệ thống chỉ mô phỏng hợp đồng đồng bộ nội bộ.',
     };
   },
 };
+
+export function runMockNestraProSync(
+  state: UnifiedDatabaseState,
+  input: {
+    direction: 'PULL' | 'PUSH' | 'EVENT';
+    mode: 'INITIAL' | 'INCREMENTAL' | 'MANUAL' | 'EVENT';
+    idempotencyKey: string;
+    samplePayload?: Record<string, unknown>;
+  },
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState; log: NestraProSyncLog; deduplicated: boolean } {
+  const existingLogs = state.nestraProSyncLogs || [];
+  const dup = existingLogs.find((l) => l.idempotencyKey === input.idempotencyKey);
+  if (dup) {
+    const skipped: NestraProSyncLog = {
+      id: `npsl-${Date.now()}`,
+      direction: input.direction,
+      mode: input.mode,
+      idempotencyKey: input.idempotencyKey,
+      status: 'SKIPPED_DUPLICATE',
+      summary: `Bỏ qua sự kiện trùng idempotencyKey (${input.idempotencyKey}).`,
+      recordsProcessed: 0,
+      createdAt: nowIso,
+    };
+    return {
+      ok: true,
+      deduplicated: true,
+      log: skipped,
+      nextState: {
+        ...state,
+        nestraProSyncLogs: [skipped, ...existingLogs],
+        updatedAt: nowIso,
+      },
+    };
+  }
+
+  const blocked = input.samplePayload ? detectForbiddenSyncFields(input.samplePayload) : [];
+  if (blocked.length > 0) {
+    const blockedLog: NestraProSyncLog = {
+      id: `npsl-${Date.now()}`,
+      direction: input.direction,
+      mode: input.mode,
+      idempotencyKey: input.idempotencyKey,
+      status: 'BLOCKED_FORBIDDEN_FIELDS',
+      summary: `Đã chặn đồng bộ vì chứa trường dữ liệu cấm chia sẻ: ${blocked.join(', ')}.`,
+      recordsProcessed: 0,
+      blockedFields: blocked,
+      createdAt: nowIso,
+    };
+    return {
+      ok: true,
+      deduplicated: false,
+      log: blockedLog,
+      nextState: {
+        ...state,
+        nestraProSyncLogs: [blockedLog, ...existingLogs],
+        updatedAt: nowIso,
+      },
+    };
+  }
+
+  const okLog: NestraProSyncLog = {
+    id: `npsl-${Date.now()}`,
+    direction: input.direction,
+    mode: input.mode,
+    idempotencyKey: input.idempotencyKey,
+    status: 'SUCCESS_MOCK',
+    summary: `Đồng bộ mô phỏng (${input.mode}) hợp đồng v${NESTRA_PRO_CONTRACT_VERSION} thành công. Lưu ý: KHÔNG phải kết nối production.`,
+    recordsProcessed: (state.nestraProMappings || []).length,
+    createdAt: nowIso,
+  };
+
+  return {
+    ok: true,
+    deduplicated: false,
+    log: okLog,
+    nextState: {
+      ...state,
+      nestraProSyncLogs: [okLog, ...existingLogs],
+      updatedAt: nowIso,
+    },
+  };
+}
+
+export function resolveNestraProConflict(
+  state: UnifiedDatabaseState,
+  conflictId: string,
+  resolution: 'KEEP_LOCAL' | 'ACCEPT_EXTERNAL',
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState; conflict: NestraProConflict } | { ok: false; error: string } {
+  const existing = (state.nestraProConflicts || []).find((c) => c.id === conflictId);
+  if (!existing) return { ok: false, error: 'Không tìm thấy xung đột đồng bộ.' };
+  const updated: NestraProConflict = { ...existing, resolution, resolvedAt: nowIso };
+  return {
+    ok: true,
+    conflict: updated,
+    nextState: {
+      ...state,
+      nestraProConflicts: (state.nestraProConflicts || []).map((c) => (c.id === conflictId ? updated : c)),
+      updatedAt: nowIso,
+    },
+  };
+}
+
+/**
+ * Submits a NESTRA -> NESTRA Pro referral lead.
+ * Requires explicit user consent; NEVER auto-registers an external account.
+ */
+export function submitNestraProReferralLead(
+  state: UnifiedDatabaseState,
+  input: {
+    submittedByUserId: string;
+    organizationName: string;
+    contactName: string;
+    phone: string;
+    email: string;
+    estimatedRooms: number;
+    city: string;
+    consentToContact: boolean;
+    note?: string;
+  },
+  nowIso: string = new Date().toISOString()
+): { ok: true; nextState: UnifiedDatabaseState; lead: NestraProReferralLead } | { ok: false; error: string } {
+  if (!input.consentToContact) {
+    return { ok: false, error: 'Cần xác nhận đồng ý để được đội ngũ NESTRA Pro liên hệ tư vấn.' };
+  }
+  if (!input.organizationName.trim() || !input.phone.trim() || !input.email.trim()) {
+    return { ok: false, error: 'Vui lòng nhập tên đơn vị, số điện thoại và email.' };
+  }
+  const lead: NestraProReferralLead = {
+    id: `prolead-${Date.now()}`,
+    submittedByUserId: input.submittedByUserId,
+    organizationName: input.organizationName.trim(),
+    contactName: input.contactName.trim() || input.organizationName.trim(),
+    phone: input.phone.trim(),
+    email: input.email.trim(),
+    estimatedRooms: Math.max(1, Math.round(input.estimatedRooms || 1)),
+    city: input.city.trim() || 'TP. Hồ Chí Minh',
+    consentToContact: true,
+    status: 'SUBMITTED_DEMO',
+    note: input.note?.trim() || undefined,
+    createdAt: nowIso,
+  };
+  return {
+    ok: true,
+    lead,
+    nextState: {
+      ...state,
+      nestraProReferralLeads: [lead, ...(state.nestraProReferralLeads || [])],
+      updatedAt: nowIso,
+    },
+  };
+}

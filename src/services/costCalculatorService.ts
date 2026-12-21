@@ -23,6 +23,9 @@ export interface TrueCostInput {
   prepaidRentMonths?: number; // Default 1 (first month rent)
   brokerFee?: number; // Optional one-time broker fee
   otherMandatoryMoveInFees?: number; // Access card, contract admin fee, etc.
+  // V2.0 True Cost V2 optional fields
+  estimatedMovingCost?: number; // One-time moving/cleaning setup estimate
+  estimatedMonthlyCommuteCost?: number; // Recurring monthly commute estimate
 }
 
 export const DEFAULT_USER_COST_PROFILE: UserCostProfile = {
@@ -66,6 +69,11 @@ export interface TrueCostResult {
   hasEstimatedItems: boolean;
   sixMonthTotal: number;
   twelveMonthTotal: number;
+  // V2.0 True Cost V2 clear separation (no double counting)
+  estimatedMovingCost: number;
+  estimatedMonthlyCommuteCost: number;
+  cashPreparedToday: number; // Deposit + prepaid + broker + other move-in + moving setup
+  monthlyConsumedLivingCost: number; // Recurring monthly operating total + monthly commute (excludes refundable deposit)
 }
 
 export function describeRoomFees(room: Room) {
@@ -142,6 +150,14 @@ export function calculateRoomTrueCost(
   const otherMoveInFees =
     'otherMandatoryMoveInFees' in input && typeof input.otherMandatoryMoveInFees === 'number'
       ? Math.max(0, Math.round(input.otherMandatoryMoveInFees))
+      : 0;
+  const estimatedMovingCost =
+    'estimatedMovingCost' in input && typeof input.estimatedMovingCost === 'number'
+      ? Math.max(0, Math.round(input.estimatedMovingCost))
+      : 0;
+  const estimatedMonthlyCommuteCost =
+    'estimatedMonthlyCommuteCost' in input && typeof input.estimatedMonthlyCommuteCost === 'number'
+      ? Math.max(0, Math.round(input.estimatedMonthlyCommuteCost))
       : 0;
 
   const lines: CostLineItem[] = [];
@@ -432,6 +448,8 @@ export function calculateRoomTrueCost(
   }
 
   const initialMoveInCost = refundableDeposit + prepaidRent + brokerFee + otherMoveInFees;
+  const cashPreparedToday = initialMoveInCost + estimatedMovingCost;
+  const monthlyConsumedLivingCost = monthlyEstimatedTotal + estimatedMonthlyCommuteCost;
   const hasEstimatedItems = lines.some((l) => l.status === 'estimated');
 
   return {
@@ -453,6 +471,10 @@ export function calculateRoomTrueCost(
     hasEstimatedItems,
     sixMonthTotal: monthlyEstimatedTotal * 6,
     twelveMonthTotal: monthlyEstimatedTotal * 12,
+    estimatedMovingCost,
+    estimatedMonthlyCommuteCost,
+    cashPreparedToday,
+    monthlyConsumedLivingCost,
   };
 }
 

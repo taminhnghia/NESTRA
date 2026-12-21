@@ -19,6 +19,8 @@ import {
 } from '../services/offerService';
 import { formatCurrencyLocalized, getLocalizedListingTitle } from '../i18n/content';
 import { getVietnamDateString } from '../utils/vietnamTime';
+import { ListingPickerModal } from './ListingPickerModal';
+import { getAvailableSelectionsForListing } from '../services/rentalSelectionService';
 
 const STATUS_STYLE: Record<string, string> = {
   DRAFT: 'bg-slate-100 text-slate-700',
@@ -32,24 +34,37 @@ const STATUS_STYLE: Record<string, string> = {
 
 export function OffersPage({
   offerId,
+  initialQuery,
   onOpenListingById,
 }: {
   offerId?: string;
+  initialQuery?: string;
   onOpenListingById?: (id: string) => void;
 }) {
   const { db, currentUser, commitDbState, showToast } = useAppStore();
   const { lang, tr } = useLanguage();
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const ctxParams = useMemo(() => {
+    const p = new URLSearchParams(initialQuery || (typeof window !== 'undefined' ? window.location.search : ''));
+    return {
+      listingId: p.get('listingId') || '',
+      roomId: p.get('roomId') || '',
+    };
+  }, [initialQuery]);
+
+  const [createOpen, setCreateOpen] = useState(Boolean(ctxParams.listingId));
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [counterTarget, setCounterTarget] = useState<RentalOffer | null>(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | RentalOffer['status']>('ALL');
 
-  // Create form
-  const availableListings = useMemo(
-    () => db.listings.filter((l) => l.status === 'PUBLISHED' && l.landlordUserId !== currentUser.id),
-    [db.listings, currentUser.id]
+  // Create form — explicit listingId + roomId (no silent slice/first-room fallback)
+  const [listingId, setListingId] = useState(ctxParams.listingId);
+  const [roomId, setRoomId] = useState(ctxParams.roomId);
+  const selectedListingMeta = db.listings.find((l) => l.id === listingId);
+  const roomOptions = useMemo(
+    () => (listingId ? getAvailableSelectionsForListing(db, listingId) : []),
+    [db, listingId]
   );
-  const [listingId, setListingId] = useState(availableListings[0]?.id || '');
   const [offeredRent, setOfferedRent] = useState(4_000_000);
   const [depositAmount, setDepositAmount] = useState(4_000_000);
   const [leaseTerm, setLeaseTerm] = useState(12);
@@ -81,7 +96,8 @@ export function OffersPage({
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     const res = createRentalOffer(db, currentUser, {
-      listingId: listingId || availableListings[0]?.id || '',
+      listingId,
+      roomId: roomId || undefined,
       offeredRent,
       depositAmount,
       leaseTermMonths: leaseTerm,
@@ -200,7 +216,7 @@ export function OffersPage({
                       onClick={() => lst && onOpenListingById?.(lst.id)}
                       className="mt-1.5 text-base font-extrabold text-slate-900 hover:text-brand-primary text-left"
                     >
-                      {getLocalizedListingTitle(o.listingTitle, lst?.slug || o.listingId, lang)} ({o.roomCode})
+                      {getLocalizedListingTitle(o.listingId, o.listingTitle, lang)} ({o.roomCode})
                     </button>
                     <p className="text-xs text-slate-500">
                       {o.renterName} ↔ {o.hostName}
@@ -323,13 +339,31 @@ export function OffersPage({
               </button>
             </div>
             <form onSubmit={handleCreate} className="mt-4 space-y-3 text-sm">
-              <select value={listingId} onChange={(e) => setListingId(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2">
-                {availableListings.slice(0, 20).map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {getLocalizedListingTitle(l.title, l.slug, lang)}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:border-brand-primary cursor-pointer"
+                >
+                  {selectedListingMeta
+                    ? `${getLocalizedListingTitle(selectedListingMeta.id, selectedListingMeta.title, lang)}`
+                    : tr('Tìm & chọn tin đăng (không giới hạn 20 tin)...', 'Search & select listing (unbounded)...')}
+                </button>
+                {roomOptions.length > 0 && (
+                  <select
+                    value={roomId}
+                    onChange={(e) => setRoomId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  >
+                    <option value="">{tr('— Chọn đúng mã phòng —', '— Select specific room —')}</option>
+                    {roomOptions.map((opt) => (
+                      <option key={`${opt.selection.roomId}-${opt.selection.bedId || ''}`} value={opt.selection.roomId} disabled={!opt.available}>
+                        {opt.roomCode}{opt.bedCode ? `/${opt.bedCode}` : ''} • {opt.area}m² • {formatCurrencyLocalized(opt.baseRent, lang)} ({opt.available ? tr('Trống', 'Available') : opt.roomStatus})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <input type="number" value={offeredRent} onChange={(e) => setOfferedRent(Number(e.target.value))} placeholder={tr('Giá đề nghị', 'Offered rent')} className="rounded-xl border border-slate-200 px-3 py-2" />
                 <input type="number" value={depositAmount} onChange={(e) => setDepositAmount(Number(e.target.value))} placeholder={tr('Tiền cọc', 'Deposit')} className="rounded-xl border border-slate-200 px-3 py-2" />
@@ -371,6 +405,24 @@ export function OffersPage({
           </div>
         </div>
       )}
+      <ListingPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        excludeLandlordUserId={currentUser.id}
+        selectedListingIds={listingId ? [listingId] : []}
+        onConfirm={(picks) => {
+          const first = picks[0];
+          if (first) {
+            setListingId(first.listingId);
+            setRoomId(first.roomId);
+            const room = db.rooms.find((r) => r.id === first.roomId);
+            if (room) {
+              setOfferedRent(room.baseRent);
+              setDepositAmount(room.depositAmount);
+            }
+          }
+        }}
+      />
     </div>
   );
 }

@@ -490,6 +490,9 @@ export interface NotificationItem {
   title: string;
   message: string;
   type: 'BOOKING' | 'CONTRACT' | 'INVOICE' | 'PAYMENT' | 'MAINTENANCE' | 'SYSTEM' | 'VERIFY';
+  groupKey?: import('./v16').NotificationGroupKey;
+  dedupeKey?: string;
+  archived?: boolean;
   linkPath?: string;
   read: boolean;
   createdAt: string;
@@ -647,6 +650,40 @@ export interface UnifiedDatabaseState {
   rentalPassports?: import('./v15').RentalPassport[];
   passportShareGrants?: import('./v15').PassportShareGrant[];
   moveInChecklists?: import('./v15').MoveInChecklist[];
+  // V1.6.0 Connected Rental Marketplace optional extensions
+  passportShareAuditLogs?: import('./v16').PassportShareAuditEntry[];
+  pipelineTransitionLogs?: import('./v16').PipelineTransitionLog[];
+  analyticsEvents?: import('./v16').ListingAnalyticsEvent[];
+  follows?: import('./v16').FollowRecord[];
+  notificationPreferences?: import('./v16').UserNotificationPreference[];
+  viewedListingIds?: string[];
+  dataMode?: import('./v16').DataMode;
+  // V1.7–V2.2 optional extensions (backward compatible with V1.0–V1.6 persisted states)
+  userProfiles?: import('./v22').UserProfileRecord[];
+  workspaceInvitations?: import('./v22').WorkspaceInvitation[];
+  operatorProfiles?: import('./v22').RentalOperatorProfile[];
+  distributionGrants?: import('./v22').ListingDistributionGrant[];
+  partnerApplications?: import('./v22').PartnerApplication[];
+  subscriptionPlans?: import('./v22').SubscriptionPlan[];
+  userSubscriptions?: import('./v22').UserSubscription[];
+  listingPromotions?: import('./v22').ListingPromotion[];
+  commercialOrders?: import('./v22').CommercialOrder[];
+  paymentAttempts?: import('./v22').PaymentAttempt[];
+  paymentTransactions?: import('./v22').PaymentTransaction[];
+  refundRequests?: import('./v22').RefundRequest[];
+  creditLedger?: import('./v22').CreditLedgerEntry[];
+  affiliatePartners?: import('./v22').AffiliatePartner[];
+  affiliateReferrals?: import('./v22').AffiliateReferralEvent[];
+  rentalJourneys?: import('./v22').RentalJourneyInstance[];
+  smartAlertRules?: import('./v22').SmartAlertRule[];
+  partnerServiceOfferings?: import('./v22').PartnerServiceOffering[];
+  nestraProMappings?: import('./v22').NestraProExternalMapping[];
+  nestraProSyncLogs?: import('./v22').NestraProSyncLog[];
+  nestraProRetryQueue?: import('./v22').NestraProRetryItem[];
+  nestraProConflicts?: import('./v22').NestraProConflict[];
+  nestraProReferralLeads?: import('./v22').NestraProReferralLead[];
+  moderationCases?: import('./v22').ModerationCase[];
+  masterDataEntries?: import('./v22').MasterDataEntry[];
 }
 
 export type LandmarkCategory =
@@ -1001,3 +1038,5 @@ export interface MarketplaceListingView {
 }
 
 export * from './v15';
+export * from './v16';
+export * from './v22';

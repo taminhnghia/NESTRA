@@ -5,9 +5,12 @@ import type {
 } from '../types/domain';
 import { calculateRoomTrueCost } from './costCalculatorService';
 
+import { validateRentalSelection } from './rentalSelectionService';
+
 export interface CreateOfferInput {
   listingId: string;
   roomId?: string;
+  bedId?: string;
   offeredRent: number;
   depositAmount: number;
   leaseTermMonths: number;
@@ -24,19 +27,15 @@ export function createRentalOffer(
   input: CreateOfferInput,
   nowIso: string = new Date().toISOString()
 ): { ok: true; nextState: UnifiedDatabaseState; offer: RentalOffer } | { ok: false; error: string } {
-  const listing = state.listings.find((l) => l.id === input.listingId && l.status === 'PUBLISHED');
-  if (!listing) return { ok: false, error: 'Tin đăng không tồn tại hoặc không còn hiển thị.' };
-  if (listing.landlordUserId === user.id) {
-    return { ok: false, error: 'Chủ nhà không thể tự gửi đề nghị giá cho tin đăng của chính mình.' };
+  const selCheck = validateRentalSelection(
+    state,
+    { listingId: input.listingId, roomId: input.roomId, bedId: input.bedId },
+    { requireAvailable: true, blockSelfListing: true, actor: user }
+  );
+  if (!selCheck.ok) {
+    return { ok: false, error: selCheck.error };
   }
-
-  const units = state.listingUnits.filter((lu) => lu.listingId === listing.id);
-  const chosenRoomId = input.roomId || units[0]?.roomId;
-  const room = chosenRoomId ? state.rooms.find((r) => r.id === chosenRoomId) : undefined;
-  if (!room) return { ok: false, error: 'Không tìm thấy phòng hợp lệ để đề nghị giá.' };
-  if (room.status === 'OCCUPIED' || room.status === 'MAINTENANCE' || room.status === 'INACTIVE') {
-    return { ok: false, error: 'Phòng hiện không còn trống để gửi đề nghị giá.' };
-  }
+  const { listing, room } = selCheck;
   if (!Number.isFinite(input.offeredRent) || input.offeredRent < 300_000) {
     return { ok: false, error: 'Giá đề nghị không hợp lệ (tối thiểu 300.000 đ).' };
   }

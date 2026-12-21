@@ -11,7 +11,6 @@ import { ListingCard } from './components/ListingCard';
 import { HomeSections } from './components/HomeSections';
 import { CollectionsPage } from './components/CollectionsPage';
 import { FavoritesPage } from './components/FavoritesPage';
-import { TourPlannerPage } from './components/TourPlannerPage';
 import { AutoFinderSection } from './components/AutoFinderSection';
 import { PostListingModal } from './components/PostListingModal';
 import { BookingsPage } from './components/BookingsPage';
@@ -72,6 +71,10 @@ const MoveInChecklistPage = lazy(() => import('./components/MoveInChecklistPage'
 const RentalJourneyPage = lazy(() => import('./components/RentalJourneyPage').then((m) => ({ default: m.RentalJourneyPage })));
 const NeighborhoodExplorerPage = lazy(() => import('./components/NeighborhoodExplorerPage').then((m) => ({ default: m.NeighborhoodExplorerPage })));
 const NotificationsCenterPage = lazy(() => import('./components/NotificationsCenterPage').then((m) => ({ default: m.NotificationsCenterPage })));
+const BrokerProfilePage = lazy(() => import('./components/BrokerProfilePage').then((m) => ({ default: m.BrokerProfilePage })));
+const OperatorProfilePage = lazy(() => import('./components/OperatorProfilePage'));
+const BrokerAgencyProfilePage = lazy(() => import('./components/BrokerAgencyProfilePage'));
+const PartnerCenterPage = lazy(() => import('./components/PartnerCenterPage'));
 const DemoCenterModal = lazy(() => import('./components/DemoCenterModal').then((m) => ({ default: m.DemoCenterModal })));
 
 const RouteFallback = () => {
@@ -188,7 +191,7 @@ function pathFromAppView(view: AppView): string {
     case 'bookings':
       return '/lich-xem';
     case 'tour_planner':
-      return '/lich-xem/ke-hoach';
+      return '/hanh-trinh-xem-phong';
     case 'saved':
       return '/da-luu';
     default:
@@ -206,6 +209,9 @@ function NestraShell() {
   const { lang, t } = useLanguage();
   const {
     db,
+    loadState,
+    loadError,
+    retryBootstrap,
     marketplaceListings,
     allListingsIncludingStale,
     landmarks,
@@ -269,12 +275,51 @@ function NestraShell() {
     return initialRoute.name === 'compare' ? parseCompareIdsFromSearch(window.location.search) : [];
   });
 
-  // Sync Service Worker registration cleanly
+  // Controlled Service Worker lifecycle + single-shot ChunkLoadError recovery
   useEffect(() => {
+    const handlePreloadError = (event: Event) => {
+      const key = 'nestra_chunk_reload_once';
+      if (window.sessionStorage.getItem(key)) return;
+      event.preventDefault();
+      window.sessionStorage.setItem(key, '1');
+      window.location.reload();
+    };
+    window.addEventListener('vite:preloadError', handlePreloadError);
+
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      const enableSw = (import.meta.env?.VITE_ENABLE_SW as string | undefined)?.toLowerCase() !== 'false';
+      if (!enableSw) {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => regs.forEach((r) => {
+            if (r.scope.startsWith(window.location.origin)) r.unregister().catch(() => undefined);
+          }))
+          .catch(() => undefined);
+      } else {
+        navigator.serviceWorker
+          .register('/sw.js')
+          .then((reg) => {
+            reg.addEventListener('updatefound', () => {
+              const worker = reg.installing;
+              if (!worker) return;
+              worker.addEventListener('statechange', () => {
+                if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                  showToast(
+                    lang === 'en'
+                      ? 'A new NESTRA version is ready. Refresh to update safely.'
+                      : 'Đã có phiên bản NESTRA mới. Tải lại trang để cập nhật an toàn.',
+                    'info'
+                  );
+                }
+              });
+            });
+          })
+          .catch(() => undefined);
+      }
     }
-  }, []);
+
+    return () => window.removeEventListener('vite:preloadError', handlePreloadError);
+  }, [lang, showToast]);
 
   // Browser back/forward & legacy hash support
   useEffect(() => {
@@ -688,8 +733,49 @@ function NestraShell() {
         onOpenDemoCenter={() => setDemoCenterOpen(true)}
       />
 
+      <div className="bg-[#102A43] text-[#E5F8F2] text-center text-[11px] font-medium px-3 py-1">
+        {lang === 'en'
+          ? 'Beta preview – Sample illustration data (no real transactions)'
+          : 'Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)'}
+      </div>
+
       <main className="flex-1">
-        {route.name === 'map' ? (
+        {loadState === 'ERROR' ? (
+          <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-4">
+            <h2 className="text-lg font-bold text-[#102A43]">
+              {lang === 'en' ? 'Unable to load local demo data' : 'Không thể tải dữ liệu thử nghiệm'}
+            </h2>
+            <p className="text-sm text-slate-600">{loadError}</p>
+            <button
+              type="button"
+              onClick={retryBootstrap}
+              className="px-5 py-2.5 rounded-xl bg-[#00A982] text-white text-sm font-semibold hover:bg-[#007F64] cursor-pointer"
+            >
+              {lang === 'en' ? 'Try again' : 'Thử tải lại'}
+            </button>
+          </div>
+        ) : loadState === 'INITIALIZING' || loadState === 'LOADING' ? (
+          <div className="max-w-7xl mx-auto px-4 py-8 space-y-6 animate-pulse" aria-busy="true">
+            <div className="h-44 rounded-3xl bg-slate-200/80" />
+            <div className="flex gap-3">
+              <div className="h-9 w-28 rounded-xl bg-slate-200/80" />
+              <div className="h-9 w-36 rounded-xl bg-slate-200/80" />
+              <div className="h-9 w-32 rounded-xl bg-slate-200/80" />
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                  <div className="h-44 bg-slate-200/70" />
+                  <div className="p-4 space-y-2">
+                    <div className="h-4 w-3/4 rounded bg-slate-200/80" />
+                    <div className="h-4 w-1/2 rounded bg-slate-200/70" />
+                    <div className="h-3 w-2/3 rounded bg-slate-100" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : route.name === 'map' ? (
           <Suspense
             fallback={
               <div className="p-16 text-center text-sm text-[#64748B]">{t.loadingMap}</div>
@@ -722,7 +808,10 @@ function NestraShell() {
               onBack={() => navigatePath('/')}
               onSelectListing={openListing}
               onOpenLandlord={(slug) => navigatePath(`/chu-nha/${encodeURIComponent(slug)}`)}
-              onOpenTourPlanner={() => navigatePath('/lich-xem/ke-hoach')}
+              onOpenBuilding={(slug) => navigatePath(`/toa-nha/${encodeURIComponent(slug)}`)}
+              onOpenBroker={(slug) => navigatePath(`/moi-gioi/${encodeURIComponent(slug)}`)}
+              onOpenTourPlanner={() => navigatePath('/hanh-trinh-xem-phong')}
+              onNavigatePath={navigatePath}
             />
           </Suspense>
         ) : route.name === 'collection_detail' && selectedCollection ? (
@@ -814,8 +903,10 @@ function NestraShell() {
           />
         ) : route.name === 'saved' ? (
           <FavoritesPage onSelectListing={openListing} onOpenCompare={openCompareRoute} />
-        ) : route.name === 'tour_planner' ? (
-          <TourPlannerPage onOpenListingBySlug={(slug) => navigatePath(`/phong/${encodeURIComponent(slug)}`)} />
+        ) : route.name === 'tour_planner' || route.name === 'tour_v15' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <TourPlannerV15Page tourId={route.slug} isLegacyAlias={route.section === 'unified_alias'} />
+          </Suspense>
         ) : route.name === 'rental_requests' ? (
           <Suspense fallback={<RouteFallback />}>
             <RentalRequestsPage
@@ -848,19 +939,16 @@ function NestraShell() {
           <Suspense fallback={<RouteFallback />}>
             <OffersPage
               offerId={route.slug}
+              initialQuery={route.query}
               onOpenListingById={(id) => {
                 const target = allListingsIncludingStale.find((l) => l.id === id);
                 if (target) openListing(target);
               }}
             />
           </Suspense>
-        ) : route.name === 'tour_v15' ? (
-          <Suspense fallback={<RouteFallback />}>
-            <TourPlannerV15Page tourId={route.slug} />
-          </Suspense>
         ) : route.name === 'passport' ? (
           <Suspense fallback={<RouteFallback />}>
-            <RentalPassportPage />
+            <RentalPassportPage initialQuery={route.query} />
           </Suspense>
         ) : route.name === 'move_in' ? (
           <Suspense fallback={<RouteFallback />}>
@@ -872,7 +960,7 @@ function NestraShell() {
           </Suspense>
         ) : route.name === 'notifications' ? (
           <Suspense fallback={<RouteFallback />}>
-            <NotificationsCenterPage />
+            <NotificationsCenterPage onNavigate={navigatePath} />
           </Suspense>
         ) : route.name === 'guide' || route.name === 'guide_detail' ? (
           <Suspense fallback={<RouteFallback />}>
@@ -949,12 +1037,46 @@ function NestraShell() {
         ) : route.name === 'bookings' ? (
           <BookingsPage
             onOpenListingBySlug={(slug) => navigatePath(`/phong/${encodeURIComponent(slug)}`)}
-            onOpenTourPlanner={() => navigatePath('/lich-xem/ke-hoach')}
+            onOpenTourPlanner={() => navigatePath('/hanh-trinh-xem-phong')}
           />
         ) : route.name === 'building_detail' && route.slug ? (
-          <BuildingProfilePage slug={route.slug} onBack={() => navigatePath('/')} onSelectListing={openListing} />
+          <BuildingProfilePage
+            slug={route.slug}
+            onBack={() => navigatePath('/')}
+            onSelectListing={openListing}
+            onNavigate={navigatePath}
+          />
         ) : route.name === 'landlord_profile' && route.slug ? (
-          <LandlordProfilePage slug={route.slug} onBack={() => navigatePath('/')} onSelectListing={openListing} />
+          <LandlordProfilePage
+            slug={route.slug}
+            onBack={() => navigatePath('/')}
+            onSelectListing={openListing}
+            onNavigate={navigatePath}
+          />
+        ) : route.name === 'broker_profile' && route.slug ? (
+          <Suspense fallback={<RouteFallback />}>
+            <BrokerProfilePage
+              slug={route.slug}
+              onBack={() => navigatePath('/')}
+              onSelectListing={openListing}
+              onNavigate={navigatePath}
+            />
+          </Suspense>
+        ) : route.name === 'operator_profile' && route.slug ? (
+          <Suspense fallback={<RouteFallback />}>
+            <OperatorProfilePage slug={route.slug} onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'agency_profile' && route.slug ? (
+          <Suspense fallback={<RouteFallback />}>
+            <BrokerAgencyProfilePage slug={route.slug} onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'partners' || route.name === 'plans' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <PartnerCenterPage
+              initialSection={route.name === 'plans' ? 'plans' : route.section || 'overview'}
+              onNavigate={navigatePath}
+            />
+          </Suspense>
         ) : route.name === 'not_found' || (route.name === 'listing_detail' && !selectedListing) ? (
           <NotFoundPage onGoHome={() => navigatePath('/')} />
         ) : showMarketplaceFeed ? (
@@ -1278,7 +1400,7 @@ function NestraShell() {
               <li><button type="button" onClick={() => navigatePath('/owner/dashboard')} className="hover:text-white cursor-pointer">{t.footerEcoOwner}</button></li>
               <li><button type="button" onClick={() => navigatePath('/broker/dashboard')} className="hover:text-white cursor-pointer">{t.footerEcoBroker}</button></li>
               <li><button type="button" onClick={() => navigatePath('/tenant')} className="hover:text-white cursor-pointer">{t.footerEcoLiving}</button></li>
-              <li><button type="button" onClick={() => navigatePath('/lich-xem/ke-hoach')} className="hover:text-white cursor-pointer">{t.footerTourPlan}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/hanh-trinh-xem-phong')} className="hover:text-white cursor-pointer">{t.footerTourPlan}</button></li>
             </ul>
           </div>
           <div>

@@ -5,10 +5,12 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { MOVE_IN_GROUP_META, type MoveInTaskGroupKey } from '../types/v15';
 import {
   addCustomMoveInTask,
+  calculateMovingAssistantEstimate,
   createMoveInChecklist,
   toggleMoveInTask,
   updateMoveInTaskNote,
 } from '../services/moveInService';
+import { formatVND } from '../utils/format';
 import { getVietnamDateString } from '../utils/vietnamTime';
 
 export function MoveInChecklistPage({ onNavigate }: { onNavigate?: (path: string) => void }) {
@@ -164,6 +166,66 @@ export function MoveInChecklistPage({ onNavigate }: { onNavigate?: (path: string
           </form>
         </div>
       )}
+
+      {/* V2.1 Moving Assistant Cost Estimator */}
+      <MovingAssistantSection />
     </div>
   );
 }
+
+function MovingAssistantSection() {
+  const { tr } = useLanguage();
+  const [movingFee, setMovingFee] = useState(450000);
+  const [cleaningFee, setCleaningFee] = useState(320000);
+  const [internetFee, setInternetFee] = useState(220000);
+  const [essentialsFee, setEssentialsFee] = useState(600000);
+
+  const estimate = useMemo(
+    () =>
+      calculateMovingAssistantEstimate([
+        { category: 'MOVING', labelVi: 'Xe chuyển nhà', labelEn: 'Moving truck', estimatedVnd: movingFee },
+        { category: 'CLEANING', labelVi: 'Vệ sinh phòng', labelEn: 'Deep cleaning', estimatedVnd: cleaningFee },
+        { category: 'INTERNET', labelVi: 'Lắp đặt Internet', labelEn: 'Internet setup', estimatedVnd: internetFee },
+        { category: 'ESSENTIALS', labelVi: 'Đồ dùng thiết yếu', labelEn: 'Essentials', estimatedVnd: essentialsFee },
+      ]),
+    [movingFee, cleaningFee, internetFee, essentialsFee]
+  );
+
+  return (
+    <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-extrabold text-[#102A43]">
+            {tr('Trợ lý chuyển nhà — Dự toán chi phí chuẩn bị (Demo)', 'Moving Assistant — Prep Cost Estimator (Demo)')}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {tr('Chỉ mang tính ước tính — KHÔNG tự động đặt dịch vụ khi chưa xác nhận.', 'Advisory estimate only — NEVER auto-books any service.')}
+          </p>
+        </div>
+        <div className="rounded-xl bg-[#E5F8F2] px-4 py-2 text-right">
+          <p className="text-[11px] font-medium text-[#007F64]">{tr('Tổng dự toán', 'Estimated total')}</p>
+          <p className="text-lg font-extrabold text-[#007F64]">{formatVND(estimate.totalEstimatedVnd)}</p>
+        </div>
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-700">{tr('Vận chuyển', 'Moving')}</span>
+          <input type="number" min={0} step={50000} value={movingFee} onChange={(e) => setMovingFee(Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-700">{tr('Vệ sinh', 'Cleaning')}</span>
+          <input type="number" min={0} step={50000} value={cleaningFee} onChange={(e) => setCleaningFee(Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-700">{tr('Internet / Wifi', 'Internet setup')}</span>
+          <input type="number" min={0} step={50000} value={internetFee} onChange={(e) => setInternetFee(Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-700">{tr('Vật dụng thiết yếu', 'Essentials')}</span>
+          <input type="number" min={0} step={50000} value={essentialsFee} onChange={(e) => setEssentialsFee(Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2" />
+        </label>
+      </div>
+    </div>
+  );
+}
+

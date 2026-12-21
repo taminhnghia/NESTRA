@@ -1,6 +1,4 @@
 User-agent: *
-Allow: /
-Disallow: /admin
-Disallow: /host
-Disallow: /tenant
-Sitemap: https://nestra.vn/sitemap.xml
+Disallow: /
+
+# NESTRA Vercel Beta (DEMO_LOCAL) — Search indexing is disabled until Commercial Production activation.

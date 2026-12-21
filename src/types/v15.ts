@@ -143,6 +143,7 @@ export interface TourItineraryStop {
   order: number;
   listingId: string;
   roomId: string;
+  bedId?: string;
   listingTitle: string;
   roomCode: string;
   district: string;
@@ -151,7 +152,16 @@ export interface TourItineraryStop {
   longitude?: number;
   appointmentId?: string;
   hostUserId?: string;
-  hostConfirmedStatus: 'PLANNED' | 'PENDING' | 'CONFIRMED' | 'DECLINED';
+  hostConfirmedStatus:
+    | 'PLANNED'
+    | 'REQUESTED'
+    | 'PENDING'
+    | 'PENDING_CONFIRMATION'
+    | 'CONFIRMED'
+    | 'DECLINED'
+    | 'RESCHEDULED'
+    | 'COMPLETED'
+    | 'CANCELLED';
   arrivalTime: string; // HH:mm
   departureTime: string; // HH:mm
   viewingMinutes: number;
@@ -375,8 +385,16 @@ export interface PassportShareGrant {
   ownerUserId: string;
   recipientUserId: string;
   recipientName: string;
+  recipientRoleLabel?: string;
+  recipientOrgName?: string;
   listingId?: string;
+  roomId?: string;
   conversationId?: string;
+  proposalId?: string;
+  purpose?: string;
+  confirmedAt?: string;
+  viewCount?: number;
+  lastViewedAt?: string;
   sharedFields: PassportFieldKey[];
   status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
   expiresAt: string;

@@ -114,7 +114,7 @@ export async function clearPersistedState(): Promise<void> {
   memoryStore.delete(STATE_KEY);
 }
 
-export function loadCurrentUserId(fallback = 'usr-landlord-1'): string {
+export function loadCurrentUserId(fallback = 'usr-seeker-1'): string {
   if (typeof window === 'undefined') return fallback;
   try {
     return window.localStorage.getItem(UI_PREF_CURRENT_USER_KEY) || fallback;

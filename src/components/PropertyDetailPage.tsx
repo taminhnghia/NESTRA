@@ -481,7 +481,7 @@ export function PropertyDetailPage({
                         i === activePhoto ? 'border-[#00A982]' : 'border-white/70 opacity-80'
                       }`}
                     >
-                      <img src={img} alt="" className="w-full h-full object-cover" />
+                      <img src={img} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                     </button>
                   ))}
                 </div>

@@ -126,8 +126,10 @@ export function HeroSearch({
           src={HERO_IMAGE}
           alt={lang === 'en' ? 'Modern bright living space on NESTRA' : 'Không gian sống hiện đại nhiều ánh sáng trên NESTRA'}
           referrerPolicy="no-referrer"
+          decoding="async"
+          fetchPriority="high"
           onError={() => setHeroImgFailed(true)}
-          className="absolute inset-0 w-full h-full object-cover object-center"
+          className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 ease-out"
         />
       ) : (
         <div className="absolute inset-0 bg-[#102A43]" />

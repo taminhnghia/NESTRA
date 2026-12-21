@@ -164,7 +164,7 @@ export default function OperatorProfilePage({ slug, onNavigate }: OperatorProfil
               onClick={() => onNavigate(`/phong/${l.slug}`)}
               className="text-left bg-white border border-slate-200 rounded-2xl overflow-hidden hover:border-[#00A982] transition"
             >
-              <img src={l.images[0]} alt={l.title} className="w-full h-40 object-cover" />
+              <img src={l.images[0]} alt={l.title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-full h-40 object-cover" />
               <div className="p-3.5 space-y-1">
                 <p className="text-sm font-semibold text-[#102A43] line-clamp-2">{l.title}</p>
                 <p className="text-sm font-bold text-[#007F64]">

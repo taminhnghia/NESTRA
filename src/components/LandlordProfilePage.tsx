@@ -238,7 +238,7 @@ export function LandlordProfilePage({
                 onClick={() => onNavigate?.(`/toa-nha/${encodeURIComponent(b.slug)}`)}
                 className="text-left rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden hover:border-[#00A982] transition cursor-pointer"
               >
-                <img src={b.coverImage} alt={b.name} className="w-full h-40 object-cover bg-slate-100" />
+                <img src={b.coverImage} alt={b.name} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-full h-40 object-cover bg-slate-100" />
                 <div className="p-4 space-y-1">
                   <h3 className="font-bold text-sm text-[#0F172A]">{b.name}</h3>
                   <p className="text-xs text-[#64748B] flex items-center gap-1">

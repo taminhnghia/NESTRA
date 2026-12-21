@@ -174,7 +174,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                 return (
                   <div key={item.listingId} className="bg-white border border-[#E2E8F0] rounded-2xl p-4 space-y-3">
                     <div className="flex gap-3">
-                      <img src={listing.images[0]} alt={title} className="w-24 h-24 rounded-xl object-cover shrink-0" />
+                      <img src={listing.images[0]} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-24 h-24 rounded-xl object-cover shrink-0" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <button
                           type="button"

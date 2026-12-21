@@ -127,7 +127,7 @@ export function BuildingProfilePage({
       {/* Building Header */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12">
         <div className="md:col-span-5 aspect-[4/3] md:aspect-auto bg-[#EDF2F7]">
-          <img src={building.coverImage} alt={building.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+          <img src={building.coverImage} alt={building.name} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
         </div>
         <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-center space-y-3">
           <div className="text-xs font-medium text-[#007F64] flex items-center gap-1.5">

@@ -3,6 +3,7 @@
   "appId": "1:1022263923076:web:f84638771e072a41cecdd1",
   "apiKey": "AIzaSyAn24-9sCyKmgVZ29qbK3d0j3oDSION7yo",
   "authDomain": "aqueous-zephyr-v4cnq.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-nestra-1c61ebc2-9ceb-4d2f-8527-281549cad984",
   "storageBucket": "aqueous-zephyr-v4cnq.firebasestorage.app",
   "messagingSenderId": "1022263923076",
   "measurementId": "",

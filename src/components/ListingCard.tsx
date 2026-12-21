@@ -42,6 +42,8 @@ export function ListingCard({
 }: ListingCardProps) {
   const { lang, t } = useLanguage();
   const [imgFailed, setImgFailed] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [heartPop, setHeartPop] = useState(false);
   const [activePhoto, setActivePhoto] = useState(0);
 
   const mp = 'room' in listing ? (listing as MarketplaceListingView) : null;
@@ -53,6 +55,8 @@ export function ListingCard({
   const handleNextPhoto = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (listing.images.length <= 1) return;
+    setImgFailed(false);
+    setImgLoaded(false);
     setActivePhoto((prev) => (prev + 1) % listing.images.length);
   };
 
@@ -61,19 +65,31 @@ export function ListingCard({
       onClick={() => onSelect(listing)}
       onMouseEnter={() => onHover?.(listing.id)}
       onMouseLeave={() => onHover?.(null)}
-      className="group bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-[#00A982]/50 hover:shadow-lg hover:shadow-[#102A43]/8 focus-within:ring-2 focus-within:ring-[#00A982]"
+      className="group bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden flex flex-col cursor-pointer transition-all duration-300 ease-out hover:-translate-y-1 hover:border-[#00A982]/50 hover:shadow-xl hover:shadow-[#102A43]/10 active:scale-[0.99] focus-within:ring-2 focus-within:ring-[#00A982]"
     >
       {/* 01. Photo gallery with swipe/cycle & badges */}
       <div className="relative aspect-[4/3] w-full bg-[#EDF2F7] overflow-hidden shrink-0">
         {!imgFailed && currentImg ? (
-          <img
-            src={currentImg}
-            alt={getLocalizedListingTitle(listing.id, listing.title, lang)}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
+          <>
+            {!imgLoaded && (
+              <div className="absolute inset-0 nestra-shimmer" aria-hidden="true" />
+            )}
+            <img
+              src={currentImg}
+              alt={getLocalizedListingTitle(listing.id, listing.title, lang)}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onLoad={() => setImgLoaded(true)}
+              onError={() => {
+                setImgFailed(true);
+                setImgLoaded(true);
+              }}
+              className={`w-full h-full object-cover transition-all duration-500 ease-out group-hover:scale-[1.04] ${
+                imgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          </>
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-[#E5F8F2] text-[#102A43] px-4 text-center">
             <Home className="w-8 h-8 mb-2 text-[#007F64]/70" aria-hidden="true" />
@@ -118,14 +134,17 @@ export function ListingCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              setHeartPop(false);
+              requestAnimationFrame(() => setHeartPop(true));
               onToggleSave(listing.id);
             }}
+            onAnimationEnd={() => setHeartPop(false)}
             aria-label={isSaved ? t.cardUnsave : t.cardSave}
             aria-pressed={isSaved}
-            className="w-8 h-8 rounded-full bg-white/95 hover:bg-white flex items-center justify-center transition-colors shadow-sm cursor-pointer"
+            className="w-8 h-8 rounded-full bg-white/95 hover:bg-white flex items-center justify-center transition-transform duration-150 active:scale-90 shadow-sm cursor-pointer"
           >
             <Heart
-              className={`w-4 h-4 transition-colors ${
+              className={`w-4 h-4 transition-colors ${heartPop ? 'nestra-heart-pop' : ''} ${
                 isSaved ? 'fill-[#FF6846] text-[#FF6846]' : 'text-[#102A43]'
               }`}
             />

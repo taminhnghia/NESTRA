@@ -40,6 +40,7 @@ import {
   getLocalizedSectionCopy,
 } from '../i18n/content';
 import { ListingCard } from './ListingCard';
+import { RevealOnScroll } from './MotionPrimitives';
 
 interface HomeSectionsProps {
   sections: HomepageSectionConfig[];
@@ -132,12 +133,12 @@ export function HomeSections({
       {sections
         .filter((s) => s.enabled)
         .sort((a, b) => a.order - b.order)
-        .map((section) => {
+        .map((section, idx) => {
           const copy = getLocalizedSectionCopy(section, lang);
-
-          switch (section.key) {
-            case 'categories':
-              return (
+          const content = (() => {
+            switch (section.key) {
+              case 'categories':
+                return (
                 <section key={section.id} className="space-y-4">
                   <div>
                     <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
@@ -809,18 +810,25 @@ export function HomeSections({
                       >
                         <summary className="font-semibold text-sm text-[#102A43] cursor-pointer list-none flex items-center justify-between gap-2">
                           <span>{f.q}</span>
-                          <span className="text-[#00A982] text-lg leading-none">+</span>
+                          <span className="text-[#00A982] text-lg leading-none transition-transform duration-200 group-open:rotate-45">+</span>
                         </summary>
-                        <p className="mt-2.5 text-xs text-[#475569] leading-relaxed">{f.a}</p>
+                        <p className="mt-2.5 text-xs text-[#475569] leading-relaxed nestra-scale-in">{f.a}</p>
                       </details>
                     ))}
                   </div>
                 </section>
               );
 
-            default:
-              return null;
-          }
+              default:
+                return null;
+            }
+          })();
+          if (!content) return null;
+          return (
+            <RevealOnScroll key={section.id} delayMs={Math.min(idx * 35, 140)}>
+              {content}
+            </RevealOnScroll>
+          );
         })}
     </div>
   );

@@ -91,7 +91,7 @@ export function NestraAIPage({ brandName, listings, onSelectListing }: NestraAIP
         className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200"
       >
         <div className="aspect-[4/3] w-full bg-[#EDF2F7] overflow-hidden relative">
-          <img src={rec.listing.images[0]} alt={title} className="w-full h-full object-cover" />
+          <img src={rec.listing.images[0]} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-full h-full object-cover transition-transform duration-500 ease-out hover:scale-[1.04]" />
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#102A43]/90 to-transparent p-3 flex items-end justify-between text-white">
             <div>
               <div className="text-[10px] text-white/80">

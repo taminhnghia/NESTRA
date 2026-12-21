@@ -366,7 +366,7 @@ export function CompareModal({
                   return (
                     <th key={item.id} className="text-left p-3.5 align-top min-w-[190px]">
                       <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-[#EDF2F7] mb-2">
-                        <img src={item.images[0]} alt={title} className="w-full h-full object-cover" />
+                        <img src={item.images[0]} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                         <button
                           type="button"
                           onClick={() => onRemove(item.id)}

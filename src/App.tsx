@@ -18,6 +18,7 @@ import { BuildingProfilePage } from './components/BuildingProfilePage';
 import { LandlordProfilePage } from './components/LandlordProfilePage';
 import { NotFoundPage } from './components/NotFoundPage';
 import { BrandLogo } from './components/BrandLogo';
+import { ListingGridSkeleton, RouteLoadingSkeleton } from './components/MotionPrimitives';
 import { Toast } from './components/Toast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -81,10 +82,7 @@ const GroupRentalPage = lazy(() => import('./components/GroupRentalPage'));
 const DecisionCenterPage = lazy(() => import('./components/DecisionCenterPage'));
 const SupportCenterPage = lazy(() => import('./components/SupportCenterPage'));
 
-const RouteFallback = () => {
-  const { t } = useLanguage();
-  return <div className="p-16 text-center text-sm text-[#64748B]">{t.loadingPortal}</div>;
-};
+const RouteFallback = () => <RouteLoadingSkeleton />;
 
 const QUICK_FILTER_AMENITIES: AmenityKey[] = [
   'gac-lung',
@@ -740,6 +738,7 @@ function NestraShell() {
       </div>
 
       <main className="flex-1">
+        <div key={loadState === 'READY' ? route.path : loadState} className="nestra-route-enter">
         {loadState === 'ERROR' ? (
           <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-4">
             <h2 className="text-lg font-bold text-[#102A43]">
@@ -749,38 +748,15 @@ function NestraShell() {
             <button
               type="button"
               onClick={retryBootstrap}
-              className="px-5 py-2.5 rounded-xl bg-[#00A982] text-white text-sm font-semibold hover:bg-[#007F64] cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-[#00A982] text-white text-sm font-semibold hover:bg-[#007F64] active:scale-95 transition cursor-pointer"
             >
               {lang === 'en' ? 'Try again' : 'Thử tải lại'}
             </button>
           </div>
         ) : loadState === 'INITIALIZING' || loadState === 'LOADING' ? (
-          <div className="max-w-7xl mx-auto px-4 py-8 space-y-6 animate-pulse" aria-busy="true">
-            <div className="h-44 rounded-3xl bg-slate-200/80" />
-            <div className="flex gap-3">
-              <div className="h-9 w-28 rounded-xl bg-slate-200/80" />
-              <div className="h-9 w-36 rounded-xl bg-slate-200/80" />
-              <div className="h-9 w-32 rounded-xl bg-slate-200/80" />
-            </div>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                  <div className="h-44 bg-slate-200/70" />
-                  <div className="p-4 space-y-2">
-                    <div className="h-4 w-3/4 rounded bg-slate-200/80" />
-                    <div className="h-4 w-1/2 rounded bg-slate-200/70" />
-                    <div className="h-3 w-2/3 rounded bg-slate-100" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <ListingGridSkeleton count={8} />
         ) : route.name === 'map' ? (
-          <Suspense
-            fallback={
-              <div className="p-16 text-center text-sm text-[#64748B]">{t.loadingMap}</div>
-            }
-          >
+          <Suspense fallback={<RouteLoadingSkeleton />}>
             <SmartMapPage
               listings={marketplaceListings}
               landmarks={landmarks}
@@ -1410,6 +1386,7 @@ function NestraShell() {
             />
           </>
         ) : null}
+        </div>
       </main>
 
       {/* Footer */}

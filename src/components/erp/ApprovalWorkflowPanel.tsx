@@ -2,12 +2,17 @@ import { useState } from 'react';
 import { CheckCircle2, Clock, Plus, ShieldAlert, XCircle } from 'lucide-react';
 import type { ApprovalRequest, DemoUser, UnifiedDatabaseState } from '../../types/domain';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  getApprovalEntityLabel,
+  getApprovalRoleLabel,
+  getRoomStatusLabel,
+} from '../../i18n/labels';
 
 export interface ApprovalStepState {
   level: number;
   titleVi: string;
   titleEn: string;
-  roleLabel: string;
+  roleKey: 'operations_manager' | 'accountant' | 'org_admin';
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   decidedBy?: string;
   decidedAt?: string;
@@ -21,25 +26,34 @@ export interface MultiLevelApprovalItem extends ApprovalRequest {
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} ₫`;
 
+const ENTITY_TYPES: ApprovalRequest['entityType'][] = [
+  'MASTER_LEASE',
+  'COMMISSION',
+  'PAYABLE',
+  'OWNER_SETTLEMENT',
+  'RENOVATION',
+  'LEAD_DISPUTE',
+];
+
 function buildDefaultSteps(req: ApprovalRequest): ApprovalStepState[] {
   if (req.status === 'APPROVED') {
     return [
-      { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleLabel: 'Operations Manager', status: 'APPROVED', decidedBy: req.decidedBy || 'System', decidedAt: req.decidedAt },
-      { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleLabel: 'Accountant', status: 'APPROVED', decidedBy: req.decidedBy || 'System', decidedAt: req.decidedAt },
-      { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleLabel: 'Org Admin', status: 'APPROVED', decidedBy: req.decidedBy || 'System', decidedAt: req.decidedAt, comment: req.note },
+      { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleKey: 'operations_manager', status: 'APPROVED', decidedBy: req.decidedBy || '—', decidedAt: req.decidedAt },
+      { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleKey: 'accountant', status: 'APPROVED', decidedBy: req.decidedBy || '—', decidedAt: req.decidedAt },
+      { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleKey: 'org_admin', status: 'APPROVED', decidedBy: req.decidedBy || '—', decidedAt: req.decidedAt, comment: req.note },
     ];
   }
   if (req.status === 'REJECTED') {
     return [
-      { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleLabel: 'Operations Manager', status: 'REJECTED', decidedBy: req.decidedBy || 'System', decidedAt: req.decidedAt, comment: req.note },
-      { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleLabel: 'Accountant', status: 'PENDING' },
-      { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleLabel: 'Org Admin', status: 'PENDING' },
+      { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleKey: 'operations_manager', status: 'REJECTED', decidedBy: req.decidedBy || '—', decidedAt: req.decidedAt, comment: req.note },
+      { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleKey: 'accountant', status: 'PENDING' },
+      { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleKey: 'org_admin', status: 'PENDING' },
     ];
   }
   return [
-    { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleLabel: 'Operations Manager', status: 'PENDING' },
-    { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleLabel: 'Accountant', status: 'PENDING' },
-    { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleLabel: 'Org Admin', status: 'PENDING' },
+    { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleKey: 'operations_manager', status: 'PENDING' },
+    { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleKey: 'accountant', status: 'PENDING' },
+    { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleKey: 'org_admin', status: 'PENDING' },
   ];
 }
 
@@ -71,7 +85,6 @@ export function ApprovalWorkflowPanel({
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [noteError, setNoteError] = useState('');
 
-  // Merge DB approvalRequests with multi-level runtime states
   const mergedItems: MultiLevelApprovalItem[] = [
     ...externalItems,
     ...(db.approvalRequests || [])
@@ -121,9 +134,9 @@ export function ApprovalWorkflowPanel({
       createdAt: nowIso,
       currentLevel: 1,
       steps: [
-        { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleLabel: 'Operations Manager', status: 'PENDING' },
-        { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleLabel: 'Accountant', status: 'PENDING' },
-        { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleLabel: 'Org Admin', status: 'PENDING' },
+        { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleKey: 'operations_manager', status: 'PENDING' },
+        { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleKey: 'accountant', status: 'PENDING' },
+        { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleKey: 'org_admin', status: 'PENDING' },
       ],
     };
     onCreateRequest(item);
@@ -149,10 +162,10 @@ export function ApprovalWorkflowPanel({
       <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-bold text-sm text-[#102A43]">
-            {tr('Quy trình phê duyệt đa cấp (ApprovalRequest)', 'Multi-Level Approval Workflow')}
+            {tr('Quy trình phê duyệt đa cấp', 'Multi-Level Approval Workflow')}
           </h2>
           <p className="text-xs text-[#64748B] mt-0.5">
-            {tr('3 cấp kiểm soát: Vận hành → Tài chính → Giám đốc điều hành.', '3-stage control: Operations → Finance → Director Sign-off.')}
+            {tr('3 cấp kiểm soát: Vận hành → Tài chính → Giám đốc điều hành.', '3-stage control: Operations → Finance → Executive Director.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -165,7 +178,7 @@ export function ApprovalWorkflowPanel({
                 filterStatus === st ? 'bg-[#102A43] text-white' : 'bg-[#F5F7FA] text-[#64748B]'
               }`}
             >
-              {st}
+              {getRoomStatusLabel(st, lang)}
             </button>
           ))}
           <button
@@ -192,12 +205,9 @@ export function ApprovalWorkflowPanel({
                 onChange={(e) => setEntityType(e.target.value as ApprovalRequest['entityType'])}
                 className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
               >
-                <option value="MASTER_LEASE">MASTER_LEASE</option>
-                <option value="COMMISSION">COMMISSION</option>
-                <option value="PAYABLE">PAYABLE</option>
-                <option value="OWNER_SETTLEMENT">OWNER_SETTLEMENT</option>
-                <option value="RENOVATION">RENOVATION (CAPEX)</option>
-                <option value="LEAD_DISPUTE">LEAD_DISPUTE</option>
+                {ENTITY_TYPES.map((et) => (
+                  <option key={et} value={et}>{getApprovalEntityLabel(et, lang)}</option>
+                ))}
               </select>
             </label>
             <label className="space-y-1 text-xs font-medium text-[#334155]">
@@ -224,7 +234,7 @@ export function ApprovalWorkflowPanel({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={tr('VD: Duyệt Master Lease tòa Bình Thạnh', 'e.g. Approve Binh Thanh Master Lease')}
+                placeholder={tr('VD: Duyệt hợp đồng thuê gốc tòa Bình Thạnh', 'e.g. Approve Binh Thanh master lease')}
                 className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
               />
             </label>
@@ -277,11 +287,11 @@ export function ApprovalWorkflowPanel({
                         : 'bg-amber-50 text-amber-800'
                     }`}
                   >
-                    {item.status === 'PENDING' ? `L${item.currentLevel}/3` : item.status}
+                    {item.status === 'PENDING' ? tr(`Cấp ${item.currentLevel}/3`, `L${item.currentLevel}/3`) : getRoomStatusLabel(item.status, lang)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[#64748B] mt-1">
-                  <span>{item.entityType} · {item.requestedBy}</span>
+                  <span>{getApprovalEntityLabel(item.entityType, lang)} · {item.requestedBy}</span>
                   {item.amount ? <span className="font-semibold text-[#102A43] tabular-nums">{fmt(item.amount)}</span> : null}
                 </div>
               </button>
@@ -303,7 +313,7 @@ export function ApprovalWorkflowPanel({
             <>
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E8F0] pb-4">
                 <div>
-                  <div className="text-xs font-mono text-[#64748B]">{activeItem.entityType} · {activeItem.entityId}</div>
+                  <div className="text-xs font-medium text-[#64748B]">{getApprovalEntityLabel(activeItem.entityType, lang)} · {activeItem.entityId}</div>
                   <h3 className="text-lg font-bold text-[#102A43] mt-0.5">{activeItem.title}</h3>
                   <div className="text-xs text-[#64748B] mt-1">
                     {tr('Người đề xuất', 'Requested by')}: <strong>{activeItem.requestedBy}</strong>
@@ -319,11 +329,10 @@ export function ApprovalWorkflowPanel({
                       : 'bg-amber-50 text-amber-800'
                   }`}
                 >
-                  {activeItem.status}
+                  {getRoomStatusLabel(activeItem.status, lang)}
                 </span>
               </div>
 
-              {/* 3-Level Stepper */}
               <div className="space-y-3">
                 <div className="text-xs font-semibold text-[#334155] uppercase tracking-wider">
                   {tr('Tiến trình phê duyệt 3 cấp', '3-Stage Approval Pipeline')}
@@ -359,11 +368,11 @@ export function ApprovalWorkflowPanel({
                           <span className="font-bold text-[#102A43]">
                             {tr(`Cấp ${step.level}`, `Level ${step.level}`)} — {lang === 'en' ? step.titleEn : step.titleVi}
                           </span>
-                          <span className="text-[11px] font-semibold text-[#64748B]">{step.roleLabel}</span>
+                          <span className="text-[11px] font-semibold text-[#64748B]">{getApprovalRoleLabel(step.roleKey, lang)}</span>
                         </div>
                         {step.decidedBy && (
                           <div className="text-[#475569] mt-1">
-                            {step.status} · <strong>{step.decidedBy}</strong>
+                            {getRoomStatusLabel(step.status, lang)} · <strong>{step.decidedBy}</strong>
                             {step.decidedAt ? ` (${step.decidedAt.slice(0, 10)})` : ''}
                           </div>
                         )}
@@ -406,7 +415,7 @@ export function ApprovalWorkflowPanel({
                       <CheckCircle2 className="w-4 h-4" />
                       {activeItem.currentLevel >= 3
                         ? tr('Phê duyệt cuối cùng', 'Final Approve')
-                        : tr(`Duyệt chuyển Cấp ${activeItem.currentLevel + 1}`, `Approve & Advance to L${activeItem.currentLevel + 1}`)}
+                        : tr(`Duyệt chuyển Cấp ${activeItem.currentLevel + 1}`, `Approve & Advance to Level ${activeItem.currentLevel + 1}`)}
                     </button>
                   </div>
                 </div>

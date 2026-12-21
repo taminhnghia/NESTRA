@@ -40,6 +40,13 @@ import { ApprovalWorkflowPanel, type MultiLevelApprovalItem } from './erp/Approv
 import { exportMasterLeasePdf, exportSettlementPdf } from '../utils/pdfExport';
 import { authFetch, type FirebaseUser } from '../lib/firebase';
 import type { CommissionPolicy, MasterLease, OperatingScope } from '../types/domain';
+import {
+  getCommissionTypeLabel,
+  getForecastScenarioLabel,
+  getOperatingModelLabel,
+  getPayableCategoryLabelLocalized,
+  getRoomStatusLabel,
+} from '../i18n/labels';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} ₫`;
 
@@ -63,13 +70,17 @@ export default function OperatorERPWorkbench({
   onNavigatePath: (path: string) => void;
 }) {
   const { db, currentUser, commitDbState, showToast } = useAppStore();
-  const { lang, t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const [section, setSection] = useState<ERPSectionKey>(() => {
     const valid: ERPSectionKey[] = ['executive', 'owners', 'master-leases', 'brokers', 'payables', 'approvals', 'finance', 'capex', 'reports', 'operator-ai'];
     return valid.includes(initialSection as ERPSectionKey) ? (initialSection as ERPSectionKey) : 'executive';
   });
   const [reportCode, setReportCode] = useState('R19');
-  const [aiInput, setAiInput] = useState('Tháng này tôi phải trả bao nhiêu tiền cho chủ nhà?');
+  const [aiInput, setAiInput] = useState(() =>
+    lang === 'en'
+      ? 'How much do I owe property owners this month?'
+      : 'Tháng này tôi phải trả bao nhiêu tiền cho chủ nhà?'
+  );
   const [aiAnswer, setAiAnswer] = useState<OperatorAIAnswer | null>(null);
   const [forecastScenario, setForecastScenario] = useState<'CONSERVATIVE' | 'BASE' | 'OPTIMISTIC'>('BASE');
   const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(null);
@@ -89,7 +100,7 @@ export default function OperatorERPWorkbench({
         .filter((x): x is NonNullable<typeof x> => Boolean(x)),
     [db]
   );
-  const currentReport = useMemo(() => generateReport(db, reportCode), [db, reportCode]);
+  const currentReport = useMemo(() => generateReport(db, reportCode, { lang }), [db, reportCode, lang]);
 
   const currentPeriod = new Date().toISOString().slice(0, 7);
   const vacancyDemo = compareVacancyCostVsCommission(4_000_000, 30, 50);
@@ -191,19 +202,22 @@ export default function OperatorERPWorkbench({
 
             <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-[#E2E8F0] font-semibold text-sm text-[#102A43]">
-                Hiệu quả vận hành theo tòa nhà (tách riêng tiền cọc & CAPEX)
+                {tr(
+                  'Hiệu quả vận hành theo tòa nhà (tách riêng tiền cọc và chi phí cải tạo)',
+                  'Operating Performance by Building (deposits & renovations excluded)'
+                )}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                     <tr>
-                      <th className="text-left px-4 py-2.5">Tòa nhà</th>
-                      <th className="text-right px-4 py-2.5">Lấp đầy</th>
-                      <th className="text-right px-4 py-2.5">Doanh thu VH</th>
-                      <th className="text-right px-4 py-2.5">Chi phí VH</th>
-                      <th className="text-right px-4 py-2.5">Kết quả VH</th>
-                      <th className="text-right px-4 py-2.5">CAPEX riêng</th>
-                      <th className="text-right px-4 py-2.5">Hòa vốn</th>
+                      <th className="text-left px-4 py-2.5">{tr('Tòa nhà', 'Building')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Lấp đầy', 'Occupancy')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Doanh thu VH', 'Operating Rev.')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Chi phí VH', 'Operating Exp.')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Kết quả VH', 'Operating Result')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Cải tạo riêng', 'Renovation CapEx')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Hòa vốn', 'Break-even')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -218,7 +232,7 @@ export default function OperatorERPWorkbench({
                         </td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-[#64748B]">{fmt(r.capexSeparate)}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-xs">
-                          {r.breakEvenOccupancyPercent === null ? 'Chưa đủ DL' : `${r.breakEvenOccupancyPercent}%`}
+                          {r.breakEvenOccupancyPercent === null ? tr('Chưa đủ DL', 'N/A') : `${r.breakEvenOccupancyPercent}%`}
                         </td>
                       </tr>
                     ))}
@@ -232,25 +246,27 @@ export default function OperatorERPWorkbench({
         {section === 'owners' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
-              <span className="font-semibold text-sm text-[#102A43]">Danh sách Chủ sở hữu ({(db.propertyOwners || []).length})</span>
+              <span className="font-semibold text-sm text-[#102A43]">
+                {tr(`Danh sách chủ sở hữu (${(db.propertyOwners || []).length})`, `Property Owners (${(db.propertyOwners || []).length})`)}
+              </span>
               <button
                 type="button"
                 onClick={() => handleDownloadCsv('nestra-owners.csv', exportOwnersCsv(db.propertyOwners || []))}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-semibold hover:bg-[#F5F7FA] cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" /> Export CSV
+                <Download className="w-3.5 h-3.5" /> {tr('Xuất CSV', 'Export CSV')}
               </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Mã</th>
-                    <th className="text-left px-4 py-2.5">Chủ sở hữu</th>
-                    <th className="text-left px-4 py-2.5">Mô hình hợp tác</th>
-                    <th className="text-left px-4 py-2.5">Liên hệ</th>
-                    <th className="text-left px-4 py-2.5">TK Demo</th>
-                    <th className="text-left px-4 py-2.5">Trạng thái</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mã', 'Code')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Chủ sở hữu', 'Owner')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mô hình hợp tác', 'Operating Model')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Liên hệ', 'Contact')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Tài khoản mẫu', 'Account Ref')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -258,10 +274,10 @@ export default function OperatorERPWorkbench({
                     <tr key={o.id}>
                       <td className="px-4 py-2.5 font-mono text-xs">{o.ownerCode}</td>
                       <td className="px-4 py-2.5 font-semibold text-[#102A43]">{o.displayName}</td>
-                      <td className="px-4 py-2.5 text-xs">{o.cooperationType}</td>
+                      <td className="px-4 py-2.5 text-xs">{getOperatingModelLabel(o.cooperationType, lang)}</td>
                       <td className="px-4 py-2.5 text-xs">{o.contactPhone}</td>
                       <td className="px-4 py-2.5 text-xs text-[#64748B]">{o.bankRef.maskedAccount}</td>
-                      <td className="px-4 py-2.5 text-xs font-semibold text-[#007F64]">{o.status}</td>
+                      <td className="px-4 py-2.5 text-xs font-semibold text-[#007F64]">{getRoomStatusLabel(o.status, lang)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -274,7 +290,7 @@ export default function OperatorERPWorkbench({
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
               <span className="font-semibold text-sm text-[#102A43]">
-                {lang === 'en' ? 'Master Leases' : 'Hợp đồng thuê đầu vào (Master Leases)'}
+                {tr('Hợp đồng thuê đầu vào', 'Master Leases')}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -286,17 +302,23 @@ export default function OperatorERPWorkbench({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#0F172A] text-white text-xs font-semibold cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {lang === 'en' ? 'New Master Lease' : 'Tạo Master Lease'}
+                  {tr('Tạo hợp đồng thuê gốc', 'New Master Lease')}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     const res = generateMasterLeasePayablesForPeriod(db, currentPeriod);
-                    commitDbState(res.nextState, `Sinh ${res.createdCount} công nợ AP001 kỳ ${currentPeriod} (bỏ qua ${res.skippedDuplicates} trùng).`);
+                    commitDbState(
+                      res.nextState,
+                      tr(
+                        `Đã sinh ${res.createdCount} công nợ tiền thuê gốc kỳ ${currentPeriod} (bỏ qua ${res.skippedDuplicates} bản trùng).`,
+                        `Generated ${res.createdCount} master lease payables for ${currentPeriod} (${res.skippedDuplicates} duplicates skipped).`
+                      )
+                    );
                   }}
                   className="px-3 py-1.5 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-white text-xs font-semibold cursor-pointer"
                 >
-                  {lang === 'en' ? `Generate AP001 (${currentPeriod})` : `Sinh AP001 kỳ ${currentPeriod} (Idempotent)`}
+                  {tr(`Sinh công nợ kỳ ${currentPeriod}`, `Generate AP001 (${currentPeriod})`)}
                 </button>
               </div>
             </div>
@@ -304,14 +326,14 @@ export default function OperatorERPWorkbench({
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Code' : 'Mã HĐ'}</th>
-                    <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Building' : 'Tòa nhà'}</th>
-                    <th className="text-right px-4 py-2.5">{lang === 'en' ? 'Monthly Rent' : 'Giá thuê/tháng'}</th>
-                    <th className="text-right px-4 py-2.5">{lang === 'en' ? 'Deposit Paid' : 'Cọc đã giao'}</th>
-                    <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Sublease' : 'Cho thuê lại'}</th>
-                    <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Term' : 'Thời hạn'}</th>
-                    <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
-                    <th className="text-right px-4 py-2.5">{lang === 'en' ? 'Actions' : 'Thao tác'}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mã HĐ', 'Code')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Tòa nhà', 'Building')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Giá thuê/tháng', 'Monthly Rent')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Cọc đã giao', 'Deposit Paid')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Cho thuê lại', 'Sublease')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Thời hạn', 'Term')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Thao tác', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -324,9 +346,9 @@ export default function OperatorERPWorkbench({
                         <td className="px-4 py-2.5 text-xs">{bld?.name || ml.buildingId}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums">{fmt(ml.monthlyRent)}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums">{fmt(ml.depositPaidHeld)}</td>
-                        <td className="px-4 py-2.5 text-xs">{ml.subleaseAllowed ? (lang === 'en' ? 'Allowed' : 'Cho phép') : (lang === 'en' ? 'No' : 'Không')}</td>
+                        <td className="px-4 py-2.5 text-xs">{ml.subleaseAllowed ? tr('Cho phép', 'Allowed') : tr('Không', 'No')}</td>
                         <td className="px-4 py-2.5 text-xs">{ml.startDate} → {ml.endDate}</td>
-                        <td className="px-4 py-2.5 text-xs font-semibold">{ml.status}</td>
+                        <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(ml.status, lang)}</td>
                         <td className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap">
                           <button
                             type="button"
@@ -365,12 +387,16 @@ export default function OperatorERPWorkbench({
         {section === 'brokers' && (
           <div className="space-y-4">
             <div className="bg-[#E5F8F2] border border-[#00A982]/30 rounded-xl p-4 text-xs text-[#007F64]">
-              <strong>So sánh chi phí phòng trống vs hoa hồng (ví dụ phòng 4tr):</strong> Phòng trống 30 ngày mất cơ hội {fmt(vacancyDemo.opportunityCost)}, hoa hồng 50% là {fmt(vacancyDemo.commissionAmount)} (chênh lệch {fmt(vacancyDemo.netAdvantageVsWaiting)}). {vacancyDemo.disclaimer}
+              <strong>{tr('So sánh chi phí phòng trống và hoa hồng (ví dụ phòng 4 triệu):', 'Vacancy cost vs. commission (4M VND room example):')}</strong>{' '}
+              {tr(
+                `Phòng trống 30 ngày mất cơ hội ${fmt(vacancyDemo.opportunityCost)}, hoa hồng 50% là ${fmt(vacancyDemo.commissionAmount)} (chênh lệch ${fmt(vacancyDemo.netAdvantageVsWaiting)}). Ước tính kinh tế tham khảo — không cam kết chắc chắn môi giới sẽ lấp đầy phòng.`,
+                `30 vacant days cost ${fmt(vacancyDemo.opportunityCost)} in opportunity loss versus ${fmt(vacancyDemo.commissionAmount)} at 50% commission (net advantage ${fmt(vacancyDemo.netAdvantageVsWaiting)}). Reference estimate only — broker placement is not guaranteed.`
+              )}
             </div>
             <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-sm text-[#102A43]">
-                  {lang === 'en' ? `Commission Policies (${(db.commissionPolicies || []).length})` : `Chính sách hoa hồng (${(db.commissionPolicies || []).length})`}
+                  {tr(`Chính sách hoa hồng (${(db.commissionPolicies || []).length})`, `Commission Policies (${(db.commissionPolicies || []).length})`)}
                 </span>
                 <button
                   type="button"
@@ -381,19 +407,19 @@ export default function OperatorERPWorkbench({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-white text-xs font-semibold cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {lang === 'en' ? 'New Policy' : 'Tạo chính sách'}
+                  {tr('Tạo chính sách', 'New Policy')}
                 </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                     <tr>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Code' : 'Mã'}</th>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Policy Name' : 'Tên chính sách'}</th>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Model' : 'Mô hình'}</th>
-                      <th className="text-right px-4 py-2.5">{lang === 'en' ? 'Rate / Fixed' : 'Tỷ lệ / Cố định'}</th>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
-                      <th className="text-right px-4 py-2.5">{lang === 'en' ? 'Actions' : 'Thao tác'}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Mã', 'Code')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Tên chính sách', 'Policy Name')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Mô hình', 'Model')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Tỷ lệ / Cố định', 'Rate / Fixed')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Thao tác', 'Actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -401,13 +427,13 @@ export default function OperatorERPWorkbench({
                       <tr key={pol.id}>
                         <td className="px-4 py-2.5 font-mono text-xs">{pol.policyCode}</td>
                         <td className="px-4 py-2.5 text-xs font-medium text-[#102A43]">{pol.name}</td>
-                        <td className="px-4 py-2.5 text-xs text-[#64748B]">{pol.commissionType}</td>
+                        <td className="px-4 py-2.5 text-xs text-[#64748B]">{getCommissionTypeLabel(pol.commissionType, lang)}</td>
                         <td className="px-4 py-2.5 text-right text-xs tabular-nums">
                           {pol.percentage > 0 ? `${pol.percentage}%` : ''}{pol.percentage > 0 && pol.fixedAmount > 0 ? ' + ' : ''}{pol.fixedAmount > 0 ? fmt(pol.fixedAmount) : ''}
                         </td>
                         <td className="px-4 py-2.5 text-xs font-semibold">
                           <span className={pol.active ? 'text-[#007F64]' : 'text-[#94A3B8]'}>
-                            {pol.active ? (lang === 'en' ? 'ACTIVE' : 'HOẠT ĐỘNG') : (lang === 'en' ? 'INACTIVE' : 'TẮT')}
+                            {pol.active ? getRoomStatusLabel('ACTIVE', lang) : getRoomStatusLabel('INACTIVE', lang)}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap">
@@ -429,7 +455,9 @@ export default function OperatorERPWorkbench({
                               );
                               commitDbState(
                                 { ...db, commissionPolicies: nextPolicies, updatedAt: new Date().toISOString() },
-                                `${pol.policyCode}: ${!pol.active ? 'ON' : 'OFF'}`
+                                !pol.active
+                                  ? tr(`Đã bật chính sách ${pol.policyCode}.`, `Enabled policy ${pol.policyCode}.`)
+                                  : tr(`Đã tắt chính sách ${pol.policyCode}.`, `Disabled policy ${pol.policyCode}.`)
                               );
                             }}
                             className="px-2 py-1 rounded border border-[#E2E8F0] text-[11px] font-semibold text-[#64748B] hover:bg-[#F5F7FA] cursor-pointer"
@@ -452,13 +480,13 @@ export default function OperatorERPWorkbench({
                 <table className="w-full text-sm">
                   <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                     <tr>
-                      <th className="text-left px-4 py-2.5">Mã HH</th>
-                      <th className="text-left px-4 py-2.5">Môi giới</th>
-                      <th className="text-left px-4 py-2.5">Chính sách</th>
-                      <th className="text-right px-4 py-2.5">Tổng</th>
-                      <th className="text-right px-4 py-2.5">Còn lại</th>
-                      <th className="text-left px-4 py-2.5">Trạng thái</th>
-                      <th className="text-right px-4 py-2.5">Thao tác</th>
+                      <th className="text-left px-4 py-2.5">{tr('Mã hoa hồng', 'Code')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Môi giới', 'Broker')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Chính sách', 'Policy')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Tổng', 'Total')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Còn lại', 'Outstanding')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Thao tác', 'Actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -471,7 +499,7 @@ export default function OperatorERPWorkbench({
                           <td className="px-4 py-2.5 text-xs text-[#64748B]">{c.policyName}</td>
                           <td className="px-4 py-2.5 text-right tabular-nums">{fmt(c.totalCommission)}</td>
                           <td className="px-4 py-2.5 text-right tabular-nums">{fmt(c.outstandingAmount)}</td>
-                          <td className="px-4 py-2.5 text-xs font-semibold">{c.status}</td>
+                          <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(c.status, lang)}</td>
                           <td className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap">
                             {(c.status === 'PENDING' || c.status === 'QUALIFIED') && (
                               <button
@@ -479,11 +507,11 @@ export default function OperatorERPWorkbench({
                                 onClick={() => {
                                   const res = approveCommission(db, c.id, currentUser);
                                   if (!res.ok) showToast(res.error, 'info');
-                                  else commitDbState(res.nextState, `Đã duyệt ${c.commissionCode} & tạo AP016.`);
+                                  else commitDbState(res.nextState, tr(`Đã duyệt ${c.commissionCode} và tạo khoản phải trả.`, `Approved ${c.commissionCode} and generated payable.`));
                                 }}
                                 className="px-2.5 py-1 rounded bg-[#102A43] text-white text-[11px] font-semibold cursor-pointer"
                               >
-                                Duyệt
+                                {tr('Duyệt', 'Approve')}
                               </button>
                             )}
                             {(['PAYABLE', 'PARTIALLY_PAID'].includes(c.status) && c.outstandingAmount > 0) && (
@@ -496,11 +524,11 @@ export default function OperatorERPWorkbench({
                                     idempotencyKey: `ui-cpay-${c.id}-${c.paidAmount}`,
                                   }, currentUser);
                                   if (!res.ok) showToast(res.error, 'info');
-                                  else commitDbState(res.nextState, `Đã ghi nhận chi trả demo ${c.commissionCode}.`);
+                                  else commitDbState(res.nextState, tr(`Đã ghi nhận chi trả mẫu ${c.commissionCode}.`, `Recorded payout for ${c.commissionCode}.`));
                                 }}
                                 className="px-2.5 py-1 rounded bg-[#00A982] text-white text-[11px] font-semibold cursor-pointer"
                               >
-                                Chi trả Demo
+                                {tr('Chi trả mẫu', 'Record Payout')}
                               </button>
                             )}
                           </td>
@@ -517,29 +545,37 @@ export default function OperatorERPWorkbench({
         {section === 'payables' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
-              <span className="font-semibold text-sm text-[#102A43]">Công nợ phải trả AP001–AP024 ({(db.payables || []).length})</span>
+              <span className="font-semibold text-sm text-[#102A43]">
+                {tr(`Công nợ phải trả (${(db.payables || []).length})`, `Accounts Payable (${(db.payables || []).length})`)}
+              </span>
               <button
                 type="button"
                 onClick={() => {
                   const res = generateRecurringPayablesForPeriod(db, currentPeriod);
-                  commitDbState(res.nextState, `Sinh ${res.createdCount} chi phí định kỳ kỳ ${currentPeriod} (bỏ qua ${res.skippedDuplicates} trùng).`);
+                  commitDbState(
+                    res.nextState,
+                    tr(
+                      `Đã sinh ${res.createdCount} chi phí định kỳ kỳ ${currentPeriod} (bỏ qua ${res.skippedDuplicates} bản trùng).`,
+                      `Generated ${res.createdCount} recurring payables for ${currentPeriod} (${res.skippedDuplicates} duplicates skipped).`
+                    )
+                  );
                 }}
                 className="px-3 py-1.5 rounded-lg bg-[#00A982] text-white text-xs font-semibold cursor-pointer"
               >
-                Đồng bộ chi phí định kỳ {currentPeriod}
+                {tr(`Đồng bộ chi phí định kỳ ${currentPeriod}`, `Sync recurring costs (${currentPeriod})`)}
               </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Mã AP</th>
-                    <th className="text-left px-4 py-2.5">Nhà cung cấp</th>
-                    <th className="text-left px-4 py-2.5">Hạng mục</th>
-                    <th className="text-left px-4 py-2.5">Hạn trả</th>
-                    <th className="text-right px-4 py-2.5">Còn lại</th>
-                    <th className="text-left px-4 py-2.5">Trạng thái</th>
-                    <th className="text-right px-4 py-2.5">Thao tác</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mã công nợ', 'Code')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Nhà cung cấp', 'Vendor')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Hạng mục', 'Category')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Hạn trả', 'Due Date')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Còn lại', 'Outstanding')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Thao tác', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -547,10 +583,10 @@ export default function OperatorERPWorkbench({
                     <tr key={p.id}>
                       <td className="px-4 py-2.5 font-mono text-xs">{p.payableCode}</td>
                       <td className="px-4 py-2.5 text-xs">{p.supplierName}</td>
-                      <td className="px-4 py-2.5 text-xs">{PAYABLE_CATEGORY_LABELS[p.categoryCode]}</td>
+                      <td className="px-4 py-2.5 text-xs">{getPayableCategoryLabelLocalized(p.categoryCode, PAYABLE_CATEGORY_LABELS[p.categoryCode], lang)}</td>
                       <td className="px-4 py-2.5 text-xs">{p.dueDate}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums font-medium">{fmt(p.outstandingAmount)}</td>
-                      <td className="px-4 py-2.5 text-xs font-semibold">{p.paymentStatus}</td>
+                      <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(p.paymentStatus, lang)}</td>
                       <td className="px-4 py-2.5 text-right">
                         {p.outstandingAmount > 0 && (
                           <button
@@ -562,11 +598,11 @@ export default function OperatorERPWorkbench({
                                 idempotencyKey: `ui-ap-${p.id}-${p.paidAmount}`,
                               }, currentUser);
                               if (!res.ok) showToast(res.error, 'info');
-                              else commitDbState(res.nextState, `Đã tất toán ${p.payableCode} (Demo).`);
+                              else commitDbState(res.nextState, tr(`Đã tất toán ${p.payableCode}.`, `Settled payable ${p.payableCode}.`));
                             }}
                             className="px-2.5 py-1 rounded bg-[#00A982] text-white text-[11px] font-semibold cursor-pointer"
                           >
-                            Thanh toán
+                            {tr('Thanh toán', 'Mark Paid')}
                           </button>
                         )}
                       </td>
@@ -634,9 +670,9 @@ export default function OperatorERPWorkbench({
                           ...r,
                           currentLevel: 1,
                           steps: [
-                            { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleLabel: 'Operations Manager', status: 'PENDING' as const },
-                            { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleLabel: 'Accountant', status: 'PENDING' as const },
-                            { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleLabel: 'Org Admin', status: 'PENDING' as const },
+                            { level: 1, titleVi: 'Duyệt vận hành', titleEn: 'Operations Review', roleKey: 'operations_manager' as const, status: 'PENDING' as const },
+                            { level: 2, titleVi: 'Kiểm soát tài chính', titleEn: 'Finance Verification', roleKey: 'accountant' as const, status: 'PENDING' as const },
+                            { level: 3, titleVi: 'Phê duyệt giám đốc', titleEn: 'Director Sign-off', roleKey: 'org_admin' as const, status: 'PENDING' as const },
                           ],
                         })),
                       ...prev,
@@ -688,7 +724,9 @@ export default function OperatorERPWorkbench({
           <div className="space-y-4">
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-semibold text-sm text-[#102A43]">Dự báo dòng tiền 30 ngày (ProjectedClosingCash = Opening + Inflows − Outflows)</h2>
+                <h2 className="font-semibold text-sm text-[#102A43]">
+                  {tr('Dự báo dòng tiền 30 ngày (Đầu kỳ + Thu dự kiến − Chi dự kiến)', '30-Day Cash Flow Forecast (Opening + Inflows − Outflows)')}
+                </h2>
                 <div className="flex gap-1.5">
                   {(['CONSERVATIVE', 'BASE', 'OPTIMISTIC'] as const).map((sc) => (
                     <button
@@ -699,46 +737,46 @@ export default function OperatorERPWorkbench({
                         forecastScenario === sc ? 'bg-[#102A43] text-white' : 'bg-[#F5F7FA] text-[#64748B]'
                       }`}
                     >
-                      {sc}
+                      {getForecastScenarioLabel(sc, lang)}
                     </button>
                   ))}
                 </div>
               </div>
               <div className="grid sm:grid-cols-4 gap-4">
-                <div className="p-3.5 rounded-xl bg-[#F5F7FA]"><div className="text-xs text-[#64748B]">Số dư đầu kỳ</div><div className="font-bold text-[#102A43] mt-1 tabular-nums">{fmt(forecast30.openingCash)}</div></div>
-                <div className="p-3.5 rounded-xl bg-[#E5F8F2]"><div className="text-xs text-[#007F64]">Thu dự kiến</div><div className="font-bold text-[#007F64] mt-1 tabular-nums">{fmt(forecast30.expectedInflows)}</div></div>
-                <div className="p-3.5 rounded-xl bg-amber-50"><div className="text-xs text-amber-800">Chi dự kiến</div><div className="font-bold text-amber-800 mt-1 tabular-nums">{fmt(forecast30.expectedOutflows)}</div></div>
+                <div className="p-3.5 rounded-xl bg-[#F5F7FA]"><div className="text-xs text-[#64748B]">{tr('Số dư đầu kỳ', 'Opening Cash')}</div><div className="font-bold text-[#102A43] mt-1 tabular-nums">{fmt(forecast30.openingCash)}</div></div>
+                <div className="p-3.5 rounded-xl bg-[#E5F8F2]"><div className="text-xs text-[#007F64]">{tr('Thu dự kiến', 'Expected Inflows')}</div><div className="font-bold text-[#007F64] mt-1 tabular-nums">{fmt(forecast30.expectedInflows)}</div></div>
+                <div className="p-3.5 rounded-xl bg-amber-50"><div className="text-xs text-amber-800">{tr('Chi dự kiến', 'Expected Outflows')}</div><div className="font-bold text-amber-800 mt-1 tabular-nums">{fmt(forecast30.expectedOutflows)}</div></div>
                 <div className={`p-3.5 rounded-xl ${forecast30.hasNegativeCashAlert ? 'bg-red-50' : 'bg-[#102A43] text-white'}`}>
-                  <div className="text-xs opacity-80">Cuối kỳ dự báo</div>
+                  <div className="text-xs opacity-80">{tr('Cuối kỳ dự báo', 'Projected Closing')}</div>
                   <div className="font-bold mt-1 tabular-nums">{fmt(forecast30.projectedClosingCash)}</div>
                 </div>
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
-                <div className="text-xs font-semibold text-[#64748B]">A. DEPOSIT_PAID (Đã giao chủ sở hữu)</div>
+                <div className="text-xs font-semibold text-[#64748B]">{tr('Tiền cọc đã giao chủ sở hữu', 'Deposits Paid to Owners')}</div>
                 <div className="text-2xl font-bold text-[#102A43] mt-2 tabular-nums">{fmt(depositSummary.depositsPaid)}</div>
-                <div className="text-xs text-[#64748B] mt-1">Tách khỏi chi phí vận hành & doanh thu.</div>
+                <div className="text-xs text-[#64748B] mt-1">{tr('Tách khỏi chi phí vận hành và doanh thu.', 'Separated from operating expenses and revenue.')}</div>
               </div>
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
-                <div className="text-xs font-semibold text-[#64748B]">B. DEPOSIT_RECEIVED (Đang giữ của khách thuê)</div>
+                <div className="text-xs font-semibold text-[#64748B]">{tr('Tiền cọc đang giữ của cư dân', 'Deposits Held from Tenants')}</div>
                 <div className="text-2xl font-bold text-[#007F64] mt-2 tabular-nums">{fmt(depositSummary.depositsReceived)}</div>
-                <div className="text-xs text-[#64748B] mt-1">Không sử dụng để trả hoa hồng hoặc bù doanh thu.</div>
+                <div className="text-xs text-[#64748B] mt-1">{tr('Không sử dụng để trả hoa hồng hoặc bù doanh thu.', 'Never used to pay commissions or offset revenue.')}</div>
               </div>
             </div>
             <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-[#E2E8F0] font-semibold text-sm text-[#102A43]">
-                {lang === 'en' ? 'Owner Settlement Statements' : 'Biên bản đối soát chủ sở hữu'} ({(db.ownerSettlements || []).length})
+                {tr(`Biên bản đối soát chủ sở hữu (${(db.ownerSettlements || []).length})`, `Owner Settlement Statements (${(db.ownerSettlements || []).length})`)}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                     <tr>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Code' : 'Mã'}</th>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Period' : 'Kỳ'}</th>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Owner' : 'Chủ sở hữu'}</th>
-                      <th className="text-right px-4 py-2.5">{lang === 'en' ? 'Owner Payable' : 'Phần chủ sở hữu'}</th>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Mã', 'Code')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Kỳ', 'Period')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Chủ sở hữu', 'Owner')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Phần chủ sở hữu', 'Owner Payable')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
                       <th className="text-right px-4 py-2.5">PDF</th>
                     </tr>
                   </thead>
@@ -752,7 +790,7 @@ export default function OperatorERPWorkbench({
                           <td className="px-4 py-2.5 text-xs">{st.period}</td>
                           <td className="px-4 py-2.5 text-xs">{owner?.displayName || st.ownerId}</td>
                           <td className="px-4 py-2.5 text-right tabular-nums font-bold text-[#007F64]">{fmt(st.ownerAmount)}</td>
-                          <td className="px-4 py-2.5 text-xs font-semibold">{st.status}</td>
+                          <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(st.status, lang)}</td>
                           <td className="px-4 py-2.5 text-right">
                             <button
                               type="button"
@@ -782,18 +820,18 @@ export default function OperatorERPWorkbench({
         {section === 'capex' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] font-semibold text-sm text-[#102A43]">
-              Dự án cải tạo & đầu tư tài sản (CAPEX tách khỏi OPEX)
+              {tr('Dự án cải tạo và đầu tư tài sản (tách khỏi chi phí vận hành)', 'Renovation & Asset Improvement Projects (separated from operating costs)')}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Mã</th>
-                    <th className="text-left px-4 py-2.5">Dự án</th>
-                    <th className="text-right px-4 py-2.5">Dự toán duyệt</th>
-                    <th className="text-right px-4 py-2.5">Thực chi</th>
-                    <th className="text-right px-4 py-2.5">Tăng thu kỳ vọng/tháng</th>
-                    <th className="text-left px-4 py-2.5">Trạng thái</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mã', 'Code')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Dự án', 'Project')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Dự toán duyệt', 'Approved Budget')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Thực chi', 'Actual Cost')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Tăng thu kỳ vọng/tháng', 'Expected Uplift / mo')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -804,7 +842,7 @@ export default function OperatorERPWorkbench({
                       <td className="px-4 py-2.5 text-right tabular-nums">{fmt(rp.approvedBudget)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums font-semibold">{fmt(rp.actualCost)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#007F64]">{fmt(rp.expectedMonthlyUplift)}</td>
-                      <td className="px-4 py-2.5 text-xs font-semibold">{rp.status}</td>
+                      <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(rp.status, lang)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -822,7 +860,9 @@ export default function OperatorERPWorkbench({
                 className="h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm font-medium text-[#102A43]"
               >
                 {REPORT_CATALOG.map((r) => (
-                  <option key={r.code} value={r.code}>{r.code} — {r.title}</option>
+                  <option key={r.code} value={r.code}>
+                    {r.code} — {lang === 'en' ? r.title : r.titleVi}
+                  </option>
                 ))}
               </select>
               <button
@@ -830,7 +870,7 @@ export default function OperatorERPWorkbench({
                 onClick={() => handleDownloadCsv(`nestra-${currentReport.code}.csv`, exportReportCsv(currentReport))}
                 className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#00A982] text-white text-xs font-semibold cursor-pointer"
               >
-                <Download className="w-4 h-4" /> Xuất CSV ({currentReport.code})
+                <Download className="w-4 h-4" /> {tr(`Xuất CSV (${currentReport.code})`, `Export CSV (${currentReport.code})`)}
               </button>
             </div>
             <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
@@ -871,23 +911,33 @@ export default function OperatorERPWorkbench({
         {section === 'operator-ai' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
             <div className="text-sm font-semibold text-[#102A43]">
-              NESTRA Operator AI (Rule-Based Demo — đọc dữ liệu thật từ services)
+              {tr('Trợ lý vận hành NESTRA (đọc dữ liệu trực tiếp từ hệ thống)', 'NESTRA Operator Assistant (reads live system data)')}
             </div>
             <div className="flex flex-wrap gap-2">
-              {[
-                'Tháng này tôi phải trả bao nhiêu tiền cho chủ nhà?',
-                'Tòa nhà nào đang kinh doanh lỗ?',
-                'Tôi đang giữ bao nhiêu tiền cọc?',
-                'Tôi còn nợ hoa hồng bao nhiêu?',
-                'Trong 30 ngày tới tôi có thiếu tiền mặt không?',
-                'Phòng nào đang trống?',
-              ].map((q) => (
+              {(lang === 'en'
+                ? [
+                    'How much do I owe property owners this month?',
+                    'Which building is losing money?',
+                    'How much security deposit am I holding?',
+                    'How much commission do I still owe?',
+                    'Will I run short of cash in the next 30 days?',
+                    'Which rooms are currently vacant?',
+                  ]
+                : [
+                    'Tháng này tôi phải trả bao nhiêu tiền cho chủ nhà?',
+                    'Tòa nhà nào đang kinh doanh lỗ?',
+                    'Tôi đang giữ bao nhiêu tiền cọc?',
+                    'Tôi còn nợ hoa hồng bao nhiêu?',
+                    'Trong 30 ngày tới tôi có thiếu tiền mặt không?',
+                    'Phòng nào đang trống?',
+                  ]
+              ).map((q) => (
                 <button
                   key={q}
                   type="button"
                   onClick={() => {
                     setAiInput(q);
-                    setAiAnswer(answerOperatorAIQuestion(db, currentUser, q));
+                    setAiAnswer(answerOperatorAIQuestion(db, currentUser, q, lang));
                   }}
                   className="px-3 py-1.5 rounded-lg bg-[#F5F7FA] hover:bg-[#E5F8F2] text-xs text-[#102A43] cursor-pointer"
                 >
@@ -900,14 +950,14 @@ export default function OperatorERPWorkbench({
                 value={aiInput}
                 onChange={(e) => setAiInput(e.target.value)}
                 className="flex-1 h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
-                placeholder="Đặt câu hỏi tài chính / vận hành..."
+                placeholder={tr('Đặt câu hỏi tài chính hoặc vận hành...', 'Ask a finance or operations question...')}
               />
               <button
                 type="button"
-                onClick={() => setAiAnswer(answerOperatorAIQuestion(db, currentUser, aiInput))}
+                onClick={() => setAiAnswer(answerOperatorAIQuestion(db, currentUser, aiInput, lang))}
                 className="h-10 px-4 rounded-lg bg-[#102A43] text-white text-sm font-semibold cursor-pointer"
               >
-                Truy vấn
+                {tr('Truy vấn', 'Run Query')}
               </button>
             </div>
             {aiAnswer && (
@@ -922,7 +972,7 @@ export default function OperatorERPWorkbench({
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
-                  <span className="inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5 text-[#00A982]" /> Nguồn: {aiAnswer.sourceLabel}</span>
+                  <span className="inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5 text-[#00A982]" /> {tr('Nguồn:', 'Source:')} {aiAnswer.sourceLabel}</span>
                   <span>{aiAnswer.safetyNote}</span>
                 </div>
               </div>

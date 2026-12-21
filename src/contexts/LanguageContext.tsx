@@ -82,7 +82,11 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const tr = useCallback(
-    (key: string, fallback = '') => resolveTranslationValue(lang, key, overrides) || fallback,
+    (viOrKey: string, enOrFallback = '') => {
+      const resolved = resolveTranslationValue(lang, viOrKey, overrides);
+      if (resolved) return resolved;
+      return lang === 'en' ? enOrFallback || viOrKey : viOrKey;
+    },
     [lang, overrides]
   );
 
@@ -118,7 +122,7 @@ export function useLanguage(): LanguageContextValue {
       setLang: () => undefined,
       toggleLang: () => undefined,
       t: TRANSLATIONS.vi,
-      tr: (_key, fallback = '') => fallback,
+      tr: (viOrKey, _enOrFallback = '') => viOrKey,
       overrides: createEmptyOverrides(),
       updateOverride: () => undefined,
       resetOverrides: () => undefined,

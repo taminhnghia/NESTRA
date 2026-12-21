@@ -7,6 +7,7 @@ import { ECOSYSTEM_MODULES } from '../config/brand';
 import type { BrandOverrides, FeatureFlags } from '../types/saas';
 import { useLanguage } from '../contexts/LanguageContext';
 import { AdminLanguagesPanel } from './admin/AdminLanguagesPanel';
+import { getRoomStatusLabel } from '../i18n/labels';
 
 type AdminTab = 'system' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
 
@@ -31,8 +32,34 @@ const FLAG_LABELS_I18N: Record<'vi' | 'en', Record<keyof FeatureFlags, string>> 
   },
 };
 
+const INTEGRATION_PURPOSE_EN: Record<string, string> = {
+  'Gemini AI': 'Conversational room search & listing copy generation',
+  'Supabase / PostgreSQL': 'Primary database, authentication & RLS',
+  'Map / Routing Provider': 'Interactive maps & live travel time estimates',
+  'Payment Gateway': 'Invoice payments & automated reconciliation',
+  'Email / SMS Provider': 'Verification emails, invoice reminders & viewing alerts',
+  'E-signature Provider': 'Legally binding electronic lease signing',
+  'n8n Webhooks': 'Scheduling & CRM workflow automation',
+  'NEXO ERP': 'Accounting & asset ledger sync',
+};
+
+const ECOSYSTEM_DESC_EN: Record<string, string> = {
+  home: 'Search rooms, whole houses, and apartments',
+  verify: 'On-site verification of direct owner listings',
+  reels: 'Short walkthrough video reviews of spaces',
+  match: 'Automatic room matching by lifestyle criteria',
+  host: 'Listing publishing and room management for hosts',
+  living: 'Resident guides and daily living conveniences',
+  maps: 'Rent heatmaps and neighborhood discovery',
+  insights: 'Renting guides and transparent cost breakdowns',
+  ai: 'Smart conversational housing recommendation assistant',
+  services: 'Moving services and resident support',
+  partner: 'Housing operator & partner network',
+  business: 'Enterprise suite for buildings and portfolios',
+};
+
 export function AdminPortalPage() {
-  const { lang, t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const {
     db,
     storageBackend,
@@ -83,7 +110,7 @@ export function AdminPortalPage() {
     const reader = new FileReader();
     reader.onload = () => {
       const res = importBackupJson(String(reader.result || ''));
-      setImportError(res.ok ? '' : res.error || 'Không thể nhập tệp JSON.');
+      setImportError(res.ok ? '' : res.error || tr('Không thể nhập tệp JSON.', 'Unable to import JSON file.'));
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -196,16 +223,18 @@ export function AdminPortalPage() {
 
             <section className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
               <div className="p-5 border-b border-[#E2E8F0]">
-                <h2 className="font-display text-lg font-bold text-[#0F172A]">Tình trạng tích hợp dịch vụ</h2>
-                <p className="text-xs text-[#64748B] mt-0.5">Trạng thái trung thực — không giả lập Connected khi chưa có API keys.</p>
+                <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Tình trạng tích hợp dịch vụ', 'Service Integrations')}</h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  {tr('Trạng thái trung thực — không giả lập đã kết nối khi chưa có khóa API.', 'Honest status — integrations stay unconfigured until real API keys are provided.')}
+                </p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[540px] text-sm">
                   <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs text-[#64748B]">
                     <tr>
-                      <th className="text-left px-5 py-3 font-semibold">Dịch vụ</th>
-                      <th className="text-left px-5 py-3 font-semibold">Biến môi trường</th>
-                      <th className="text-left px-5 py-3 font-semibold">Trạng thái</th>
+                      <th className="text-left px-5 py-3 font-semibold">{tr('Dịch vụ', 'Service')}</th>
+                      <th className="text-left px-5 py-3 font-semibold">{tr('Biến môi trường', 'Environment Variable')}</th>
+                      <th className="text-left px-5 py-3 font-semibold">{tr('Trạng thái', 'Status')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
@@ -213,14 +242,16 @@ export function AdminPortalPage() {
                       <tr key={item.name}>
                         <td className="px-5 py-3">
                           <div className="font-medium text-[#0F172A]">{item.name}</div>
-                          <div className="text-xs text-[#64748B]">{item.purpose}</div>
+                          <div className="text-xs text-[#64748B]">
+                            {lang === 'en' ? INTEGRATION_PURPOSE_EN[item.name] || item.purpose : item.purpose}
+                          </div>
                         </td>
                         <td className="px-5 py-3 text-xs font-mono text-[#475569]">{item.envVar}</td>
                         <td className="px-5 py-3">
                           <span className={`text-xs font-semibold px-2.5 py-1 rounded-md whitespace-nowrap ${
                             item.status === 'Demo' ? 'bg-[#EEF4FC] text-[#0057C2]' : 'bg-[#F1F5F9] text-[#64748B]'
                           }`}>
-                            {item.status === 'Demo' ? 'Demo' : 'Chưa cấu hình'}
+                            {item.status === 'Demo' ? tr('Mẫu', 'Demo') : tr('Chưa cấu hình', 'Not configured')}
                           </span>
                         </td>
                       </tr>
@@ -231,12 +262,16 @@ export function AdminPortalPage() {
             </section>
 
             <section className="lg:col-span-12 bg-white border border-[#E2E8F0] rounded-2xl p-6">
-              <h2 className="font-display text-lg font-bold text-[#0F172A] mb-4">Hệ sinh thái {db.brandSettings.name}</h2>
+              <h2 className="font-display text-lg font-bold text-[#0F172A] mb-4">
+                {tr(`Hệ sinh thái ${db.brandSettings.name}`, `${db.brandSettings.name} Ecosystem`)}
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {ECOSYSTEM_MODULES.map((mod) => (
                   <div key={mod.key} className="p-3.5 border border-[#E2E8F0] rounded-xl">
                     <div className="text-sm font-semibold text-[#0F172A]">{mod.name}</div>
-                    <div className="text-xs text-[#64748B] mt-1">{mod.description}</div>
+                    <div className="text-xs text-[#64748B] mt-1">
+                      {lang === 'en' ? ECOSYSTEM_DESC_EN[mod.key] || mod.description : mod.description}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -248,7 +283,9 @@ export function AdminPortalPage() {
         {tab === 'marketplace' && (
           <div className="space-y-6">
             <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
-              <h2 className="font-display text-lg font-bold text-[#102A43]">Cấu hình các khu vực Trang chủ ({homepageConfig.length})</h2>
+              <h2 className="font-display text-lg font-bold text-[#102A43]">
+                {tr(`Cấu hình các khu vực Trang chủ (${homepageConfig.length})`, `Homepage Sections (${homepageConfig.length})`)}
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
                 {homepageConfig.map((sec) => (
                   <label
@@ -273,13 +310,15 @@ export function AdminPortalPage() {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
-                <h2 className="font-display text-base font-bold text-[#102A43]">Quản lý Bộ sưu tập ({rentalCollections.length})</h2>
+                <h2 className="font-display text-base font-bold text-[#102A43]">
+                  {tr(`Quản lý Bộ sưu tập (${rentalCollections.length})`, `Rental Collections (${rentalCollections.length})`)}
+                </h2>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={newColTitle}
                     onChange={(e) => setNewColTitle(e.target.value)}
-                    placeholder="Tên bộ sưu tập mới..."
+                    placeholder={tr('Tên bộ sưu tập mới...', 'New collection title...')}
                     className="flex-1 h-9 px-3 rounded-lg border border-[#E2E8F0]"
                   />
                   <input
@@ -287,7 +326,7 @@ export function AdminPortalPage() {
                     min={1}
                     value={newColMaxRent}
                     onChange={(e) => setNewColMaxRent(e.target.value)}
-                    placeholder="Max tr"
+                    placeholder={tr('Tối đa tr', 'Max M')}
                     className="w-20 h-9 px-2 rounded-lg border border-[#E2E8F0] tabular-nums"
                   />
                   <button
@@ -299,7 +338,7 @@ export function AdminPortalPage() {
                         id: `col-${Date.now()}`,
                         slug: `${slug}-${Date.now().toString().slice(-3)}`,
                         title: newColTitle.trim(),
-                        description: 'Bộ sưu tập tùy chỉnh từ quản trị viên.',
+                        description: tr('Bộ sưu tập tùy chỉnh từ quản trị viên.', 'Custom collection created by admin.'),
                         image: '/src/assets/images/room_loft_studio_1797769436380.jpg',
                         filterDefinition: { minRent: 0, maxRent: Math.round(Number(newColMaxRent || 4) * 1_000_000) },
                         displayOrder: rentalCollections.length + 1,
@@ -311,7 +350,7 @@ export function AdminPortalPage() {
                     }}
                     className="h-9 px-3 rounded-lg bg-[#00A982] text-white font-semibold cursor-pointer"
                   >
-                    Thêm
+                    {tr('Thêm', 'Add')}
                   </button>
                 </div>
                 <div className="max-h-56 overflow-y-auto divide-y divide-[#F1F5F9]">
@@ -326,14 +365,14 @@ export function AdminPortalPage() {
                             c.active ? 'bg-[#E5F8F2] text-[#007F64]' : 'bg-[#F1F5F9] text-[#64748B]'
                           }`}
                         >
-                          {c.active ? 'Hiện' : 'Ẩn'}
+                          {c.active ? tr('Hiện', 'Visible') : tr('Ẩn', 'Hidden')}
                         </button>
                         <button
                           type="button"
                           onClick={() => deleteRentalCollection(c.id)}
                           className="text-[#FF6846] cursor-pointer"
                         >
-                          Xóa
+                          {tr('Xóa', 'Delete')}
                         </button>
                       </div>
                     </div>
@@ -342,20 +381,20 @@ export function AdminPortalPage() {
               </section>
 
               <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
-                <h2 className="font-display text-base font-bold text-[#102A43]">Từ điển đồng nghĩa tìm kiếm</h2>
+                <h2 className="font-display text-base font-bold text-[#102A43]">{tr('Từ điển đồng nghĩa tìm kiếm', 'Search Synonyms Dictionary')}</h2>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={synKey}
                     onChange={(e) => setSynKey(e.target.value)}
-                    placeholder="Từ gốc (vd: binh thanh)"
+                    placeholder={tr('Từ gốc (vd: binh thanh)', 'Root term (e.g. binh thanh)')}
                     className="w-1/3 h-9 px-2.5 rounded-lg border border-[#E2E8F0]"
                   />
                   <input
                     type="text"
                     value={synValues}
                     onChange={(e) => setSynValues(e.target.value)}
-                    placeholder="Bí danh, cách bởi dấu phẩy"
+                    placeholder={tr('Bí danh, cách bởi dấu phẩy', 'Aliases, comma-separated')}
                     className="flex-1 h-9 px-2.5 rounded-lg border border-[#E2E8F0]"
                   />
                   <button
@@ -371,7 +410,7 @@ export function AdminPortalPage() {
                     }}
                     className="h-9 px-3 rounded-lg bg-[#102A43] text-white font-semibold cursor-pointer"
                   >
-                    Lưu
+                    {tr('Lưu', 'Save')}
                   </button>
                 </div>
                 <div className="max-h-56 overflow-y-auto divide-y divide-[#F1F5F9]">
@@ -384,11 +423,11 @@ export function AdminPortalPage() {
               </section>
 
               <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
-                <h2 className="font-display text-base font-bold text-[#102A43]">Chính sách đặt lịch & Độ tươi tin đăng</h2>
+                <h2 className="font-display text-base font-bold text-[#102A43]">{tr('Chính sách đặt lịch & Độ tươi tin đăng', 'Booking & Freshness Policy')}</h2>
                 {db.bookingPolicy && (
                   <div className="space-y-2">
                     <label className="flex items-center justify-between">
-                      <span>Cho phép đặt xem trước khi phòng đang ở (OCCUPIED)</span>
+                      <span>{tr('Cho phép đặt xem trước khi phòng đang ở', 'Allow preview bookings on occupied rooms')}</span>
                       <input
                         type="checkbox"
                         checked={db.bookingPolicy.allowPreviewOccupied}
@@ -397,7 +436,7 @@ export function AdminPortalPage() {
                       />
                     </label>
                     <label className="flex items-center justify-between">
-                      <span>Cho phép đặt dự phòng khi phòng đang giữ cọc (RESERVED)</span>
+                      <span>{tr('Cho phép đặt dự phòng khi phòng đang giữ cọc', 'Allow backup bookings on reserved rooms')}</span>
                       <input
                         type="checkbox"
                         checked={db.bookingPolicy.allowBackupReserved}
@@ -410,7 +449,7 @@ export function AdminPortalPage() {
                 {db.availabilityPolicy && (
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F1F5F9]">
                     <label className="space-y-1">
-                      <span className="text-[#64748B]">Ngưỡng cảnh báo cũ (giờ)</span>
+                      <span className="text-[#64748B]">{tr('Ngưỡng cảnh báo cũ (giờ)', 'Ageing warning (hours)')}</span>
                       <input
                         type="number"
                         min={12}
@@ -420,7 +459,7 @@ export function AdminPortalPage() {
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[#64748B]">Ngưỡng tự tạm ẩn (giờ)</span>
+                      <span className="text-[#64748B]">{tr('Ngưỡng tự tạm ẩn (giờ)', 'Auto-hide threshold (hours)')}</span>
                       <input
                         type="number"
                         min={24}
@@ -434,7 +473,7 @@ export function AdminPortalPage() {
                 {db.costDefaults && (
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F1F5F9]">
                     <label className="space-y-1">
-                      <span className="text-[#64748B]">Điện mặc định (kWh/th)</span>
+                      <span className="text-[#64748B]">{tr('Điện mặc định (kWh/th)', 'Default electricity (kWh/mo)')}</span>
                       <input
                         type="number"
                         min={0}
@@ -444,7 +483,7 @@ export function AdminPortalPage() {
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[#64748B]">Nước mặc định (m³/th)</span>
+                      <span className="text-[#64748B]">{tr('Nước mặc định (m³/th)', 'Default water (m³/mo)')}</span>
                       <input
                         type="number"
                         min={0}
@@ -458,7 +497,7 @@ export function AdminPortalPage() {
               </section>
 
               <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3 text-xs">
-                <h2 className="font-display text-base font-bold text-[#102A43]">Cấu hình SEO & Kiểm duyệt đánh giá</h2>
+                <h2 className="font-display text-base font-bold text-[#102A43]">{tr('Cấu hình SEO & Kiểm duyệt đánh giá', 'SEO Settings & Review Moderation')}</h2>
                 {db.seoConfig && (
                   <div className="space-y-2 pb-3 border-b border-[#F1F5F9]">
                     <input
@@ -466,7 +505,7 @@ export function AdminPortalPage() {
                       value={db.seoConfig.siteTitleTemplate}
                       onChange={(e) => saveSeoConfig({ ...db.seoConfig!, siteTitleTemplate: e.target.value })}
                       className="w-full h-8 px-2.5 rounded border border-[#E2E8F0]"
-                      aria-label="Mẫu tiêu đề SEO"
+                      aria-label={tr('Mẫu tiêu đề SEO', 'SEO title template')}
                     />
                     <label className="flex items-center gap-2">
                       <input
@@ -475,35 +514,37 @@ export function AdminPortalPage() {
                         onChange={(e) => saveSeoConfig({ ...db.seoConfig!, allowIndexing: e.target.checked })}
                         className="accent-[#00A982]"
                       />
-                      Cho phép công cụ tìm kiếm lập chỉ mục (trang công khai)
+                      {tr('Cho phép công cụ tìm kiếm lập chỉ mục (trang công khai)', 'Allow search engine indexing (public pages)')}
                     </label>
                   </div>
                 )}
                 <div className="space-y-2">
-                  <div className="font-semibold text-[#102A43]">Đánh giá chờ kiểm duyệt ({(db.reviews || []).length})</div>
+                  <div className="font-semibold text-[#102A43]">
+                    {tr(`Đánh giá chờ kiểm duyệt (${(db.reviews || []).length})`, `Reviews queue (${(db.reviews || []).length})`)}
+                  </div>
                   {(db.reviews || []).length === 0 ? (
-                    <p className="text-[#64748B]">Chưa có đánh giá nào.</p>
+                    <p className="text-[#64748B]">{tr('Chưa có đánh giá nào.', 'No reviews yet.')}</p>
                   ) : (
                     (db.reviews || []).map((rev) => (
                       <div key={rev.id} className="p-2.5 rounded-lg bg-[#F5F7FA] flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-semibold">{rev.authorName} ({rev.ratings.overall}/5) · {rev.status}</div>
+                          <div className="font-semibold">{rev.authorName} ({rev.ratings.overall}/5) · {getRoomStatusLabel(rev.status, lang)}</div>
                           <div className="text-[#475569] line-clamp-2">{rev.comment}</div>
                         </div>
                         <div className="flex gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => moderateReviewById(rev.id, 'PUBLISHED', 'Duyệt hiển thị')}
+                            onClick={() => moderateReviewById(rev.id, 'PUBLISHED', tr('Duyệt hiển thị', 'Approved for display'))}
                             className="px-2 py-1 rounded bg-[#E5F8F2] text-[#007F64] font-semibold cursor-pointer"
                           >
-                            Hiện
+                            {tr('Hiện', 'Publish')}
                           </button>
                           <button
                             type="button"
-                            onClick={() => moderateReviewById(rev.id, 'HIDDEN', 'Admin ẩn vi phạm')}
+                            onClick={() => moderateReviewById(rev.id, 'HIDDEN', tr('Quản trị viên ẩn vi phạm', 'Hidden by admin'))}
                             className="px-2 py-1 rounded bg-red-50 text-red-700 font-semibold cursor-pointer"
                           >
-                            Ẩn
+                            {tr('Ẩn', 'Hide')}
                           </button>
                         </div>
                       </div>
@@ -519,7 +560,7 @@ export function AdminPortalPage() {
         {tab === 'verify' && (
           <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
             <div className="p-5 border-b border-[#E2E8F0]">
-              <h2 className="font-display text-lg font-bold text-[#0F172A]">Kiểm duyệt nhãn xác thực NESTRA Verify</h2>
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Kiểm duyệt nhãn xác thực NESTRA Verify', 'NESTRA Verify Badge Moderation')}</h2>
             </div>
             <div className="divide-y divide-[#F1F5F9]">
               {allListingsIncludingStale.map((item) => (
@@ -527,7 +568,7 @@ export function AdminPortalPage() {
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-[#0F172A] truncate">{item.title}</div>
                     <div className="text-xs text-[#64748B]">
-                      {item.roomCode} · {item.district}, {item.city} · {item.isStaleHidden ? 'Đang tạm ẩn (>7 ngày)' : item.roomStatus}
+                      {item.roomCode} · {item.district}, {item.city} · {item.isStaleHidden ? tr('Đang tạm ẩn (>7 ngày)', 'Hidden (>7 days unconfirmed)') : getRoomStatusLabel(item.roomStatus, lang)}
                     </div>
                   </div>
                   <button
@@ -540,7 +581,7 @@ export function AdminPortalPage() {
                     }`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    {item.verified ? 'Đã xác thực (Thu hồi)' : 'Cấp xác thực Verify'}
+                    {item.verified ? tr('Đã xác thực (Thu hồi)', 'Verified (Revoke)') : tr('Cấp xác thực Verify', 'Grant Verify Badge')}
                   </button>
                 </div>
               ))}
@@ -560,13 +601,16 @@ export function AdminPortalPage() {
                 )}
                 <h2 className="font-display text-lg font-bold text-[#0F172A]">
                   {integrityIssues.length === 0
-                    ? 'Tất cả liên kết dữ liệu hợp lệ (0 lỗi)'
-                    : `Phát hiện ${integrityIssues.length} vấn đề toàn vẹn dữ liệu`}
+                    ? tr('Tất cả liên kết dữ liệu hợp lệ (0 lỗi)', 'All data relationships are valid (0 errors)')
+                    : tr(`Phát hiện ${integrityIssues.length} vấn đề toàn vẹn dữ liệu`, `Detected ${integrityIssues.length} data integrity issue(s)`)}
                 </h2>
               </div>
               {integrityIssues.length === 0 ? (
                 <p className="text-sm text-[#475569]">
-                  Mọi phòng OCCUPIED đều có hợp đồng hiệu lực, không có hợp đồng chồng lấn, không có hóa đơn trùng kỳ và sổ cái thanh toán khớp hoàn toàn.
+                  {tr(
+                    'Mọi phòng đang thuê đều có hợp đồng hiệu lực, không có hợp đồng chồng lấn, không có hóa đơn trùng kỳ và sổ cái thanh toán khớp hoàn toàn.',
+                    'Every occupied room has an active lease, no overlapping leases exist, no duplicate invoices exist, and the payment ledger reconciles cleanly.'
+                  )}
                 </p>
               ) : (
                 <ul className="divide-y divide-[#F1F5F9] text-sm">
@@ -583,7 +627,7 @@ export function AdminPortalPage() {
             </section>
 
             <section className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-3">
-              <h3 className="font-display text-base font-bold text-[#0F172A]">Nhật ký hệ thống gần nhất (Audit Log)</h3>
+              <h3 className="font-display text-base font-bold text-[#0F172A]">{tr('Nhật ký hệ thống gần nhất', 'Recent Audit Log')}</h3>
               <ul className="divide-y divide-[#F1F5F9] text-xs">
                 {db.auditLogs.slice(0, 12).map((log) => (
                   <li key={log.id} className="py-2.5 flex flex-wrap justify-between gap-2">
@@ -598,7 +642,7 @@ export function AdminPortalPage() {
             {qualityWarnings.length > 0 && (
               <section className="bg-white border border-amber-200 rounded-2xl p-6 space-y-3">
                 <h3 className="font-display text-base font-bold text-amber-900">
-                  Cảnh báo chất lượng dữ liệu ({qualityWarnings.length})
+                  {tr(`Cảnh báo chất lượng dữ liệu (${qualityWarnings.length})`, `Data quality warnings (${qualityWarnings.length})`)}
                 </h3>
                 <ul className="divide-y divide-[#F1F5F9] text-xs">
                   {qualityWarnings.map((w) => (
@@ -616,35 +660,35 @@ export function AdminPortalPage() {
         {/* BRAND TAB */}
         {tab === 'brand' && (
           <section className="max-w-2xl bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-5">
-            <h2 className="font-display text-lg font-bold text-[#0F172A]">Cấu hình nhận diện thương hiệu</h2>
+            <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Cấu hình nhận diện thương hiệu', 'Brand Identity Settings')}</h2>
             <form onSubmit={handleSaveBrand} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#475569] mb-1">Tên thương hiệu</label>
+                <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Tên thương hiệu', 'Brand Name')}</label>
                 <input type="text" value={draftBrand.name} onChange={(e) => setDraftBrand((p) => ({ ...p, name: e.target.value }))} className="w-full h-11 px-3.5 border border-[#E2E8F0] rounded-xl text-sm" />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Tagline VI</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Khẩu hiệu tiếng Việt', 'Vietnamese Tagline')}</label>
                   <input type="text" value={draftBrand.taglineVi} onChange={(e) => setDraftBrand((p) => ({ ...p, taglineVi: e.target.value }))} className="w-full h-11 px-3.5 border border-[#E2E8F0] rounded-xl text-sm" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Tagline EN</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Khẩu hiệu tiếng Anh', 'English Tagline')}</label>
                   <input type="text" value={draftBrand.taglineEn} onChange={(e) => setDraftBrand((p) => ({ ...p, taglineEn: e.target.value }))} className="w-full h-11 px-3.5 border border-[#E2E8F0] rounded-xl text-sm" />
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Email hỗ trợ</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Email hỗ trợ', 'Support Email')}</label>
                   <input type="email" value={draftBrand.supportEmail} onChange={(e) => setDraftBrand((p) => ({ ...p, supportEmail: e.target.value }))} className="w-full h-11 px-3.5 border border-[#E2E8F0] rounded-xl text-sm" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Hotline</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Đường dây nóng', 'Hotline')}</label>
                   <input type="text" value={draftBrand.hotline} onChange={(e) => setDraftBrand((p) => ({ ...p, hotline: e.target.value }))} className="w-full h-11 px-3.5 border border-[#E2E8F0] rounded-xl text-sm tabular-nums" />
                 </div>
               </div>
               <div className="pt-2 flex flex-wrap gap-3">
                 <button type="submit" className="h-10 px-5 rounded-lg bg-[#0057C2] hover:bg-[#004299] text-white text-sm font-semibold cursor-pointer">
-                  Lưu thay đổi
+                  {tr('Lưu thay đổi', 'Save Changes')}
                 </button>
                 <button
                   type="button"
@@ -660,7 +704,7 @@ export function AdminPortalPage() {
                   }}
                   className="h-10 px-4 rounded-lg border border-[#E2E8F0] text-sm text-[#475569] cursor-pointer"
                 >
-                  Khôi phục mặc định
+                  {tr('Khôi phục mặc định', 'Reset to Defaults')}
                 </button>
               </div>
             </form>
@@ -674,25 +718,28 @@ export function AdminPortalPage() {
         {tab === 'data' && (
           <div className="space-y-5 max-w-2xl">
             <section className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
-              <h2 className="font-display text-lg font-bold text-[#0F172A]">Sao lưu, Khôi phục & Reset Demo</h2>
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Sao lưu, Khôi phục & Đặt lại dữ liệu mẫu', 'Backup, Restore & Reset Demo Data')}</h2>
               <p className="text-sm text-[#475569] leading-relaxed">
-                Dữ liệu Demo V1.1 được lưu trong <strong>{storageBackend.toUpperCase()}</strong> (namespace <code>nestra_v2</code>). Các key V1.0 cũ vẫn được giữ nguyên để đảm bảo an toàn khi migration.
+                {tr(
+                  `Dữ liệu mẫu được lưu cục bộ trong ${storageBackend.toUpperCase()} (nestra_v2). Các khóa dữ liệu phiên bản cũ vẫn được giữ nguyên để đảm bảo an toàn khi chuyển đổi.`,
+                  `Demo data is stored locally in ${storageBackend.toUpperCase()} (nestra_v2). Legacy V1.0 storage keys are preserved intact for safe migration.`
+                )}
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <button type="button" onClick={exportBackupJson} className="h-10 px-4 rounded-lg bg-[#0057C2] hover:bg-[#004299] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer">
                   <Download className="w-4 h-4" />
-                  Xuất JSON sao lưu
+                  {tr('Xuất JSON sao lưu', 'Export Backup JSON')}
                 </button>
                 <button type="button" onClick={() => fileInputRef.current?.click()} className="h-10 px-4 rounded-lg border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[#334155] text-sm font-medium inline-flex items-center gap-2 cursor-pointer">
                   <Upload className="w-4 h-4" />
-                  Nhập & Khôi phục JSON
+                  {tr('Nhập & Khôi phục JSON', 'Import & Restore JSON')}
                 </button>
                 <input ref={fileInputRef} type="file" accept=".json,application/json" onChange={handleImportFile} className="hidden" />
 
                 {!confirmResetOpen ? (
                   <button type="button" onClick={() => setConfirmResetOpen(true)} className="h-10 px-4 rounded-lg border border-red-200 hover:bg-red-50 text-red-700 text-sm font-medium inline-flex items-center gap-2 cursor-pointer">
                     <RotateCcw className="w-4 h-4" />
-                    Reset dữ liệu Demo
+                    {tr('Đặt lại dữ liệu mẫu', 'Reset Demo Data')}
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -704,10 +751,10 @@ export function AdminPortalPage() {
                       }}
                       className="h-10 px-4 rounded-lg bg-red-600 text-white text-sm font-semibold cursor-pointer"
                     >
-                      Xác nhận Reset
+                      {tr('Xác nhận đặt lại', 'Confirm Reset')}
                     </button>
                     <button type="button" onClick={() => setConfirmResetOpen(false)} className="h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm cursor-pointer">
-                      Hủy
+                      {tr('Hủy', 'Cancel')}
                     </button>
                   </div>
                 )}
@@ -717,9 +764,12 @@ export function AdminPortalPage() {
 
             {db.migrationReport && (
               <section className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-2 text-xs">
-                <h3 className="font-display text-base font-bold text-[#0F172A]">Báo cáo Migration từ V1.0</h3>
+                <h3 className="font-display text-base font-bold text-[#0F172A]">{tr('Báo cáo chuyển đổi từ V1.0', 'V1.0 Migration Report')}</h3>
                 <p className="text-[#475569]">
-                  Tìm thấy {db.migrationReport.sourceKeysFound.length} key cũ · Bỏ qua {db.migrationReport.skippedDuplicates} trùng lặp · Lỗi: {db.migrationReport.errors.length}.
+                  {tr(
+                    `Tìm thấy ${db.migrationReport.sourceKeysFound.length} khóa cũ · Bỏ qua ${db.migrationReport.skippedDuplicates} trùng lặp · Lỗi: ${db.migrationReport.errors.length}.`,
+                    `Found ${db.migrationReport.sourceKeysFound.length} legacy key(s) · Skipped ${db.migrationReport.skippedDuplicates} duplicate(s) · Errors: ${db.migrationReport.errors.length}.`
+                  )}
                 </p>
                 <div className="font-mono text-[#64748B]">
                   {db.migrationReport.sourceKeysFound.join(', ')}

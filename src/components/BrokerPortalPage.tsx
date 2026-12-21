@@ -23,7 +23,7 @@ export default function BrokerPortalPage({
   onNavigatePath: (path: string) => void;
 }) {
   const { db, currentUser, commitDbState, showToast } = useAppStore();
-  const { lang, t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const [tab, setTab] = useState<BrokerTab>(() => {
     if (initialSection === 'inventory' || initialSection === 'leads' || initialSection === 'commissions') return initialSection;
     return 'dashboard';
@@ -82,7 +82,13 @@ export default function BrokerPortalPage({
       setLeadError(res.error);
       return;
     }
-    commitDbState(res.nextState, `Đã đăng ký & bảo lưu khách hàng ${res.lead.leadCode} trong 7 ngày.`);
+    commitDbState(
+      res.nextState,
+      tr(
+        `Đã đăng ký & bảo lưu khách hàng ${res.lead.leadCode} trong 7 ngày.`,
+        `Registered & protected lead ${res.lead.leadCode} for 7 days.`
+      )
+    );
     setLeadName('');
     setLeadPhone('');
   };
@@ -91,7 +97,13 @@ export default function BrokerPortalPage({
     const full = `${window.location.origin}${buildReferralUrl(path, broker.brokerCode)}`;
     navigator.clipboard?.writeText(full).catch(() => undefined);
     setCopiedCode(key);
-    showToast(`Đã sao chép link giới thiệu (${broker.brokerCode}).`, 'info');
+    showToast(
+      tr(
+        `Đã sao chép đường dẫn giới thiệu (${broker.brokerCode}).`,
+        `Referral link copied (${broker.brokerCode}).`
+      ),
+      'info'
+    );
     window.setTimeout(() => setCopiedCode(null), 1800);
   };
 
@@ -105,9 +117,10 @@ export default function BrokerPortalPage({
             </div>
             <h1 className="text-2xl font-bold mt-1">{broker.displayName}</h1>
             <p className="text-sm text-slate-300 mt-1">
-              {lang === 'en'
-                ? `Default split: ${broker.defaultSplitPercent}% agent / ${broker.teamLeaderSplitPercent}% team lead / ${broker.platformFeePercent}% platform.`
-                : `Tỷ lệ mặc định: ${broker.defaultSplitPercent}% cá nhân / ${broker.teamLeaderSplitPercent}% trưởng nhóm / ${broker.platformFeePercent}% nền tảng.`}
+              {tr(
+                `Tỷ lệ mặc định: ${broker.defaultSplitPercent}% cá nhân / ${broker.teamLeaderSplitPercent}% trưởng nhóm / ${broker.platformFeePercent}% nền tảng.`,
+                `Default split: ${broker.defaultSplitPercent}% agent / ${broker.teamLeaderSplitPercent}% team lead / ${broker.platformFeePercent}% platform.`
+              )}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -139,10 +152,10 @@ export default function BrokerPortalPage({
         {tab === 'dashboard' && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { label: lang === 'en' ? 'Authorized Rooms' : 'Phòng được phân quyền', value: String(inventory.length), icon: Building2 },
-              { label: lang === 'en' ? 'Protected Leads' : 'Khách hàng đang bảo lưu', value: String(myLeads.length), icon: Users },
-              { label: lang === 'en' ? 'Paid Commissions' : 'Hoa hồng đã nhận', value: fmt(paidComm), icon: Award },
-              { label: lang === 'en' ? 'Pending Commissions' : 'Hoa hồng chờ trả', value: fmt(owedComm), icon: Link2 },
+              { label: tr('Phòng được phân quyền', 'Authorized Rooms'), value: String(inventory.length), icon: Building2 },
+              { label: tr('Khách hàng đang bảo lưu', 'Protected Leads'), value: String(myLeads.length), icon: Users },
+              { label: tr('Hoa hồng đã nhận', 'Paid Commissions'), value: fmt(paidComm), icon: Award },
+              { label: tr('Hoa hồng chờ trả', 'Pending Commissions'), value: fmt(owedComm), icon: Link2 },
             ].map((k) => (
               <div key={k.label} className="bg-white border border-[#E2E8F0] rounded-xl p-4">
                 <div className="flex items-center justify-between text-xs text-[#64748B]">
@@ -158,18 +171,20 @@ export default function BrokerPortalPage({
         {tab === 'inventory' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] flex items-center justify-between">
-              <span className="font-semibold text-sm text-[#102A43]">Kho phòng được phân quyền (ẩn giá vốn & hợp đồng đầu vào)</span>
+              <span className="font-semibold text-sm text-[#102A43]">
+                {tr('Kho phòng được phân quyền (ẩn giá vốn & hợp đồng đầu vào)', 'Authorized Inventory (owner cost & master lease hidden)')}
+              </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Phòng</th>
-                    <th className="text-left px-4 py-2.5">Tòa nhà</th>
-                    <th className="text-right px-4 py-2.5">Giá thuê</th>
-                    <th className="text-left px-4 py-2.5">Trạng thái</th>
-                    <th className="text-right px-4 py-2.5">Hoa hồng dự kiến</th>
-                    <th className="text-right px-4 py-2.5">Link giới thiệu</th>
+                    <th className="text-left px-4 py-2.5">{tr('Phòng', 'Room')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Tòa nhà', 'Building')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Giá thuê', 'Rent')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Hoa hồng dự kiến', 'Est. Commission')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Đường dẫn giới thiệu', 'Referral Link')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -213,20 +228,20 @@ export default function BrokerPortalPage({
           <div className="space-y-4">
             <form onSubmit={handleRegisterLead} className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
               <div className="font-semibold text-sm text-[#102A43] flex items-center gap-1.5">
-                <Plus className="w-4 h-4 text-[#00A982]" /> Đăng ký khách hàng & bảo lưu 7 ngày
+                <Plus className="w-4 h-4 text-[#00A982]" /> {tr('Đăng ký khách hàng & bảo lưu 7 ngày', 'Register Lead & 7-Day Protection')}
               </div>
               <div className="grid sm:grid-cols-4 gap-3">
                 <input
                   value={leadName}
                   onChange={(e) => setLeadName(e.target.value)}
-                  placeholder="Họ tên khách"
+                  placeholder={tr('Họ tên khách', 'Full name')}
                   className="h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
                   required
                 />
                 <input
                   value={leadPhone}
                   onChange={(e) => setLeadPhone(e.target.value)}
-                  placeholder="Số điện thoại"
+                  placeholder={tr('Số điện thoại', 'Phone number')}
                   className="h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
                   required
                 />
@@ -234,14 +249,14 @@ export default function BrokerPortalPage({
                   type="number"
                   value={leadBudget}
                   onChange={(e) => setLeadBudget(e.target.value)}
-                  placeholder="Ngân sách (VND)"
+                  placeholder={tr('Ngân sách (VND)', 'Budget (VND)')}
                   className="h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
                 />
                 <button
                   type="submit"
                   className="h-10 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-white text-sm font-semibold cursor-pointer"
                 >
-                  Đăng ký bảo lưu
+                  {tr('Đăng ký bảo lưu', 'Register & Protect')}
                 </button>
               </div>
               {leadError && <div className="text-xs text-[#FF6846] font-medium">{leadError}</div>}
@@ -252,12 +267,12 @@ export default function BrokerPortalPage({
                 <table className="w-full text-sm">
                   <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                     <tr>
-                      <th className="text-left px-4 py-2.5">Mã Lead</th>
-                      <th className="text-left px-4 py-2.5">Khách hàng</th>
-                      <th className="text-left px-4 py-2.5">SĐT</th>
-                      <th className="text-right px-4 py-2.5">Ngân sách</th>
-                      <th className="text-left px-4 py-2.5">Bảo lưu đến</th>
-                      <th className="text-left px-4 py-2.5">Trạng thái</th>
+                      <th className="text-left px-4 py-2.5">{tr('Mã khách', 'Lead Code')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Khách hàng', 'Customer')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('SĐT', 'Phone')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Ngân sách', 'Budget')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Bảo lưu đến', 'Protected Until')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -268,7 +283,7 @@ export default function BrokerPortalPage({
                         <td className="px-4 py-2.5 text-xs">{l.phone}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums">{fmt(l.maxRentBudget)}</td>
                         <td className="px-4 py-2.5 text-xs">{l.protectionEnd || '—'}</td>
-                        <td className="px-4 py-2.5 text-xs font-semibold">{l.status}</td>
+                        <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(l.status, lang)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -281,18 +296,21 @@ export default function BrokerPortalPage({
         {tab === 'commissions' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] text-xs text-[#64748B]">
-              Hoa hồng đã chốt snapshot sẽ không bị thay đổi khi cập nhật chính sách sau này. Môi giới không thể tự phê duyệt hoa hồng của mình.
+              {tr(
+                'Hoa hồng đã chốt sẽ không bị thay đổi khi cập nhật chính sách sau này. Môi giới không thể tự phê duyệt hoa hồng của mình.',
+                'Snapshotted commissions remain locked when policies change later. Brokers cannot self-approve their own commissions.'
+              )}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Mã HH</th>
-                    <th className="text-left px-4 py-2.5">Chính sách</th>
-                    <th className="text-right px-4 py-2.5">Tổng HH</th>
-                    <th className="text-right px-4 py-2.5">Đã nhận</th>
-                    <th className="text-right px-4 py-2.5">Còn lại</th>
-                    <th className="text-left px-4 py-2.5">Trạng thái</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mã HH', 'Commission Code')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Chính sách', 'Policy')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Tổng HH', 'Total')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Đã nhận', 'Paid')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Còn lại', 'Remaining')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -303,11 +321,11 @@ export default function BrokerPortalPage({
                       <td className="px-4 py-2.5 text-right tabular-nums font-medium">{fmt(c.totalCommission)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#007F64]">{fmt(c.paidAmount)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{fmt(c.outstandingAmount)}</td>
-                      <td className="px-4 py-2.5 text-xs font-semibold">{c.status}</td>
+                      <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(c.status, lang)}</td>
                     </tr>
                   ))}
                   {myCommissions.length === 0 && (
-                    <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-[#64748B]">Chưa có khoản hoa hồng nào.</td></tr>
+                    <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-[#64748B]">{tr('Chưa có khoản hoa hồng nào.', 'No commissions yet.')}</td></tr>
                   )}
                 </tbody>
               </table>

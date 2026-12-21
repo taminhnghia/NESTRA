@@ -1,4 +1,5 @@
 import { CheckCircle2, Info, X } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export interface ToastMessage {
   id: number;
@@ -12,6 +13,7 @@ interface ToastProps {
 }
 
 export function Toast({ toast, onDismiss }: ToastProps) {
+  const { tr } = useLanguage();
   if (!toast) return null;
 
   return (
@@ -29,7 +31,7 @@ export function Toast({ toast, onDismiss }: ToastProps) {
       <button
         type="button"
         onClick={onDismiss}
-        aria-label="Đóng thông báo"
+        aria-label={tr('Đóng thông báo', 'Dismiss notification')}
         className="text-white/70 hover:text-white transition-colors p-0.5 cursor-pointer"
       >
         <X className="w-4 h-4" />

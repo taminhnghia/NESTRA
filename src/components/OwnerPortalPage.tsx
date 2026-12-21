@@ -3,7 +3,11 @@ import { Building2, Download, FileText, Landmark, ShieldCheck, Wallet, ArrowLeft
 import { useAppStore } from '../contexts/AppStoreContext';
 import { resolveOwnerPortalScope } from '../services/ownerService';
 import { useLanguage } from '../contexts/LanguageContext';
-import { getRoomStatusLabel } from '../i18n/labels';
+import {
+  getManagementFeeTypeLabel,
+  getRevenueBasisLabel,
+  getRoomStatusLabel,
+} from '../i18n/labels';
 import { exportMasterLeasePdf, exportSettlementPdf } from '../utils/pdfExport';
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} ₫`;
@@ -23,7 +27,7 @@ export default function OwnerPortalPage({
   onNavigatePath: (path: string) => void;
 }) {
   const { db, currentUser } = useAppStore();
-  const { lang, t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const [tab, setTab] = useState<OwnerTab>(() => {
     if (initialSection === 'properties' || initialSection === 'agreements' || initialSection === 'payments' || initialSection === 'settlements' || initialSection === 'documents') {
       return initialSection;
@@ -107,10 +111,10 @@ export default function OwnerPortalPage({
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {[
-                { label: lang === 'en' ? 'Owned Properties' : 'Bất động sản sở hữu', value: String(scope.properties.length), icon: Building2 },
-                { label: lang === 'en' ? 'Expected Receivable' : 'Khoản dự kiến nhận', value: fmt(scope.expectedReceivable), icon: Wallet },
-                { label: lang === 'en' ? 'Received Amount' : 'Đã nhận', value: fmt(scope.receivedAmount), icon: Landmark },
-                { label: lang === 'en' ? 'Deposits Held' : 'Tiền cọc đang giữ', value: fmt(scope.depositsHeld), icon: FileText },
+                { label: tr('Bất động sản sở hữu', 'Owned Properties'), value: String(scope.properties.length), icon: Building2 },
+                { label: tr('Khoản dự kiến nhận', 'Expected Receivable'), value: fmt(scope.expectedReceivable), icon: Wallet },
+                { label: tr('Đã nhận', 'Received Amount'), value: fmt(scope.receivedAmount), icon: Landmark },
+                { label: tr('Tiền cọc đang giữ', 'Deposits Held'), value: fmt(scope.depositsHeld), icon: FileText },
               ].map((kpi) => (
                 <div key={kpi.label} className="bg-white border border-[#E2E8F0] rounded-xl p-4">
                   <div className="flex items-center justify-between text-[#64748B] text-xs font-medium">
@@ -124,19 +128,19 @@ export default function OwnerPortalPage({
 
             <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-[#E2E8F0] font-semibold text-sm text-[#102A43]">
-                Hợp đồng thuê đầu vào / Thỏa thuận gần nhất
+                {tr('Hợp đồng thuê đầu vào / Thỏa thuận gần nhất', 'Master Leases / Latest Agreements')}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                     <tr>
-                      <th className="text-left px-4 py-2.5">Mã HĐ</th>
-                      <th className="text-left px-4 py-2.5">Bất động sản</th>
-                      <th className="text-right px-4 py-2.5">Giá thuê/tháng</th>
-                      <th className="text-right px-4 py-2.5">Tiền cọc</th>
-                      <th className="text-left px-4 py-2.5">Hiệu lực</th>
-                      <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
-                      <th className="text-right px-4 py-2.5">PDF</th>
+                      <th className="text-left px-4 py-2.5">{tr('Mã HĐ', 'Contract Code')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Bất động sản', 'Property')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Giá thuê/tháng', 'Monthly Rent')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Tiền cọc', 'Deposit')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Hiệu lực', 'Effective Period')}</th>
+                      <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
+                      <th className="text-right px-4 py-2.5">{tr('Xuất PDF', 'PDF')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -169,7 +173,7 @@ export default function OwnerPortalPage({
                               }
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-[11px] font-semibold text-[#102A43] hover:bg-[#F5F7FA] cursor-pointer"
                             >
-                              <Download className="w-3 h-3" /> PDF
+                              <Download className="w-3 h-3" /> {tr('Tải PDF', 'PDF')}
                             </button>
                           </td>
                         </tr>
@@ -178,7 +182,7 @@ export default function OwnerPortalPage({
                     {scope.masterLeases.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-4 py-8 text-center text-sm text-[#64748B]">
-                          {lang === 'en' ? 'No master leases yet.' : 'Chưa có hợp đồng thuê đầu vào nào.'}
+                          {tr('Chưa có hợp đồng thuê đầu vào nào.', 'No master leases yet.')}
                         </td>
                       </tr>
                     )}
@@ -192,17 +196,17 @@ export default function OwnerPortalPage({
         {tab === 'properties' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] font-semibold text-sm text-[#102A43]">
-              Danh sách bất động sản thuộc quyền sở hữu
+              {tr('Danh sách bất động sản thuộc quyền sở hữu', 'Owned Properties')}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Tòa nhà</th>
-                    <th className="text-left px-4 py-2.5">Địa chỉ</th>
-                    <th className="text-right px-4 py-2.5">Số phòng</th>
-                    <th className="text-right px-4 py-2.5">Tỷ lệ sở hữu</th>
-                    <th className="text-left px-4 py-2.5">Quyền xem LN Operator</th>
+                    <th className="text-left px-4 py-2.5">{tr('Tòa nhà', 'Building')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Địa chỉ', 'Address')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Số phòng', 'Rooms')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Tỷ lệ sở hữu', 'Ownership Share')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Quyền xem lợi nhuận vận hành', 'Operator Profit Visibility')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -218,9 +222,13 @@ export default function OwnerPortalPage({
                         <td className="px-4 py-2.5 text-right tabular-nums font-semibold">{share}%</td>
                         <td className="px-4 py-2.5 text-xs">
                           {canProfit ? (
-                            <span className="text-[#007F64] font-medium">Theo thỏa thuận chia sẻ / quản lý</span>
+                            <span className="text-[#007F64] font-medium">
+                              {tr('Theo thỏa thuận chia sẻ / quản lý', 'Per revenue-share / management agreement')}
+                            </span>
                           ) : (
-                            <span className="text-[#64748B]">Ẩn (HĐ thuê cố định)</span>
+                            <span className="text-[#64748B]">
+                              {tr('Ẩn (hợp đồng thuê cố định)', 'Hidden (fixed master lease)')}
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -235,14 +243,16 @@ export default function OwnerPortalPage({
         {tab === 'agreements' && (
           <div className="space-y-4">
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-              <h2 className="font-semibold text-sm text-[#102A43] mb-3">Thỏa thuận quản lý tài sản ({scope.managementAgreements.length})</h2>
+              <h2 className="font-semibold text-sm text-[#102A43] mb-3">
+                {tr(`Thỏa thuận quản lý tài sản (${scope.managementAgreements.length})`, `Property Management Agreements (${scope.managementAgreements.length})`)}
+              </h2>
               {scope.managementAgreements.length === 0 ? (
-                <p className="text-xs text-[#64748B]">Không có thỏa thuận quản lý nào.</p>
+                <p className="text-xs text-[#64748B]">{tr('Không có thỏa thuận quản lý nào.', 'No management agreements.')}</p>
               ) : (
                 <div className="space-y-2 text-xs">
                   {scope.managementAgreements.map((m) => (
                     <div key={m.id} className="flex flex-wrap justify-between gap-2 p-3 rounded-lg bg-[#F5F7FA]">
-                      <span className="font-semibold text-[#102A43]">{m.agreementCode} · {m.feeType}</span>
+                      <span className="font-semibold text-[#102A43]">{m.agreementCode} · {getManagementFeeTypeLabel(m.feeType, lang)}</span>
                       <span>{m.feeType === 'FIXED_MONTHLY' ? fmt(m.feeFixedMonthly) : `${m.feePercentage}%`} · {fmtDate(m.startDate)} → {fmtDate(m.endDate)}</span>
                     </div>
                   ))}
@@ -250,15 +260,22 @@ export default function OwnerPortalPage({
               )}
             </div>
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-              <h2 className="font-semibold text-sm text-[#102A43] mb-3">Thỏa thuận chia sẻ doanh thu ({scope.revenueShareAgreements.length})</h2>
+              <h2 className="font-semibold text-sm text-[#102A43] mb-3">
+                {tr(`Thỏa thuận chia sẻ doanh thu (${scope.revenueShareAgreements.length})`, `Revenue Sharing Agreements (${scope.revenueShareAgreements.length})`)}
+              </h2>
               {scope.revenueShareAgreements.length === 0 ? (
-                <p className="text-xs text-[#64748B]">Không có thỏa thuận chia sẻ doanh thu nào.</p>
+                <p className="text-xs text-[#64748B]">{tr('Không có thỏa thuận chia sẻ doanh thu nào.', 'No revenue sharing agreements.')}</p>
               ) : (
                 <div className="space-y-2 text-xs">
                   {scope.revenueShareAgreements.map((r) => (
                     <div key={r.id} className="flex flex-wrap justify-between gap-2 p-3 rounded-lg bg-[#F5F7FA]">
-                      <span className="font-semibold text-[#102A43]">{r.agreementCode} · {r.revenueBasis}</span>
-                      <span>Chủ sở hữu {r.ownerSharePercent}% / Operator {r.operatorSharePercent}%</span>
+                      <span className="font-semibold text-[#102A43]">{r.agreementCode} · {getRevenueBasisLabel(r.revenueBasis, lang)}</span>
+                      <span>
+                        {tr(
+                          `Chủ sở hữu ${r.ownerSharePercent}% / Đơn vị vận hành ${r.operatorSharePercent}%`,
+                          `Owner ${r.ownerSharePercent}% / Operator ${r.operatorSharePercent}%`
+                        )}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -270,19 +287,21 @@ export default function OwnerPortalPage({
         {tab === 'payments' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] flex items-center justify-between">
-              <span className="font-semibold text-sm text-[#102A43]">Lịch thanh toán từ Operator</span>
-              <span className="text-xs text-[#64748B]">Chưa nhận: <strong className="text-[#FF6846]">{fmt(scope.outstandingAmount)}</strong></span>
+              <span className="font-semibold text-sm text-[#102A43]">{tr('Lịch thanh toán từ đơn vị vận hành', 'Operator Payment Schedule')}</span>
+              <span className="text-xs text-[#64748B]">
+                {tr('Chưa nhận:', 'Outstanding:')} <strong className="text-[#FF6846]">{fmt(scope.outstandingAmount)}</strong>
+              </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Mã khoản</th>
-                    <th className="text-left px-4 py-2.5">Kỳ</th>
-                    <th className="text-left px-4 py-2.5">Hạn trả</th>
-                    <th className="text-right px-4 py-2.5">Phải nhận</th>
-                    <th className="text-right px-4 py-2.5">Đã nhận</th>
-                    <th className="text-left px-4 py-2.5">Trạng thái</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mã khoản', 'Payable Code')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Kỳ', 'Period')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Hạn trả', 'Due Date')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Phải nhận', 'Receivable')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Đã nhận', 'Received')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -293,11 +312,11 @@ export default function OwnerPortalPage({
                       <td className="px-4 py-2.5 text-xs">{fmtDate(p.dueDate)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{fmt(p.originalAmount)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#007F64]">{fmt(p.paidAmount)}</td>
-                      <td className="px-4 py-2.5 text-xs font-semibold">{p.paymentStatus}</td>
+                      <td className="px-4 py-2.5 text-xs font-semibold">{getRoomStatusLabel(p.paymentStatus, lang)}</td>
                     </tr>
                   ))}
                   {scope.ownerPayables.length === 0 && (
-                    <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-[#64748B]">Chưa có lịch thanh toán nào.</td></tr>
+                    <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-[#64748B]">{tr('Chưa có lịch thanh toán nào.', 'No payment schedule yet.')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -308,20 +327,20 @@ export default function OwnerPortalPage({
         {tab === 'settlements' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E2E8F0] font-semibold text-sm text-[#102A43]">
-              Kỳ đối soát doanh thu & chi phí (chỉ áp dụng khi có thỏa thuận chia sẻ / quản lý)
+              {tr('Kỳ đối soát doanh thu & chi phí (chỉ áp dụng khi có thỏa thuận chia sẻ / quản lý)', 'Revenue & Expense Settlements (revenue-share / management agreements only)')}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#F5F7FA] text-[#64748B] text-xs">
                   <tr>
-                    <th className="text-left px-4 py-2.5">Mã đối soát</th>
-                    <th className="text-left px-4 py-2.5">Kỳ</th>
-                    <th className="text-right px-4 py-2.5">Doanh thu đủ ĐK</th>
-                    <th className="text-right px-4 py-2.5">Chi phí hợp lệ</th>
-                    <th className="text-right px-4 py-2.5">Cọc loại trừ</th>
-                    <th className="text-right px-4 py-2.5">Phần chủ sở hữu</th>
-                    <th className="text-left px-4 py-2.5">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
-                    <th className="text-right px-4 py-2.5">PDF</th>
+                    <th className="text-left px-4 py-2.5">{tr('Mã đối soát', 'Statement Code')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Kỳ', 'Period')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Doanh thu đủ ĐK', 'Eligible Revenue')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Chi phí hợp lệ', 'Eligible Expenses')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Cọc loại trừ', 'Deposits Excluded')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Phần chủ sở hữu', 'Owner Share')}</th>
+                    <th className="text-left px-4 py-2.5">{tr('Trạng thái', 'Status')}</th>
+                    <th className="text-right px-4 py-2.5">{tr('Xuất PDF', 'PDF')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
@@ -335,7 +354,9 @@ export default function OwnerPortalPage({
                         <td className="px-4 py-2.5 text-right tabular-nums">{fmt(s.eligibleExpenses)}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-[#64748B]">{fmt(s.depositsExcluded)}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums font-bold text-[#007F64]">{fmt(s.ownerAmount)}</td>
-                        <td className="px-4 py-2.5 text-xs font-semibold">{s.status}{s.isFrozen ? (lang === 'en' ? ' (Frozen)' : ' (Đã khóa)') : ''}</td>
+                        <td className="px-4 py-2.5 text-xs font-semibold">
+                          {getRoomStatusLabel(s.status, lang)}{s.isFrozen ? tr(' (Đã khóa)', ' (Frozen)') : ''}
+                        </td>
                         <td className="px-4 py-2.5 text-right">
                           <button
                             type="button"
@@ -349,14 +370,14 @@ export default function OwnerPortalPage({
                             }
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] text-[11px] font-semibold text-[#102A43] hover:bg-[#F5F7FA] cursor-pointer"
                           >
-                            <Download className="w-3 h-3" /> PDF
+                            <Download className="w-3 h-3" /> {tr('Tải PDF', 'PDF')}
                           </button>
                         </td>
                       </tr>
                     );
                   })}
                   {scope.settlements.length === 0 && (
-                    <tr><td colSpan={8} className="px-4 py-8 text-center text-sm text-[#64748B]">{lang === 'en' ? 'No settlement statements yet.' : 'Chưa có kỳ đối soát nào.'}</td></tr>
+                    <tr><td colSpan={8} className="px-4 py-8 text-center text-sm text-[#64748B]">{tr('Chưa có kỳ đối soát nào.', 'No settlement statements yet.')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -366,7 +387,10 @@ export default function OwnerPortalPage({
 
         {tab === 'documents' && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-sm text-[#64748B]">
-            Kho lưu trữ hợp đồng & biên bản Demo ({scope.documents.length} tài liệu). Mọi bản ký trong Demo đều mang nhãn <code className="bg-[#F5F7FA] px-1.5 py-0.5 rounded text-[#102A43]">DEMO_DRAFT</code> và chưa có giá trị pháp lý.
+            {tr(
+              `Kho lưu trữ hợp đồng & biên bản mẫu (${scope.documents.length} tài liệu). Mọi bản ký trong chế độ mẫu đều mang nhãn "${getRoomStatusLabel('DEMO_DRAFT', lang)}" và chưa có giá trị pháp lý.`,
+              `Sample contract & statement vault (${scope.documents.length} documents). All demo signatures are marked "${getRoomStatusLabel('DEMO_DRAFT', lang)}" and carry no legal effect.`
+            )}
           </div>
         )}
       </div>

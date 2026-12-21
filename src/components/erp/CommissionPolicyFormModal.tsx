@@ -2,6 +2,11 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { CommissionPolicy, CommissionType } from '../../types/domain';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  getCalculationBasisLabel,
+  getCommissionTypeLabel,
+  getScopeTypeLabel,
+} from '../../i18n/labels';
 
 interface CommissionPolicyFormModalProps {
   existing?: CommissionPolicy | null;
@@ -10,16 +15,31 @@ interface CommissionPolicyFormModalProps {
   onSave: (policy: CommissionPolicy, isEdit: boolean) => void;
 }
 
-const COMMISSION_TYPES: Array<{ value: CommissionType; label: string }> = [
-  { value: 'COM01_FIXED', label: 'COM01 — Fixed Amount' },
-  { value: 'COM02_PERCENT_FIRST_MONTH', label: 'COM02 — % First Month Rent' },
-  { value: 'COM03_PERCENT_CONTRACT_VALUE', label: 'COM03 — % Total Contract Value' },
-  { value: 'COM04_PERCENT_COLLECTION', label: 'COM04 — % Actual Collection' },
-  { value: 'COM05_TIERED', label: 'COM05 — Tiered' },
-  { value: 'COM06_DURATION_BASED', label: 'COM06 — Duration Based' },
-  { value: 'COM08_VACANCY_DURATION_BONUS', label: 'COM08 — Vacancy Duration Bonus' },
-  { value: 'COM09_RENEWAL', label: 'COM09 — Renewal' },
-  { value: 'COM12_CAMPAIGN_BONUS', label: 'COM12 — Campaign Bonus' },
+const COMMISSION_TYPE_VALUES: CommissionType[] = [
+  'COM01_FIXED',
+  'COM02_PERCENT_FIRST_MONTH',
+  'COM03_PERCENT_CONTRACT_VALUE',
+  'COM04_PERCENT_COLLECTION',
+  'COM05_TIERED',
+  'COM06_DURATION_BASED',
+  'COM08_VACANCY_DURATION_BONUS',
+  'COM09_RENEWAL',
+  'COM12_CAMPAIGN_BONUS',
+];
+
+const SCOPE_VALUES: CommissionPolicy['scopeType'][] = [
+  'ORGANIZATION',
+  'AGENCY',
+  'BROKER',
+  'BUILDING',
+  'CAMPAIGN',
+];
+
+const BASIS_VALUES: CommissionPolicy['calculationBasis'][] = [
+  'FIRST_MONTH_RENT',
+  'CONTRACT_VALUE',
+  'ACTUAL_COLLECTION',
+  'FIXED',
 ];
 
 export function CommissionPolicyFormModal({
@@ -28,7 +48,7 @@ export function CommissionPolicyFormModal({
   onClose,
   onSave,
 }: CommissionPolicyFormModalProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [policyCode, setPolicyCode] = useState(existing?.policyCode || `CPOL-${String(Date.now()).slice(-4)}`);
   const [name, setName] = useState(existing?.name || '');
   const [scopeType, setScopeType] = useState<CommissionPolicy['scopeType']>(existing?.scopeType || 'ORGANIZATION');
@@ -111,7 +131,7 @@ export function CommissionPolicyFormModal({
                 : tr('Tạo chính sách hoa hồng mới', 'Create Commission Policy')}
             </h2>
             <p className="text-xs text-[#64748B]">
-              {tr('Các bản ghi hoa hồng đã chốt (frozen snapshot) sẽ không bị thay đổi.', 'Frozen commission snapshots are never altered by policy edits.')}
+              {tr('Các bản ghi hoa hồng đã chốt sẽ không bị thay đổi khi sửa chính sách.', 'Frozen commission snapshots are never altered by policy edits.')}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-[#F5F7FA] cursor-pointer">
@@ -134,11 +154,9 @@ export function CommissionPolicyFormModal({
             <label className="space-y-1 text-xs font-medium text-[#334155]">
               <span>{tr('Phạm vi áp dụng', 'Scope')}</span>
               <select value={scopeType} onChange={(e) => setScopeType(e.target.value as CommissionPolicy['scopeType'])} className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm">
-                <option value="ORGANIZATION">ORGANIZATION</option>
-                <option value="AGENCY">AGENCY</option>
-                <option value="BROKER">BROKER</option>
-                <option value="BUILDING">BUILDING</option>
-                <option value="CAMPAIGN">CAMPAIGN</option>
+                {SCOPE_VALUES.map((sv) => (
+                  <option key={sv} value={sv}>{getScopeTypeLabel(sv, lang)}</option>
+                ))}
               </select>
             </label>
           </div>
@@ -157,18 +175,17 @@ export function CommissionPolicyFormModal({
             <label className="space-y-1 text-xs font-medium text-[#334155]">
               <span>{tr('Mô hình tính', 'Commission Model')}</span>
               <select value={commissionType} onChange={(e) => setCommissionType(e.target.value as CommissionType)} className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm">
-                {COMMISSION_TYPES.map((ct) => (
-                  <option key={ct.value} value={ct.value}>{ct.label}</option>
+                {COMMISSION_TYPE_VALUES.map((ct) => (
+                  <option key={ct} value={ct}>{getCommissionTypeLabel(ct, lang)}</option>
                 ))}
               </select>
             </label>
             <label className="space-y-1 text-xs font-medium text-[#334155]">
               <span>{tr('Cơ sở tính', 'Calculation Basis')}</span>
               <select value={calculationBasis} onChange={(e) => setCalculationBasis(e.target.value as CommissionPolicy['calculationBasis'])} className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm">
-                <option value="FIRST_MONTH_RENT">FIRST_MONTH_RENT</option>
-                <option value="CONTRACT_VALUE">CONTRACT_VALUE</option>
-                <option value="ACTUAL_COLLECTION">ACTUAL_COLLECTION</option>
-                <option value="FIXED">FIXED</option>
+                {BASIS_VALUES.map((b) => (
+                  <option key={b} value={b}>{getCalculationBasisLabel(b, lang)}</option>
+                ))}
               </select>
             </label>
           </div>

@@ -20,6 +20,14 @@ import type { RoomStatus, TicketStatus } from '../types/saas';
 import type { AppointmentStatus, Room } from '../types/domain';
 import { DemoAccountSwitcher } from './DemoAccountSwitcher';
 import { useLanguage } from '../contexts/LanguageContext';
+import {
+  getAppointmentStatusLabel,
+  getInvoiceStatusLabel,
+  getRoomStatusLabel,
+  getTicketCategoryLabel,
+  getTicketPriorityLabel,
+  getTicketStatusLabel,
+} from '../i18n/labels';
 
 type HostTab = 'overview' | 'rooms' | 'bookings' | 'contracts' | 'invoices' | 'maintenance';
 
@@ -30,7 +38,7 @@ export function HostPortalPage({
   onOpenAdmin: () => void;
   onOpenERP?: (section?: string) => void;
 }) {
-  const { lang, t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const {
     db,
     currentUser,
@@ -174,7 +182,7 @@ export function HostPortalPage({
     return ['10/2026', '11/2026', '12/2026'].map((period) => {
       const list = db.invoices.filter((i) => roomIds.has(i.roomId) && i.period === period);
       return {
-        label: `T${period.slice(0, 2)}`,
+        label: lang === 'en' ? `M${period.slice(0, 2)}` : `T${period.slice(0, 2)}`,
         billed: list.reduce((s, i) => s + i.totalAmount, 0),
         collected: list.reduce((s, i) => s + i.paidAmount, 0),
       };
@@ -195,7 +203,7 @@ export function HostPortalPage({
       baseRent: Number(newRoomRent) || 3500000,
     });
     if (!res.ok) {
-      setRoomError(res.error || 'Không thể thêm phòng.');
+      setRoomError(res.error || tr('Không thể thêm phòng.', 'Unable to add room.'));
       return;
     }
     setRoomError('');
@@ -207,7 +215,7 @@ export function HostPortalPage({
     e.preventDefault();
     const targetRoom = rooms.find((r) => r.id === ctrRoomId);
     if (!targetRoom) {
-      setCtrError('Vui lòng chọn phòng còn trống.');
+      setCtrError(tr('Vui lòng chọn phòng còn trống.', 'Please select an available room.'));
       return;
     }
     const res = activateContract({
@@ -220,7 +228,7 @@ export function HostPortalPage({
       endDate: ctrEnd,
     });
     if (!res.ok) {
-      setCtrError(res.error || 'Không thể tạo hợp đồng.');
+      setCtrError(res.error || tr('Không thể tạo hợp đồng.', 'Unable to create contract.'));
       return;
     }
     setCtrError('');
@@ -246,7 +254,7 @@ export function HostPortalPage({
       isMeterReplacement: isReplacement,
     });
     if (!res.ok) {
-      setMeterError(res.error || 'Chỉ số không hợp lệ.');
+      setMeterError(res.error || tr('Chỉ số không hợp lệ.', 'Invalid meter reading.'));
       return;
     }
     setMeterError('');
@@ -258,7 +266,7 @@ export function HostPortalPage({
     const amount = raw !== undefined && raw.trim() !== '' ? Number(raw) : defaultAmount;
     const res = recordPayment({ invoiceId, amount, method: 'BANK_TRANSFER' });
     if (!res.ok) {
-      setPaymentError(res.error || 'Số tiền thanh toán không hợp lệ.');
+      setPaymentError(res.error || tr('Số tiền thanh toán không hợp lệ.', 'Invalid payment amount.'));
       return;
     }
     setPaymentError('');
@@ -348,42 +356,48 @@ export function HostPortalPage({
         {/* Live KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5">
-            <div className="text-xs text-[#64748B]">Tỷ lệ lấp đầy</div>
+            <div className="text-xs text-[#64748B]">{tr('Tỷ lệ lấp đầy', 'Occupancy Rate')}</div>
             <div className="mt-1.5 font-display text-2xl font-bold text-[#0F172A] tabular-nums">
               {kpis.occupancyRate}%
             </div>
             <div className="mt-1 text-xs text-[#64748B] tabular-nums">
-              {kpis.occupied}/{kpis.totalRooms} đang thuê · {kpis.availableRooms.length} trống
+              {tr(
+                `${kpis.occupied}/${kpis.totalRooms} đang thuê · ${kpis.availableRooms.length} trống`,
+                `${kpis.occupied}/${kpis.totalRooms} occupied · ${kpis.availableRooms.length} vacant`
+              )}
             </div>
           </div>
 
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5">
-            <div className="text-xs text-[#64748B]">Thực thu kỳ {invoicePeriod}</div>
+            <div className="text-xs text-[#64748B]">{tr(`Thực thu kỳ ${invoicePeriod}`, `Collected (${invoicePeriod})`)}</div>
             <div className="mt-1.5 font-display text-xl sm:text-2xl font-bold text-emerald-700 tabular-nums">
               {formatVND(kpis.totalCollected)}
             </div>
             <div className="mt-1 text-xs text-[#64748B] tabular-nums">
-              Lập hóa đơn: {formatVND(kpis.totalBilled)}
+              {tr(`Lập hóa đơn: ${formatVND(kpis.totalBilled)}`, `Billed: ${formatVND(kpis.totalBilled)}`)}
             </div>
           </div>
 
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5">
-            <div className="text-xs text-[#64748B]">Công nợ chưa thu</div>
+            <div className="text-xs text-[#64748B]">{tr('Công nợ chưa thu', 'Outstanding Balance')}</div>
             <div className="mt-1.5 font-display text-xl sm:text-2xl font-bold text-[#F25C05] tabular-nums">
               {formatVND(kpis.outstandingDebt)}
             </div>
             <div className="mt-1 text-xs text-[#64748B] tabular-nums">
-              {invoices.filter((i) => i.status !== 'PAID').length} hóa đơn cần theo dõi
+              {tr(
+                `${invoices.filter((i) => i.status !== 'PAID').length} hóa đơn cần theo dõi`,
+                `${invoices.filter((i) => i.status !== 'PAID').length} invoice(s) to follow up`
+              )}
             </div>
           </div>
 
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 sm:p-5">
-            <div className="text-xs text-[#64748B]">Tiền cọc đang giữ (riêng)</div>
+            <div className="text-xs text-[#64748B]">{tr('Tiền cọc đang giữ (riêng)', 'Security Deposits Held')}</div>
             <div className="mt-1.5 font-display text-xl sm:text-2xl font-bold text-[#0057C2] tabular-nums">
               {formatVND(kpis.depositsHeld)}
             </div>
             <div className="mt-1 text-xs text-[#64748B]">
-              Tách biệt khỏi doanh thu thuê
+              {tr('Tách biệt khỏi doanh thu thuê', 'Excluded from rental revenue')}
             </div>
           </div>
         </div>
@@ -395,9 +409,11 @@ export function HostPortalPage({
               <div className="flex items-center justify-between gap-4 mb-6">
                 <div>
                   <h2 className="font-display text-lg font-bold text-[#0F172A]">
-                    Lập hóa đơn & thực thu 3 kỳ gần nhất
+                    {tr('Lập hóa đơn & thực thu 3 kỳ gần nhất', 'Billed vs. Collected (Last 3 Periods)')}
                   </h2>
-                  <p className="text-xs text-[#64748B] mt-0.5">Tính trực tiếp từ hóa đơn & sổ thanh toán hiện tại</p>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    {tr('Tính trực tiếp từ hóa đơn & sổ thanh toán hiện tại', 'Calculated live from invoices & payment ledger')}
+                  </p>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-6 items-end h-48">
@@ -407,12 +423,12 @@ export function HostPortalPage({
                       <div
                         className="w-7 sm:w-9 bg-[#CBD5E1] rounded-t"
                         style={{ height: `${Math.max(4, Math.round((row.billed / maxChartVal) * 100))}%` }}
-                        title={`Lập hóa đơn: ${formatVND(row.billed)}`}
+                        title={tr(`Lập hóa đơn: ${formatVND(row.billed)}`, `Billed: ${formatVND(row.billed)}`)}
                       />
                       <div
                         className="w-7 sm:w-9 bg-[#0057C2] rounded-t"
                         style={{ height: `${Math.max(4, Math.round((row.collected / maxChartVal) * 100))}%` }}
-                        title={`Thực thu: ${formatVND(row.collected)}`}
+                        title={tr(`Thực thu: ${formatVND(row.collected)}`, `Collected: ${formatVND(row.collected)}`)}
                       />
                     </div>
                     <span className="text-xs font-medium text-[#475569] tabular-nums">{row.label}</span>
@@ -422,58 +438,58 @@ export function HostPortalPage({
             </section>
 
             <section className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
-              <h2 className="font-display text-lg font-bold text-[#0F172A]">Việc cần xử lý</h2>
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Việc cần xử lý', 'Action Items')}</h2>
               <div className="divide-y divide-[#F1F5F9] text-sm">
                 <div className="py-3 flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-medium text-[#0F172A]">Phòng trống cần xác nhận lại</div>
-                    <div className="text-xs text-[#64748B]">Quá 72 giờ sẽ giảm thứ hạng / quá 7 ngày sẽ tạm ẩn</div>
+                    <div className="font-medium text-[#0F172A]">{tr('Phòng trống cần xác nhận lại', 'Vacant rooms to reconfirm')}</div>
+                    <div className="text-xs text-[#64748B]">{tr('Quá 72 giờ sẽ giảm thứ hạng / quá 7 ngày sẽ tạm ẩn', 'Over 72h lowers ranking / over 7d hides listing')}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setTab('rooms')}
                     className="text-xs font-semibold text-[#F25C05] hover:underline tabular-nums cursor-pointer"
                   >
-                    {kpis.availableNeedingConfirm.length} phòng
+                    {tr(`${kpis.availableNeedingConfirm.length} phòng`, `${kpis.availableNeedingConfirm.length} rooms`)}
                   </button>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-medium text-[#0F172A]">Lịch xem phòng chờ duyệt</div>
-                    <div className="text-xs text-[#64748B]">Xác nhận hoặc đổi giờ cho khách tìm phòng</div>
+                    <div className="font-medium text-[#0F172A]">{tr('Lịch xem phòng chờ duyệt', 'Pending viewing requests')}</div>
+                    <div className="text-xs text-[#64748B]">{tr('Xác nhận hoặc đổi giờ cho khách tìm phòng', 'Confirm or reschedule for renters')}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setTab('bookings')}
                     className="text-xs font-semibold text-[#0057C2] hover:underline tabular-nums cursor-pointer"
                   >
-                    {kpis.pendingBookings} lịch
+                    {tr(`${kpis.pendingBookings} lịch`, `${kpis.pendingBookings} pending`)}
                   </button>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-medium text-[#0F172A]">Hợp đồng sắp hết hạn</div>
-                    <div className="text-xs text-[#64748B]">Liên hệ gia hạn hoặc chuẩn bị thanh lý</div>
+                    <div className="font-medium text-[#0F172A]">{tr('Hợp đồng sắp hết hạn', 'Expiring contracts')}</div>
+                    <div className="text-xs text-[#64748B]">{tr('Liên hệ gia hạn hoặc chuẩn bị thanh lý', 'Follow up to renew or prepare checkout')}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setTab('contracts')}
                     className="text-xs font-semibold text-[#0057C2] hover:underline tabular-nums cursor-pointer"
                   >
-                    {kpis.expiringContracts} hợp đồng
+                    {tr(`${kpis.expiringContracts} hợp đồng`, `${kpis.expiringContracts} leases`)}
                   </button>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-medium text-[#0F172A]">Yêu cầu bảo trì đang mở</div>
-                    <div className="text-xs text-[#64748B]">Đồng bộ trực tiếp từ cổng cư dân</div>
+                    <div className="font-medium text-[#0F172A]">{tr('Yêu cầu bảo trì đang mở', 'Open maintenance tickets')}</div>
+                    <div className="text-xs text-[#64748B]">{tr('Đồng bộ trực tiếp từ cổng cư dân', 'Synced directly from Resident Portal')}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setTab('maintenance')}
                     className="text-xs font-semibold text-[#F25C05] hover:underline tabular-nums cursor-pointer"
                   >
-                    {kpis.openTickets} yêu cầu
+                    {tr(`${kpis.openTickets} yêu cầu`, `${kpis.openTickets} tickets`)}
                   </button>
                 </div>
               </div>
@@ -492,7 +508,10 @@ export function HostPortalPage({
                   className="h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  Xác nhận hàng loạt phòng trống ({kpis.availableRooms.length})
+                  {tr(
+                    `Xác nhận hàng loạt phòng trống (${kpis.availableRooms.length})`,
+                    `Confirm all vacant rooms (${kpis.availableRooms.length})`
+                  )}
                 </button>
               </div>
               <button
@@ -501,7 +520,7 @@ export function HostPortalPage({
                 className="h-10 px-4 rounded-lg bg-[#0057C2] hover:bg-[#004299] text-white text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                Thêm phòng mới
+                {tr('Thêm phòng mới', 'Add Room')}
               </button>
             </div>
 
@@ -511,23 +530,23 @@ export function HostPortalPage({
                 className="bg-white border border-[#E2E8F0] rounded-xl p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
               >
                 <div>
-                  <label htmlFor="rm-code" className="block text-xs font-medium text-[#475569] mb-1">Mã phòng *</label>
+                  <label htmlFor="rm-code" className="block text-xs font-medium text-[#475569] mb-1">{tr('Mã phòng *', 'Room code *')}</label>
                   <input id="rm-code" type="text" value={newRoomCode} onChange={(e) => setNewRoomCode(e.target.value)} placeholder="P.501" className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm" />
                 </div>
                 <div>
-                  <label htmlFor="rm-floor" className="block text-xs font-medium text-[#475569] mb-1">Tầng</label>
+                  <label htmlFor="rm-floor" className="block text-xs font-medium text-[#475569] mb-1">{tr('Tầng', 'Floor')}</label>
                   <input id="rm-floor" type="number" min={1} value={newRoomFloor} onChange={(e) => setNewRoomFloor(e.target.value)} className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm tabular-nums" />
                 </div>
                 <div>
-                  <label htmlFor="rm-area" className="block text-xs font-medium text-[#475569] mb-1">Diện tích (m²)</label>
+                  <label htmlFor="rm-area" className="block text-xs font-medium text-[#475569] mb-1">{tr('Diện tích (m²)', 'Area (m²)')}</label>
                   <input id="rm-area" type="number" min={8} value={newRoomArea} onChange={(e) => setNewRoomArea(e.target.value)} className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm tabular-nums" />
                 </div>
                 <div>
-                  <label htmlFor="rm-rent" className="block text-xs font-medium text-[#475569] mb-1">Giá thuê (đ)</label>
+                  <label htmlFor="rm-rent" className="block text-xs font-medium text-[#475569] mb-1">{tr('Giá thuê (₫)', 'Monthly rent (₫)')}</label>
                   <input id="rm-rent" type="number" step={100000} value={newRoomRent} onChange={(e) => setNewRoomRent(e.target.value)} className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm tabular-nums" />
                 </div>
                 <button type="submit" className="h-10 rounded-lg bg-[#F25C05] hover:bg-[#D44E00] text-white text-sm font-semibold cursor-pointer">
-                  Lưu phòng
+                  {tr('Lưu phòng', 'Save Room')}
                 </button>
                 {roomError && <p className="sm:col-span-5 text-xs text-red-600">{roomError}</p>}
               </form>
@@ -549,7 +568,7 @@ export function HostPortalPage({
                         <div className="text-xs text-[#64748B] truncate max-w-[140px]">{bld?.name}</div>
                       </div>
                       <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border whitespace-nowrap ${statusMeta.className}`}>
-                        {statusMeta.label}
+                        {getRoomStatusLabel(room.status, lang)}
                       </span>
                     </div>
 
@@ -571,12 +590,14 @@ export function HostPortalPage({
                             }}
                             className="h-8 px-2.5 rounded bg-[#0057C2] text-white text-xs font-semibold cursor-pointer"
                           >
-                            Lưu
+                            {tr('Lưu', 'Save')}
                           </button>
                         </div>
                       ) : (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#0057C2] tabular-nums">{formatVND(room.baseRent)}/th</span>
+                          <span className="font-semibold text-[#0057C2] tabular-nums">
+                            {formatVND(room.baseRent)}{tr('/th', '/mo')}
+                          </span>
                           <button
                             type="button"
                             onClick={() => {
@@ -585,19 +606,25 @@ export function HostPortalPage({
                             }}
                             className="text-[11px] text-[#64748B] hover:text-[#0057C2] underline cursor-pointer"
                           >
-                            Sửa giá
+                            {tr('Sửa giá', 'Edit price')}
                           </button>
                         </div>
                       )}
                       <div className="text-xs text-[#64748B] tabular-nums">
-                        {room.area} m² · Tầng {room.floor}
+                        {room.area} m² · {tr(`Tầng ${room.floor}`, `Floor ${room.floor}`)}
                       </div>
                       <div className={`text-[11px] ${avail.isStaleHidden ? 'text-red-600 font-semibold' : avail.isAgeing ? 'text-amber-700 font-medium' : 'text-[#64748B]'}`}>
-                        {avail.badgeLabel}
+                        {lang === 'en'
+                          ? avail.isStaleHidden
+                            ? `Hidden (>7d unconfirmed)`
+                            : avail.isAgeing
+                              ? `Confirm soon (${Math.round(avail.hoursSinceConfirmed)}h ago)`
+                              : `Confirmed ${Math.max(0, Math.round(avail.hoursSinceConfirmed))}h ago`
+                          : avail.badgeLabel}
                       </div>
                       {activeCtr && (
                         <div className="text-xs text-[#334155] truncate">
-                          Khách: <span className="font-medium">{activeCtr.tenantName}</span>
+                          {tr('Khách:', 'Tenant:')} <span className="font-medium">{activeCtr.tenantName}</span>
                         </div>
                       )}
                     </div>
@@ -606,14 +633,14 @@ export function HostPortalPage({
                       <select
                         value={room.status}
                         onChange={(e) => updateRoomStatus(room.id, e.target.value as RoomStatus)}
-                        aria-label={`Trạng thái phòng ${room.code}`}
+                        aria-label={tr(`Trạng thái phòng ${room.code}`, `Status for room ${room.code}`)}
                         className="w-full h-9 px-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer"
                       >
-                        <option value="AVAILABLE">Còn trống</option>
-                        <option value="AVAILABLE_SOON">Sắp trống</option>
-                        <option value="RESERVED">Đang giữ chỗ</option>
-                        <option value="OCCUPIED">Đang thuê</option>
-                        <option value="MAINTENANCE">Bảo trì</option>
+                        <option value="AVAILABLE">{getRoomStatusLabel('AVAILABLE', lang)}</option>
+                        <option value="AVAILABLE_SOON">{getRoomStatusLabel('AVAILABLE_SOON', lang)}</option>
+                        <option value="RESERVED">{getRoomStatusLabel('RESERVED', lang)}</option>
+                        <option value="OCCUPIED">{getRoomStatusLabel('OCCUPIED', lang)}</option>
+                        <option value="MAINTENANCE">{getRoomStatusLabel('MAINTENANCE', lang)}</option>
                       </select>
                       {room.status === 'AVAILABLE' && (
                         <button
@@ -622,7 +649,7 @@ export function HostPortalPage({
                           className="w-full h-8 rounded-lg bg-[#EEF4FC] hover:bg-[#DBEAFE] text-[#0057C2] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Xác nhận còn trống
+                          {tr('Xác nhận còn trống', 'Confirm available')}
                         </button>
                       )}
                     </div>
@@ -637,8 +664,10 @@ export function HostPortalPage({
         {tab === 'bookings' && (
           <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
             <div className="p-5 border-b border-[#E2E8F0]">
-              <h2 className="font-display text-lg font-bold text-[#0F172A]">Quản lý lịch xem phòng</h2>
-              <p className="text-xs text-[#64748B] mt-0.5">Mọi cập nhật trạng thái sẽ tự động gửi thông báo tới khách tìm phòng.</p>
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Quản lý lịch xem phòng', 'Viewing Appointments')}</h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                {tr('Mọi cập nhật trạng thái sẽ tự động gửi thông báo tới khách tìm phòng.', 'Status updates notify the renter automatically.')}
+              </p>
             </div>
             <div className="divide-y divide-[#F1F5F9]">
               {appointments.length > 0 ? appointments.map((apt) => (
@@ -646,26 +675,24 @@ export function HostPortalPage({
                   <div className="space-y-1">
                     <div className="font-semibold text-[#0F172A] text-sm">{apt.listingTitle}</div>
                     <div className="text-xs text-[#475569] tabular-nums">
-                      Khách: <strong>{apt.visitorName}</strong> ({apt.visitorPhone}) · {apt.date} · {apt.timeSlot}
+                      {tr('Khách:', 'Visitor:')} <strong>{apt.visitorName}</strong> ({apt.visitorPhone}) · {apt.date} · {apt.timeSlot}
                     </div>
-                    {apt.note && <div className="text-xs text-[#64748B]">Ghi chú: {apt.note}</div>}
+                    {apt.note && <div className="text-xs text-[#64748B]">{tr('Ghi chú:', 'Note:')} {apt.note}</div>}
                   </div>
                   <select
                     value={apt.status}
                     onChange={(e) => updateAppointmentStatus(apt.id, e.target.value as AppointmentStatus)}
                     className="h-9 px-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer"
                   >
-                    <option value="PENDING">Chờ xác nhận</option>
-                    <option value="CONFIRMED">Đã xác nhận</option>
-                    <option value="RESCHEDULED">Đề xuất đổi giờ</option>
-                    <option value="DECLINED">Từ chối</option>
-                    <option value="COMPLETED">Đã xem xong</option>
-                    <option value="NO_SHOW">Không đến xem</option>
-                    <option value="CANCELLED">Đã hủy</option>
+                    {(['PENDING', 'CONFIRMED', 'RESCHEDULED', 'DECLINED', 'COMPLETED', 'NO_SHOW', 'CANCELLED'] as AppointmentStatus[]).map((st) => (
+                      <option key={st} value={st}>{getAppointmentStatusLabel(st, lang)}</option>
+                    ))}
                   </select>
                 </div>
               )) : (
-                <div className="p-10 text-center text-xs text-[#64748B]">Chưa có lịch hẹn nào trong tổ chức của bạn.</div>
+                <div className="p-10 text-center text-xs text-[#64748B]">
+                  {tr('Chưa có lịch hẹn nào trong tổ chức của bạn.', 'No viewing appointments in your organization yet.')}
+                </div>
               )}
             </div>
           </section>
@@ -676,7 +703,10 @@ export function HostPortalPage({
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-[#64748B]">
-                Hệ thống chặn chồng lấn hợp đồng trên cùng phòng và tách riêng sổ tiền cọc khỏi doanh thu thuê.
+                {tr(
+                  'Hệ thống chặn chồng lấn hợp đồng trên cùng phòng và tách riêng sổ tiền cọc khỏi doanh thu thuê.',
+                  'Overlapping leases on the same room are blocked and deposits are tracked separately from rental revenue.'
+                )}
               </p>
               <button
                 type="button"
@@ -684,39 +714,39 @@ export function HostPortalPage({
                 className="h-10 px-4 rounded-lg bg-[#0057C2] hover:bg-[#004299] text-white text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                Tạo & kích hoạt hợp đồng
+                {tr('Tạo & kích hoạt hợp đồng', 'Create & Activate Contract')}
               </button>
             </div>
 
             {creatingContract && (
               <form onSubmit={handleCreateContractSubmit} className="bg-white border border-[#E2E8F0] rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Chọn phòng *</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Chọn phòng *', 'Select room *')}</label>
                   <select value={ctrRoomId} onChange={(e) => setCtrRoomId(e.target.value)} className="w-full h-10 px-2.5 border border-[#E2E8F0] rounded-lg text-sm">
-                    <option value="">-- Chọn phòng --</option>
+                    <option value="">{tr('-- Chọn phòng --', '-- Select room --')}</option>
                     {rooms.filter((r) => r.status === 'AVAILABLE' || r.status === 'RESERVED').map((r) => (
                       <option key={r.id} value={r.id}>{r.code} ({formatVND(r.baseRent)})</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Họ tên người thuê *</label>
-                  <input type="text" value={ctrName} onChange={(e) => setCtrName(e.target.value)} placeholder="Nguyễn Văn Bình" className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm" />
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Họ tên người thuê *', 'Tenant full name *')}</label>
+                  <input type="text" value={ctrName} onChange={(e) => setCtrName(e.target.value)} placeholder={tr('Nguyễn Văn Bình', 'Nguyen Van Binh')} className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Số điện thoại *</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Số điện thoại *', 'Phone number *')}</label>
                   <input type="tel" value={ctrPhone} onChange={(e) => setCtrPhone(e.target.value)} placeholder="0901 112 223" className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Ngày bắt đầu</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Ngày bắt đầu', 'Start date')}</label>
                   <input type="date" value={ctrStart} onChange={(e) => setCtrStart(e.target.value)} className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#475569] mb-1">Ngày kết thúc</label>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">{tr('Ngày kết thúc', 'End date')}</label>
                   <input type="date" value={ctrEnd} onChange={(e) => setCtrEnd(e.target.value)} className="w-full h-10 px-3 border border-[#E2E8F0] rounded-lg text-sm" />
                 </div>
                 <button type="submit" className="h-10 rounded-lg bg-[#F25C05] hover:bg-[#D44E00] text-white text-sm font-semibold cursor-pointer">
-                  Kích hoạt (Demo)
+                  {tr('Kích hoạt (bản mẫu)', 'Activate (Demo)')}
                 </button>
                 {ctrError && <p className="sm:col-span-3 text-xs text-red-600">{ctrError}</p>}
               </form>
@@ -727,12 +757,12 @@ export function HostPortalPage({
                 <table className="w-full min-w-[820px] text-sm">
                   <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs text-[#64748B]">
                     <tr>
-                      <th className="text-left px-4 py-3 font-semibold">Phòng & Mã mời</th>
-                      <th className="text-left px-4 py-3 font-semibold">Người thuê</th>
-                      <th className="text-left px-4 py-3 font-semibold">Thời hạn</th>
-                      <th className="text-right px-4 py-3 font-semibold">Giá thuê</th>
-                      <th className="text-right px-4 py-3 font-semibold">Cọc đang giữ</th>
-                      <th className="text-right px-4 py-3 font-semibold">Thao tác</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Phòng & Mã mời', 'Room & Invite Code')}</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Người thuê', 'Tenant')}</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Thời hạn', 'Term')}</th>
+                      <th className="text-right px-4 py-3 font-semibold">{tr('Giá thuê', 'Rent')}</th>
+                      <th className="text-right px-4 py-3 font-semibold">{tr('Cọc đang giữ', 'Deposit Held')}</th>
+                      <th className="text-right px-4 py-3 font-semibold">{tr('Thao tác', 'Actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
@@ -748,7 +778,7 @@ export function HostPortalPage({
                         </td>
                         <td className="px-4 py-3 text-xs text-[#334155] tabular-nums">
                           {c.startDate} → {c.endDate}
-                          <div className="text-[11px] text-[#64748B]">{c.status}</div>
+                          <div className="text-[11px] text-[#64748B]">{getRoomStatusLabel(c.status, lang)}</div>
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums font-medium">{formatVND(c.monthlyRent)}</td>
                         <td className="px-4 py-3 text-right tabular-nums font-semibold text-[#0057C2]">{formatVND(c.depositHeld)}</td>
@@ -764,14 +794,14 @@ export function HostPortalPage({
                                 }}
                                 className="text-xs font-medium text-[#0057C2] hover:underline cursor-pointer"
                               >
-                                Gia hạn +6T
+                                {tr('Gia hạn +6T', 'Renew +6M')}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => terminateContract(c.id, 0, 'Hoàn tất hợp đồng demo')}
+                                onClick={() => terminateContract(c.id, 0, tr('Hoàn tất hợp đồng mẫu', 'Completed demo contract'))}
                                 className="text-xs font-medium text-red-600 hover:underline cursor-pointer"
                               >
-                                Thanh lý
+                                {tr('Thanh lý', 'Terminate')}
                               </button>
                             </>
                           )}
@@ -790,7 +820,7 @@ export function HostPortalPage({
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <label className="text-xs font-medium text-[#475569]">Kỳ hóa đơn:</label>
+                <label className="text-xs font-medium text-[#475569]">{tr('Kỳ hóa đơn:', 'Billing period:')}</label>
                 <select
                   value={invoicePeriod}
                   onChange={(e) => setInvoicePeriod(e.target.value)}
@@ -807,7 +837,7 @@ export function HostPortalPage({
                 onClick={() => generateInvoices(invoicePeriod, accessibleOrgIds.length === 1 ? accessibleOrgIds[0] : 'all')}
                 className="h-9 px-4 rounded-lg bg-[#0057C2] hover:bg-[#004299] text-white text-xs font-semibold cursor-pointer"
               >
-                Tạo hàng loạt hóa đơn kỳ {invoicePeriod}
+                {tr(`Tạo hàng loạt hóa đơn kỳ ${invoicePeriod}`, `Generate invoices for ${invoicePeriod}`)}
               </button>
             </div>
 
@@ -823,12 +853,12 @@ export function HostPortalPage({
                 <table className="w-full min-w-[820px] text-sm">
                   <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs text-[#64748B]">
                     <tr>
-                      <th className="text-left px-4 py-3 font-semibold">Phòng / Khách</th>
-                      <th className="text-right px-4 py-3 font-semibold">Tổng tiền</th>
-                      <th className="text-right px-4 py-3 font-semibold">Đã thu</th>
-                      <th className="text-right px-4 py-3 font-semibold">Còn lại</th>
-                      <th className="text-left px-4 py-3 font-semibold">Trạng thái</th>
-                      <th className="text-right px-4 py-3 font-semibold">Ghi nhận thu (Sổ Payment)</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Phòng / Khách', 'Room / Tenant')}</th>
+                      <th className="text-right px-4 py-3 font-semibold">{tr('Tổng tiền', 'Total')}</th>
+                      <th className="text-right px-4 py-3 font-semibold">{tr('Đã thu', 'Paid')}</th>
+                      <th className="text-right px-4 py-3 font-semibold">{tr('Còn lại', 'Remaining')}</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Trạng thái', 'Status')}</th>
+                      <th className="text-right px-4 py-3 font-semibold">{tr('Ghi nhận thanh toán', 'Record Payment')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
@@ -838,14 +868,14 @@ export function HostPortalPage({
                         <tr key={inv.id} className="hover:bg-[#F8FAFC]">
                           <td className="px-4 py-3">
                             <div className="font-semibold text-[#0F172A] tabular-nums">{inv.roomCode} · {inv.tenantName}</div>
-                            <div className="text-xs text-[#64748B]">Hạn {inv.dueDate}</div>
+                            <div className="text-xs text-[#64748B]">{tr(`Hạn ${inv.dueDate}`, `Due ${inv.dueDate}`)}</div>
                           </td>
                           <td className="px-4 py-3 text-right tabular-nums font-medium">{formatVND(inv.totalAmount)}</td>
                           <td className="px-4 py-3 text-right tabular-nums text-emerald-700 font-medium">{formatVND(inv.paidAmount)}</td>
                           <td className="px-4 py-3 text-right tabular-nums text-[#F25C05] font-semibold">{formatVND(remaining)}</td>
                           <td className="px-4 py-3">
                             <span className={`text-xs font-semibold px-2.5 py-1 rounded-md whitespace-nowrap ${INVOICE_STATUS_META[inv.status].className}`}>
-                              {INVOICE_STATUS_META[inv.status].label}
+                              {getInvoiceStatusLabel(inv.status, lang)}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -863,11 +893,11 @@ export function HostPortalPage({
                                   onClick={() => handleCustomPayment(inv.id, remaining)}
                                   className="h-8 px-3 rounded-lg bg-[#0057C2] hover:bg-[#004299] text-white text-xs font-semibold cursor-pointer"
                                 >
-                                  Ghi thu
+                                  {tr('Ghi thu', 'Record')}
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-xs text-[#64748B]">Hoàn tất</span>
+                              <span className="text-xs text-[#64748B]">{tr('Hoàn tất', 'Settled')}</span>
                             )}
                           </td>
                         </tr>
@@ -880,7 +910,7 @@ export function HostPortalPage({
 
             {/* Recent Payment Ledger */}
             <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-base font-bold text-[#0F172A]">Sổ giao dịch thanh toán gần nhất (Payment Ledger)</h3>
+              <h3 className="font-display text-base font-bold text-[#0F172A]">{tr('Sổ giao dịch thanh toán gần nhất', 'Recent Payment Ledger')}</h3>
               <div className="divide-y divide-[#F1F5F9] text-xs">
                 {payments.map((p) => (
                   <div key={p.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3">
@@ -894,11 +924,11 @@ export function HostPortalPage({
                       {p.status === 'COMPLETED' && p.amount > 0 && (
                         <button
                           type="button"
-                          onClick={() => refundPaymentById(p.id, 'Hoàn tiền điều chỉnh demo')}
+                          onClick={() => refundPaymentById(p.id, tr('Hoàn tiền điều chỉnh mẫu', 'Demo refund adjustment'))}
                           className="inline-flex items-center gap-1 text-[11px] text-[#64748B] hover:text-red-600 cursor-pointer"
                         >
                           <RotateCcw className="w-3 h-3" />
-                          Hoàn
+                          {tr('Hoàn', 'Refund')}
                         </button>
                       )}
                     </div>
@@ -909,7 +939,7 @@ export function HostPortalPage({
 
             {/* Meter Reading update */}
             <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
-              <h3 className="font-display text-base font-bold text-[#0F172A]">Ghi chỉ số điện nước & thay công tơ</h3>
+              <h3 className="font-display text-base font-bold text-[#0F172A]">{tr('Ghi chỉ số điện nước & thay công tơ', 'Utility Meter Readings & Replacements')}</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {rooms.filter((r) => r.status === 'OCCUPIED').slice(0, 9).map((r) => {
                   const isEditing = editingMeterRoomId === r.id;
@@ -924,24 +954,24 @@ export function HostPortalPage({
                       {isEditing ? (
                         <div className="space-y-2">
                           <div className="grid grid-cols-2 gap-2">
-                            <input type="number" value={draftElec} onChange={(e) => setDraftElec(e.target.value)} aria-label="Chỉ số điện mới" className="h-8 px-2 border border-[#CBD5E1] rounded text-xs tabular-nums" />
-                            <input type="number" value={draftWater} onChange={(e) => setDraftWater(e.target.value)} aria-label="Chỉ số nước mới" className="h-8 px-2 border border-[#CBD5E1] rounded text-xs tabular-nums" />
+                            <input type="number" value={draftElec} onChange={(e) => setDraftElec(e.target.value)} aria-label={tr('Chỉ số điện mới', 'New electricity reading')} className="h-8 px-2 border border-[#CBD5E1] rounded text-xs tabular-nums" />
+                            <input type="number" value={draftWater} onChange={(e) => setDraftWater(e.target.value)} aria-label={tr('Chỉ số nước mới', 'New water reading')} className="h-8 px-2 border border-[#CBD5E1] rounded text-xs tabular-nums" />
                           </div>
                           <label className="flex items-center gap-1.5 text-[11px] text-[#475569] cursor-pointer">
                             <input type="checkbox" checked={isReplacement} onChange={(e) => setIsReplacement(e.target.checked)} className="accent-[#0057C2]" />
-                            Thay công tơ mới (reset mốc 0)
+                            {tr('Thay công tơ mới (đặt lại mốc 0)', 'Meter replaced (reset baseline to 0)')}
                           </label>
                           {meterError && <p className="text-[11px] text-red-600">{meterError}</p>}
                           <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setEditingMeterRoomId(null)} className="text-xs text-[#64748B] cursor-pointer">Hủy</button>
-                            <button type="button" onClick={() => saveMeter(r)} className="h-7 px-3 rounded bg-[#0057C2] text-white text-xs font-semibold cursor-pointer">Lưu</button>
+                            <button type="button" onClick={() => setEditingMeterRoomId(null)} className="text-xs text-[#64748B] cursor-pointer">{tr('Hủy', 'Cancel')}</button>
+                            <button type="button" onClick={() => saveMeter(r)} className="h-7 px-3 rounded bg-[#0057C2] text-white text-xs font-semibold cursor-pointer">{tr('Lưu', 'Save')}</button>
                           </div>
                         </div>
                       ) : (
                         <div className="flex items-center justify-between text-xs text-[#475569]">
-                          <span className="tabular-nums">Điện {r.prevElectricityReading} → {r.currElectricityReading}</span>
+                          <span className="tabular-nums">{tr('Điện', 'Power')} {r.prevElectricityReading} → {r.currElectricityReading}</span>
                           <button type="button" onClick={() => openMeterEditor(r)} className="text-[#0057C2] font-semibold hover:underline cursor-pointer">
-                            Cập nhật
+                            {tr('Cập nhật', 'Update')}
                           </button>
                         </div>
                       )}
@@ -957,7 +987,7 @@ export function HostPortalPage({
         {tab === 'maintenance' && (
           <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
             <div className="p-5 border-b border-[#E2E8F0]">
-              <h2 className="font-display text-lg font-bold text-[#0F172A]">Yêu cầu bảo trì & sửa chữa</h2>
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Yêu cầu bảo trì & sửa chữa', 'Maintenance & Repair Requests')}</h2>
             </div>
             <div className="divide-y divide-[#F1F5F9]">
               {tickets.map((t) => (
@@ -967,11 +997,11 @@ export function HostPortalPage({
                       <span className="font-semibold text-[#0F172A] tabular-nums">{t.roomCode}</span>
                       <span className="text-sm font-medium text-[#0F172A]">{t.title}</span>
                       <span className={`text-[11px] font-semibold px-2 py-0.5 rounded ${TICKET_STATUS_META[t.status].className}`}>
-                        {TICKET_STATUS_META[t.status].label}
+                        {getTicketStatusLabel(t.status, lang)}
                       </span>
                     </div>
                     <p className="text-xs text-[#64748B]">
-                      {t.category} · {t.priority} · Báo bởi {t.reporterName}
+                      {getTicketCategoryLabel(t.category, lang)} · {getTicketPriorityLabel(t.priority, lang)} · {tr('Báo bởi', 'Reported by')} {t.reporterName}
                     </p>
                     <p className="text-xs text-[#475569]">{t.description}</p>
                   </div>
@@ -980,10 +1010,9 @@ export function HostPortalPage({
                     onChange={(e) => updateTicketStatus(t.id, e.target.value as TicketStatus)}
                     className="h-9 px-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg text-xs font-medium cursor-pointer"
                   >
-                    <option value="OPEN">Mới tạo</option>
-                    <option value="IN_PROGRESS">Đang xử lý</option>
-                    <option value="RESOLVED">Đã khắc phục</option>
-                    <option value="CLOSED">Hoàn tất</option>
+                    {(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as TicketStatus[]).map((st) => (
+                      <option key={st} value={st}>{getTicketStatusLabel(st, lang)}</option>
+                    ))}
                   </select>
                 </div>
               ))}

@@ -9,7 +9,7 @@ interface MobileBottomNavProps {
 }
 
 export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: MobileBottomNavProps) {
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const items = [
     { label: t.navExplore, path: '/', active: currentRoute === 'home' || currentRoute === 'search', icon: Compass },
     { label: t.navMap, path: '/ban-do', active: currentRoute === 'map', icon: MapPin },
@@ -30,7 +30,7 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
 
   return (
     <nav
-      aria-label="Điều hướng di động"
+      aria-label={tr('Điều hướng di động', 'Mobile navigation')}
       className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white border-t border-[#E2E8F0] grid grid-cols-5 h-16 pb-[env(safe-area-inset-bottom)]"
     >
       {items.map((item) => {

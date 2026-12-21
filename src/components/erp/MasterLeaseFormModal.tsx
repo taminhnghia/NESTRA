@@ -10,6 +10,11 @@ import type {
   PropertyOwner,
 } from '../../types/domain';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  getEscalationTypeLabel,
+  getPaymentCycleLabel,
+  getRoomStatusLabel,
+} from '../../i18n/labels';
 
 interface MasterLeaseFormModalProps {
   existing?: MasterLease | null;
@@ -46,6 +51,17 @@ interface MasterLeaseFormModalProps {
   }) => { ok: boolean; error?: string };
 }
 
+const STATUS_OPTIONS: MasterLeaseStatus[] = [
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'ACTIVE',
+  'EXPIRING_SOON',
+  'TERMINATED',
+];
+
+const PAYMENT_CYCLES: PaymentCycle[] = ['MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL'];
+const ESCALATION_TYPES: EscalationType[] = ['NONE', 'PERCENTAGE', 'FIXED_AMOUNT', 'STEPPED'];
+
 export function MasterLeaseFormModal({
   existing,
   buildings,
@@ -54,7 +70,7 @@ export function MasterLeaseFormModal({
   onClose,
   onSave,
 }: MasterLeaseFormModalProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const initialScope = existing?.scopes[0];
 
   const [contractCode, setContractCode] = useState(existing?.contractCode || `ML-${String(Date.now()).slice(-4)}`);
@@ -134,7 +150,7 @@ export function MasterLeaseFormModal({
       notes: notes.trim(),
     });
     if (!res.ok) {
-      setError(res.error || tr('Không thể lưu Master Lease.', 'Could not save Master Lease.'));
+      setError(res.error || tr('Không thể lưu hợp đồng thuê gốc.', 'Could not save master lease.'));
       return;
     }
     onClose();
@@ -147,11 +163,11 @@ export function MasterLeaseFormModal({
           <div>
             <h2 className="text-lg font-bold text-[#102A43]">
               {existing
-                ? tr(`Chỉnh sửa Master Lease ${existing.contractCode}`, `Edit Master Lease ${existing.contractCode}`)
-                : tr('Tạo mới Hợp đồng thuê gốc (Master Lease)', 'Create New Master Lease')}
+                ? tr(`Chỉnh sửa hợp đồng thuê gốc ${existing.contractCode}`, `Edit Master Lease ${existing.contractCode}`)
+                : tr('Tạo mới hợp đồng thuê gốc', 'Create New Master Lease')}
             </h2>
             <p className="text-xs text-[#64748B]">
-              {tr('Hệ thống tự động kiểm tra chồng lấn phạm vi & sinh lịch thuê.', 'Automatically checks scope overlap and generates rent schedules.')}
+              {tr('Hệ thống tự động kiểm tra chồng lấn phạm vi và sinh lịch thuê.', 'Automatically checks scope overlap and generates rent schedules.')}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-[#F5F7FA] cursor-pointer">
@@ -182,11 +198,9 @@ export function MasterLeaseFormModal({
                 onChange={(e) => setStatus(e.target.value as MasterLeaseStatus)}
                 className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
               >
-                <option value="DRAFT">DRAFT</option>
-                <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="EXPIRING_SOON">EXPIRING_SOON</option>
-                <option value="TERMINATED">TERMINATED</option>
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{getRoomStatusLabel(opt, lang)}</option>
+                ))}
               </select>
             </label>
 
@@ -297,10 +311,9 @@ export function MasterLeaseFormModal({
                 onChange={(e) => setPaymentCycle(e.target.value as PaymentCycle)}
                 className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
               >
-                <option value="MONTHLY">MONTHLY</option>
-                <option value="QUARTERLY">QUARTERLY</option>
-                <option value="SEMIANNUAL">SEMIANNUAL</option>
-                <option value="ANNUAL">ANNUAL</option>
+                {PAYMENT_CYCLES.map((c) => (
+                  <option key={c} value={c}>{getPaymentCycleLabel(c, lang)}</option>
+                ))}
               </select>
             </label>
             <div className="grid grid-cols-3 gap-2">
@@ -325,10 +338,9 @@ export function MasterLeaseFormModal({
                 onChange={(e) => setEscalationType(e.target.value as EscalationType)}
                 className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm"
               >
-                <option value="NONE">NONE</option>
-                <option value="PERCENTAGE">PERCENTAGE (%)</option>
-                <option value="FIXED_AMOUNT">FIXED_AMOUNT (VNĐ)</option>
-                <option value="STEPPED">STEPPED</option>
+                {ESCALATION_TYPES.map((t) => (
+                  <option key={t} value={t}>{getEscalationTypeLabel(t, lang)}</option>
+                ))}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -346,7 +358,7 @@ export function MasterLeaseFormModal({
           <div className="flex flex-wrap gap-6 pt-1 text-xs text-[#334155]">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={subleaseAllowed} onChange={(e) => setSubleaseAllowed(e.target.checked)} className="rounded accent-[#00A982]" />
-              {tr('Cho phép cho thuê lại (Sublease)', 'Allow subleasing')}
+              {tr('Cho phép cho thuê lại', 'Allow subleasing')}
             </label>
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={renovationAllowed} onChange={(e) => setRenovationAllowed(e.target.checked)} className="rounded accent-[#00A982]" />
@@ -380,7 +392,7 @@ export function MasterLeaseFormModal({
               type="submit"
               className="h-10 px-5 rounded-xl bg-[#00A982] hover:bg-[#007F64] text-white text-sm font-semibold cursor-pointer"
             >
-              {existing ? tr('Cập nhật Master Lease', 'Update Master Lease') : tr('Lưu Master Lease', 'Save Master Lease')}
+              {existing ? tr('Cập nhật hợp đồng', 'Update Lease') : tr('Lưu hợp đồng', 'Save Lease')}
             </button>
           </div>
         </form>

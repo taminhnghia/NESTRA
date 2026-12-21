@@ -684,6 +684,15 @@ export interface UnifiedDatabaseState {
   nestraProReferralLeads?: import('./v22').NestraProReferralLead[];
   moderationCases?: import('./v22').ModerationCase[];
   masterDataEntries?: import('./v22').MasterDataEntry[];
+  // V2.3–V2.9 Beta optional extensions (backward compatible with V1.0–V2.2 persisted states)
+  universalFavorites?: import('./v29').UniversalFavoriteItem[];
+  flexibleRentalPlans?: import('./v29').FlexibleRentalOption[];
+  rentalSearchGroups?: import('./v29').RentalSearchGroup[];
+  corporateInquiries?: import('./v29').CorporateHousingRequest[];
+  smartWishlistEntries?: import('./v29').SmartWishlistEntry[];
+  ownerStorefronts?: import('./v29').OwnerStorefrontConfig[];
+  supportTickets?: import('./v29').SupportTicketRecord[];
+  betaFeedbacks?: import('./v29').BetaFeedbackRecord[];
 }
 
 export type LandmarkCategory =
@@ -1040,3 +1049,4 @@ export interface MarketplaceListingView {
 export * from './v15';
 export * from './v16';
 export * from './v22';
+export * from './v29';

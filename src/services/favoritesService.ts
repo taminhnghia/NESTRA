@@ -201,3 +201,170 @@ export function removeItemFromCollection(
     updatedAt: nowIso,
   };
 }
+
+// ==================================================
+// V2.3 UNIVERSAL FAVORITES
+// ==================================================
+import type { UniversalFavoriteItem, UniversalFavoriteType } from '../types/domain';
+
+function buildFavoriteKey(
+  favoriteType: UniversalFavoriteType,
+  targetId: string,
+  roomId?: string,
+  bedId?: string
+): string {
+  return `${favoriteType}:${targetId}:${roomId || ''}:${bedId || ''}`;
+}
+
+export function getUniversalFavorites(
+  state: UnifiedDatabaseState,
+  userId: string,
+  filterType?: UniversalFavoriteType
+): UniversalFavoriteItem[] {
+  return (state.universalFavorites || []).filter(
+    (f) => f.userId === userId && (!filterType || f.favoriteType === filterType)
+  );
+}
+
+export function addUniversalFavorite(
+  state: UnifiedDatabaseState,
+  userId: string,
+  input: {
+    favoriteType: UniversalFavoriteType;
+    targetId: string;
+    listingId?: string;
+    buildingId?: string;
+    roomId?: string;
+    bedId?: string;
+    providerId?: string;
+    label: string;
+    collectionId?: string;
+    note?: string;
+    priority?: 'LOW' | 'MEDIUM' | 'HIGH';
+  },
+  nowIso: string = new Date().toISOString()
+):
+  | { ok: true; nextState: UnifiedDatabaseState; item: UniversalFavoriteItem; duplicated: boolean }
+  | { ok: false; error: string } {
+  if (!input.targetId) {
+    return { ok: false, error: 'Thiếu mã đối tượng cần lưu.' };
+  }
+  if (input.favoriteType === 'ROOM_FAVORITE' && !input.roomId) {
+    return { ok: false, error: 'Vui lòng chọn đúng phòng cụ thể khi lưu yêu thích theo phòng.' };
+  }
+  if (input.favoriteType === 'BED_FAVORITE' && (!input.roomId || !input.bedId)) {
+    return { ok: false, error: 'Vui lòng chọn đúng phòng và giường cụ thể.' };
+  }
+
+  // Strictly validate explicit room belongs to state without substituting another room
+  let savedPrice: number | undefined;
+  let savedStatus: UniversalFavoriteItem['savedStatus'];
+  if (input.roomId) {
+    const room = state.rooms.find((r) => r.id === input.roomId);
+    if (!room) {
+      return { ok: false, error: 'Không tìm thấy phòng đã chọn. Hệ thống không tự động đổi sang phòng khác.' };
+    }
+    savedPrice = room.baseRent;
+    savedStatus = room.status;
+  } else if (input.listingId) {
+    const listing = state.listings.find((l) => l.id === input.listingId);
+    if (!listing) return { ok: false, error: 'Không tìm thấy tin đăng đã chọn.' };
+  }
+
+  const list = state.universalFavorites || [];
+  const targetKey = buildFavoriteKey(input.favoriteType, input.targetId, input.roomId, input.bedId);
+  const existing = list.find(
+    (f) =>
+      f.userId === userId &&
+      buildFavoriteKey(f.favoriteType, f.targetId, f.roomId, f.bedId) === targetKey
+  );
+  if (existing) {
+    return { ok: true, nextState: state, item: existing, duplicated: true };
+  }
+
+  const item: UniversalFavoriteItem = {
+    id: `ufav-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    userId,
+    favoriteType: input.favoriteType,
+    targetId: input.targetId,
+    listingId: input.listingId,
+    buildingId: input.buildingId,
+    roomId: input.roomId,
+    bedId: input.bedId,
+    providerId: input.providerId,
+    label: input.label.trim() || input.targetId,
+    collectionId: input.collectionId,
+    note: (input.note || '').trim(),
+    priority: input.priority || 'MEDIUM',
+    savedPrice,
+    savedStatus,
+    addedAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  return {
+    ok: true,
+    item,
+    duplicated: false,
+    nextState: {
+      ...state,
+      universalFavorites: [item, ...list],
+      updatedAt: nowIso,
+    },
+  };
+}
+
+export function updateUniversalFavorite(
+  state: UnifiedDatabaseState,
+  userId: string,
+  favoriteId: string,
+  patch: Partial<Pick<UniversalFavoriteItem, 'note' | 'priority' | 'collectionId'>>,
+  nowIso: string = new Date().toISOString()
+): UnifiedDatabaseState {
+  return {
+    ...state,
+    universalFavorites: (state.universalFavorites || []).map((f) =>
+      f.id === favoriteId && f.userId === userId
+        ? { ...f, ...patch, updatedAt: nowIso }
+        : f
+    ),
+    updatedAt: nowIso,
+  };
+}
+
+export function removeUniversalFavorite(
+  state: UnifiedDatabaseState,
+  userId: string,
+  favoriteId: string,
+  nowIso: string = new Date().toISOString()
+): UnifiedDatabaseState {
+  return {
+    ...state,
+    universalFavorites: (state.universalFavorites || []).filter(
+      (f) => !(f.id === favoriteId && f.userId === userId)
+    ),
+    updatedAt: nowIso,
+  };
+}
+
+export function getUniversalFavoriteDelta(
+  state: UnifiedDatabaseState,
+  fav: UniversalFavoriteItem
+): { priceChanged: boolean; priceDelta: number; statusChanged: boolean; currentStatus?: string; currentPrice?: number } {
+  if (!fav.roomId) {
+    return { priceChanged: false, priceDelta: 0, statusChanged: false };
+  }
+  const room = state.rooms.find((r) => r.id === fav.roomId);
+  if (!room) {
+    return { priceChanged: false, priceDelta: 0, statusChanged: fav.savedStatus !== undefined, currentStatus: 'REMOVED' };
+  }
+  const priceDelta = fav.savedPrice !== undefined ? room.baseRent - fav.savedPrice : 0;
+  return {
+    priceChanged: fav.savedPrice !== undefined && room.baseRent !== fav.savedPrice,
+    priceDelta,
+    statusChanged: fav.savedStatus !== undefined && room.status !== fav.savedStatus,
+    currentStatus: room.status,
+    currentPrice: room.baseRent,
+  };
+}
+

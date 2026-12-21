@@ -36,6 +36,12 @@ export type RouteName =
   | 'broker'
   | 'tenant'
   | 'admin'
+  | 'housing_student'
+  | 'housing_worker'
+  | 'housing_corporate'
+  | 'group_rental'
+  | 'decision_center'
+  | 'support_center'
   | 'not_found';
 
 export interface ParsedRoute {
@@ -118,6 +124,12 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/doi-tac/dang-ky') return { name: 'partners', section: 'register', path: '/doi-tac/dang-ky' };
   if (clean === '/doi-tac/dashboard') return { name: 'partners', section: 'dashboard', path: '/doi-tac/dashboard' };
   if (clean === '/goi-dich-vu') return { name: 'plans', path: '/goi-dich-vu' };
+  if (clean === '/phong-tro-sinh-vien') return { name: 'housing_student', path: clean };
+  if (clean === '/nha-o-cong-nhan') return { name: 'housing_worker', path: clean };
+  if (clean === '/nha-o-doanh-nghiep') return { name: 'housing_corporate', path: clean };
+  if (clean === '/nhom-tim-nha') return { name: 'group_rental', path: clean };
+  if (clean === '/quyet-dinh-thue') return { name: 'decision_center', path: clean };
+  if (clean === '/ho-tro') return { name: 'support_center', path: clean };
 
   // V1.3 Owner Portal routes
   if (clean === '/owner' || clean === '/owner/dashboard') {

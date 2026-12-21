@@ -1,9 +1,9 @@
-/* NESTRA Service Worker V2.2.0-beta — Safe static caching only.
+/* NESTRA Service Worker V2.9.0-beta — Safe static caching only.
  * NEVER caches /api/*, account records, contracts, invoices, or external map tiles.
  * Only cleans caches owned by NESTRA ('nestra-' prefix).
  */
 const CACHE_PREFIX = 'nestra-static-';
-const CACHE_VERSION = 'v2.2.0-beta';
+const CACHE_VERSION = 'v2.9.0-beta';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 const SHELL_ASSETS = [
@@ -18,7 +18,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => undefined)
   );
-  self.skipWaiting();
+  // Intentionally wait for explicit SKIP_WAITING message so active forms never reload unexpectedly.
 });
 
 self.addEventListener('activate', (event) => {

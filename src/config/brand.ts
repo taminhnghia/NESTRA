@@ -2,7 +2,7 @@ export const BRAND = {
   name: 'NESTRA',
   shortName: 'NESTRA',
   slug: 'nestra',
-  version: '2.2.0',
+  version: '2.9.0',
   productNameEn: 'NESTRA – Smart Rental Marketplace & Living Ecosystem',
   productNameVi: 'Nền tảng kết nối tìm thuê nhà thông minh',
   taglineEn: 'Smarter Homes. Better Living.',

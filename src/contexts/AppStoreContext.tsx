@@ -4,6 +4,7 @@ import {
   bootDemoRepository,
   persistDemoState,
   resetDemoRepository,
+  safeImportBackupJson,
   validateBackupPayload,
 } from '../repositories/demoRepository';
 import { loadCurrentUserId, saveCurrentUserId, type StorageBackend } from '../repositories/storageRepository';
@@ -125,18 +126,20 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
 
 async function hydrateV13Async(state: UnifiedDatabaseState): Promise<UnifiedDatabaseState> {
   const base = hydrateV12Defaults(state);
-  const [v13Mod, v14Mod, v15Mod, v22MigMod] = await Promise.all([
+  const [v13Mod, v14Mod, v15Mod, v22MigMod, v29MigMod] = await Promise.all([
     import('../data/seed/v13Seed'),
     import('../data/seed/v14Seed'),
     import('../data/seed/v15Seed'),
     import('../repositories/migrationV22'),
+    import('../repositories/migrationV29'),
   ]);
   const withV13 = v13Mod.hydrateV13DemoData(base);
   const withV14 = v14Mod.hydrateV14DemoData(withV13);
   const { nextState: migratedV15 } = migrateStateToV15(withV14);
   const withV15 = v15Mod.hydrateV15DemoData(migratedV15);
   const withV16 = migrateStateToV16(withV15).nextState;
-  return v22MigMod.migrateStateToV22(withV16);
+  const withV22 = v22MigMod.migrateStateToV22(withV16);
+  return v29MigMod.migrateStateToV29(withV22);
 }
 
 export type AppLoadState = 'INITIALIZING' | 'LOADING' | 'READY' | 'EMPTY' | 'ERROR';
@@ -253,6 +256,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
   const toastTimerRef = useRef<number | null>(null);
   const bootIdRef = useRef(0);
+  const importLockRef = useRef(false);
 
   const showToast = useCallback((message: string, tone: 'success' | 'info' = 'success') => {
     setToast({ id: Date.now(), message, tone });
@@ -1119,7 +1123,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nestra-v1.3-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `nestra-v2.9-beta-backup-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Đã xuất bản sao lưu JSON đầy đủ.');
@@ -1127,26 +1131,50 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const importBackupJson = useCallback(
     (jsonText: string) => {
+      if (importLockRef.current) {
+        return { ok: false, error: 'Đang xử lý khôi phục hoặc đặt lại dữ liệu. Vui lòng đợi.' };
+      }
       try {
         const parsed = JSON.parse(jsonText);
         const validated = validateBackupPayload(parsed);
         if (!validated.ok) return { ok: false, error: validated.error };
-        setDb(hydrateV12Defaults(validated.state));
-        hydrateV13Async(validated.state).then((full) => setDb(full));
-        showToast('Đã khôi phục dữ liệu từ bản sao lưu JSON.');
+        importLockRef.current = true;
+        const snapshot = db;
+        safeImportBackupJson(jsonText, snapshot, hydrateV13Async)
+          .then((result) => {
+            if (result.ok && result.state) {
+              setDb(result.state);
+              showToast('Đã khôi phục và lưu dữ liệu từ bản sao lưu JSON.');
+            } else {
+              showToast(result.error || 'Khôi phục bản sao lưu thất bại.', 'info');
+            }
+          })
+          .finally(() => {
+            importLockRef.current = false;
+          });
         return { ok: true };
       } catch {
         return { ok: false, error: 'Không thể đọc tệp JSON. Vui lòng kiểm tra định dạng.' };
       }
     },
-    [showToast]
+    [db, showToast]
   );
 
   const resetDemoData = useCallback(async () => {
-    const fresh = await resetDemoRepository();
-    const hydrated = await hydrateV13Async(fresh);
-    setDb(hydrated);
-    showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
+    if (importLockRef.current) {
+      showToast('Đang xử lý tác vụ dữ liệu khác, vui lòng thử lại.', 'info');
+      return;
+    }
+    importLockRef.current = true;
+    try {
+      const fresh = await resetDemoRepository();
+      const hydrated = await hydrateV13Async(fresh);
+      await persistDemoState(hydrated);
+      setDb(hydrated);
+      showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
+    } finally {
+      importLockRef.current = false;
+    }
   }, [showToast]);
 
   const commitDbState = useCallback(

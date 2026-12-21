@@ -70,10 +70,10 @@ app.get('/api/system/status', (_req: Request, res: Response) => {
   const dataMode = process.env.VITE_DATA_MODE === 'CONNECTED' ? 'CONNECTED' : 'DEMO_LOCAL';
   const deploymentEnv = process.env.DEPLOY_ENV || (isProduction ? 'PREVIEW' : 'DEVELOPMENT');
   res.json({
-    appVersion: '2.2.0',
+    appVersion: '2.9.0',
     deploymentEnv,
     dataMode,
-    schemaVersion: 7,
+    schemaVersion: 8,
     dbConfigured,
     firebaseAdminConfigured,
     paymentWebhookConfigured,

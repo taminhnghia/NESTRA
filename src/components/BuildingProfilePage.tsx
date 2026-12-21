@@ -5,8 +5,15 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { getCityLabel, getRoomStatusLabel } from '../i18n/labels';
 import { formatMonthlyRentLocalized } from '../i18n/content';
 import { ListingCard } from './ListingCard';
-import type { MarketplaceListingView, Room } from '../types/domain';
+import type { AvailabilityWindowFilter, MarketplaceListingView, Room } from '../types/domain';
 import type { RentalListing } from '../types/rental';
+import {
+  buildBuildingAvailabilityCalendar,
+  compareFlexibleRentalOptions,
+  filterCalendarEntries,
+  getFlexibleOptionsForRoom,
+} from '../services/flexibleRentalService';
+import { formatVND } from '../utils/format';
 
 const ROOM_STATUS_BADGE: Record<string, string> = {
   AVAILABLE: 'bg-emerald-100 text-emerald-800',
@@ -36,6 +43,7 @@ export function BuildingProfilePage({
   const [selectedFloor, setSelectedFloor] = useState<number | 'ALL'>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [compareRoomIds, setCompareRoomIds] = useState<string[]>([]);
+  const [availabilityWindow, setAvailabilityWindow] = useState<AvailabilityWindowFilter>('ALL');
 
   const buildingRooms = useMemo(
     () => (building ? db.rooms.filter((r) => r.buildingId === building.id) : []),
@@ -56,6 +64,21 @@ export function BuildingProfilePage({
       }),
     [buildingRooms, selectedFloor, selectedStatus]
   );
+
+  const calendarEntries = useMemo(
+    () => (building ? buildBuildingAvailabilityCalendar(db, building.id) : []),
+    [db, building]
+  );
+  const filteredCalendar = useMemo(
+    () => filterCalendarEntries(calendarEntries, availabilityWindow),
+    [calendarEntries, availabilityWindow]
+  );
+  const sampleFlexibleComparisons = useMemo(() => {
+    const firstRoom = buildingRooms[0];
+    if (!firstRoom) return [];
+    const opts = getFlexibleOptionsForRoom(db, firstRoom.id);
+    return compareFlexibleRentalOptions(opts, 450000);
+  }, [db, buildingRooms]);
 
   const linkedListings = useMemo(
     () => (building ? marketplaceListings.filter((l) => l.buildingId === building.id) : []),
@@ -311,6 +334,93 @@ export function BuildingProfilePage({
             </div>
           </div>
         )}
+      </section>
+
+      {/* V2.4 Privacy-Safe Availability Calendar & Flexible Rental Options */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-[#0F172A]">
+              {tr('Lịch trống phòng (Ẩn danh tính)', 'Availability Calendar (Privacy-Safe)')}
+            </h2>
+            <span className="text-[11px] text-[#64748B]">
+              {tr('Không lộ tên người thuê cũ', 'No tenant PII exposed')}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {(
+              [
+                ['ALL', tr('Tất cả', 'All')],
+                ['NOW', tr('Trống ngay', 'Now')],
+                ['WITHIN_7D', tr('7 ngày', '7 days')],
+                ['WITHIN_15D', tr('15 ngày', '15 days')],
+                ['WITHIN_30D', tr('30 ngày', '30 days')],
+                ['UNKNOWN_DATE', tr('Chưa rõ ngày', 'TBD')],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setAvailabilityWindow(key)}
+                className={`px-2.5 py-1 rounded-lg font-medium cursor-pointer ${
+                  availabilityWindow === key
+                    ? 'bg-[#00A982] text-white'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+            {filteredCalendar.slice(0, 9).map((e) => (
+              <div key={e.roomId} className="rounded-lg border border-[#E2E8F0] p-2.5 space-y-0.5">
+                <div className="font-bold text-[#0F172A]">{e.roomCode}</div>
+                <div className="text-[10px] text-[#007F64] font-semibold">{e.status}</div>
+                <div className="text-[10px] text-[#64748B]">
+                  {e.availableFromDate || tr('Trống ngay / chờ cập nhật', 'Now / pending')}
+                </div>
+              </div>
+            ))}
+            {filteredCalendar.length === 0 && (
+              <p className="col-span-full text-xs text-[#64748B] py-3">
+                {tr('Không có phòng phù hợp mốc thời gian này.', 'No units match this availability window.')}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
+          <h2 className="font-display text-base font-bold text-[#0F172A]">
+            {tr('Gói thuê linh hoạt (tham khảo)', 'Flexible Rental Options (Sample)')}
+          </h2>
+          <p className="text-[11px] text-[#64748B]">
+            {tr('So sánh tổng chi phí kỳ hạn và mức trung bình tháng — không phải đặt phòng theo giờ kiểu khách sạn.', 'Compares term totals and effective monthly averages (residential stays, not hourly OTA).')}
+          </p>
+          <div className="space-y-2 text-xs">
+            {sampleFlexibleComparisons.map((c) => (
+              <div
+                key={c.option.id}
+                className="rounded-xl border border-[#E2E8F0] p-3 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div>
+                  <div className="font-semibold text-[#0F172A]">
+                    {lang === 'en' ? c.option.labelEn : c.option.labelVi}
+                  </div>
+                  <div className="text-[10px] text-[#64748B]">
+                    {lang === 'en' ? c.option.cancellationPolicyEn : c.option.cancellationPolicyVi}
+                  </div>
+                </div>
+                <div className="text-right tabular-nums">
+                  <div className="font-bold text-[#007F64]">{formatVND(c.monthlyRent)}/{tr('tháng', 'mo')}</div>
+                  <div className="text-[10px] text-[#64748B]">
+                    {tr('Vào ở:', 'Move-in:')} {formatVND(c.moveInCash)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section className="space-y-4">

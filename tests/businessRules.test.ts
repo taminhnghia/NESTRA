@@ -3089,4 +3089,354 @@ await test('177. [Vercel Beta] Storage boot logic accepts migrated schemaVersion
   assert.equal(booted.state.seedVersion, customMarker);
 });
 
+// ==================================================
+// V2.3–V2.9 BETA REGRESSION TESTS (#178–#194)
+// ==================================================
+
+await test('178. [V2.3] Tour itinerary NEVER silently falls back to units[0] when explicit room is invalid', async () => {
+  const { createTourItinerary } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  const user = db.users.find((u) => u.id === 'usr-seeker-1') || db.users[0];
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const res = createTourItinerary(db, user, {
+    title: 'Invalid room test',
+    tourDate: '2026-12-25',
+    startTime: '09:00',
+    endTime: '17:00',
+    travelMode: 'MOTORBIKE',
+    listingIds: [listing.id],
+    selections: [{ listingId: listing.id, roomId: 'NON_EXISTENT_ROOM_999', visitType: 'ROOM_VISIT' }],
+  });
+  assert.equal(res.ok, false);
+});
+
+await test('179. [V2.3] Tour itinerary allows multiple distinct rooms from same listing & tracks distinctStopCount', async () => {
+  const { createTourItinerary, getTourStopCounts } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  const user = db.users.find((u) => u.id === 'usr-seeker-1') || db.users[0];
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const bldRooms = db.rooms.filter((r) => r.buildingId === listing.buildingId);
+  assert.ok(bldRooms.length >= 2, 'Expected building with at least 2 rooms');
+  const extraRoom = bldRooms.find((r) => !db.listingUnits.some((u) => u.listingId === listing.id && u.roomId === r.id));
+  const dbWithUnits = extraRoom
+    ? {
+        ...db,
+        listingUnits: [...db.listingUnits, { id: 'lu-extra-test', listingId: listing.id, roomId: extraRoom.id, isPrimary: false }],
+      }
+    : db;
+  const twoUnits = dbWithUnits.listingUnits.filter((u) => u.listingId === listing.id).slice(0, 2);
+  const res = createTourItinerary(dbWithUnits, user, {
+    title: 'Multi-room same listing',
+    tourDate: '2026-12-25',
+    startTime: '09:00',
+    endTime: '17:00',
+    travelMode: 'MOTORBIKE',
+    listingIds: [],
+    selections: twoUnits.map((u) => ({ listingId: listing.id, roomId: u.roomId, visitType: 'ROOM_VISIT' as const })),
+  });
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    const counts = getTourStopCounts(res.itinerary);
+    assert.equal(counts.roomVisitCount, 2);
+    assert.equal(counts.distinctStopCount, 1);
+  }
+});
+
+await test('180. [V2.3] Tour itinerary supports BUILDING_VISIT without forcing a fake roomId', async () => {
+  const { createTourItinerary, getTourStopCounts } = await import('../src/services/tourService');
+  const db = createV13Seed();
+  const user = db.users.find((u) => u.id === 'usr-seeker-1') || db.users[0];
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED')!;
+  const res = createTourItinerary(db, user, {
+    title: 'Building tour',
+    tourDate: '2026-12-25',
+    startTime: '09:00',
+    endTime: '17:00',
+    travelMode: 'MOTORBIKE',
+    listingIds: [],
+    selections: [{ listingId: listing.id, visitType: 'BUILDING_VISIT' }],
+  });
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(getTourStopCounts(res.itinerary).buildingVisitCount, 1);
+    assert.equal(res.itinerary.stops[0].roomId, '');
+  }
+});
+
+await test('181. [V2.3] Universal Favorites prevents duplicates and preserves exact room selection', async () => {
+  const { addUniversalFavorite, getUniversalFavoriteDelta } = await import('../src/services/favoritesService');
+  const db = createV13Seed();
+  const room = db.rooms[0];
+  const r1 = addUniversalFavorite(db, 'usr-seeker-1', {
+    favoriteType: 'ROOM_FAVORITE',
+    targetId: room.id,
+    roomId: room.id,
+    label: `Room ${room.code}`,
+  });
+  assert.equal(r1.ok, true);
+  if (!r1.ok) return;
+  assert.equal(r1.duplicated, false);
+  const r2 = addUniversalFavorite(r1.nextState, 'usr-seeker-1', {
+    favoriteType: 'ROOM_FAVORITE',
+    targetId: room.id,
+    roomId: room.id,
+    label: `Room ${room.code}`,
+  });
+  assert.equal(r2.ok, true);
+  if (r2.ok) assert.equal(r2.duplicated, true);
+
+  // Price change delta detection
+  const changed = {
+    ...r1.nextState,
+    rooms: r1.nextState.rooms.map((rm) => (rm.id === room.id ? { ...rm, baseRent: room.baseRent + 200000 } : rm)),
+  };
+  const delta = getUniversalFavoriteDelta(changed, r1.item);
+  assert.equal(delta.priceChanged, true);
+  assert.equal(delta.priceDelta, 200000);
+});
+
+await test('182. [V2.3] Safe Import rejects corrupt JSON, future schemaVersion, and missing organizationId', async () => {
+  const { validateBackupPayload, safeImportBackupJson } = await import('../src/repositories/demoRepository');
+  const db = createV13Seed();
+  const badJson = await safeImportBackupJson('{not-valid-json', db);
+  assert.equal(badJson.ok, false);
+
+  const futureSchema = validateBackupPayload({ ...db, schemaVersion: 999 });
+  assert.equal(futureSchema.ok, false);
+
+  const brokenOrg = validateBackupPayload({
+    ...db,
+    buildings: [{ ...db.buildings[0], organizationId: 'org-does-not-exist' }],
+  });
+  assert.equal(brokenOrg.ok, false);
+});
+
+await test('183. [V2.4] Availability Calendar hides tenant PII and filters windows accurately', async () => {
+  const { buildBuildingAvailabilityCalendar, filterCalendarEntries } = await import('../src/services/flexibleRentalService');
+  const db = createV13Seed();
+  const bld = db.buildings[0];
+  const entries = buildBuildingAvailabilityCalendar(db, bld.id);
+  assert.ok(entries.length > 0);
+  const serialized = JSON.stringify(entries);
+  assert.equal(serialized.includes('tenantName'), false);
+  const nowOnly = filterCalendarEntries(entries, 'NOW');
+  assert.ok(nowOnly.every((e) => e.windowBucket === 'NOW'));
+});
+
+await test('184. [V2.4] Flexible Rental compares term costs & Multi-Room badges highlight lowest rent/move-in', async () => {
+  const { getFlexibleOptionsForRoom, compareFlexibleRentalOptions, computeMultiRoomCompareBadges } = await import(
+    '../src/services/flexibleRentalService'
+  );
+  const db = createV13Seed();
+  const opts = getFlexibleOptionsForRoom(db, db.rooms[0].id);
+  const compared = compareFlexibleRentalOptions(opts, 400000);
+  assert.ok(compared.length >= 3);
+  const badges = computeMultiRoomCompareBadges([
+    { roomId: 'r1', monthlyRent: 3000000, estimatedTotalMonthly: 3500000, moveInCash: 6000000, matchScore: 80 },
+    { roomId: 'r2', monthlyRent: 4000000, estimatedTotalMonthly: 4400000, moveInCash: 5000000, matchScore: 92 },
+  ]);
+  assert.ok(badges[0].badges.includes('cheapestRent'));
+  assert.ok(badges[1].badges.includes('lowestMoveIn'));
+  assert.ok(badges[1].badges.includes('bestMatch'));
+});
+
+await test('185. [V2.5] Group Cost Splitter exact 9,850,000 VND example (equal & separate parking)', async () => {
+  const { calculateGroupCostSplit } = await import('../src/services/groupRentalService');
+  const members = [
+    { id: 'm1', name: 'A', vehicles: 1 },
+    { id: 'm2', name: 'B', vehicles: 1 },
+    { id: 'm3', name: 'C', vehicles: 1 },
+    { id: 'm4', name: 'D', vehicles: 0 },
+  ];
+  const basePlan = {
+    rent: 8000000,
+    electricity: 800000,
+    water: 400000,
+    internet: 200000,
+    parkingPerVehicle: 150000,
+    otherShared: 0,
+  };
+
+  const equalRes = calculateGroupCostSplit(members, { ...basePlan, splitParkingSeparately: false });
+  assert.equal(equalRes.grandTotal, 9850000);
+  assert.equal(equalRes.isExactSum, true);
+  assert.equal(equalRes.allocations[0].totalShare, 2462500);
+  assert.equal(equalRes.allocations[3].totalShare, 2462500);
+
+  const sepRes = calculateGroupCostSplit(members, { ...basePlan, splitParkingSeparately: true });
+  assert.equal(sepRes.grandTotal, 9850000);
+  assert.equal(sepRes.isExactSum, true);
+  assert.equal(sepRes.allocations[0].baseCommonShare, 2350000);
+  assert.equal(sepRes.allocations[0].totalShare, 2500000);
+  assert.equal(sepRes.allocations[3].totalShare, 2350000);
+});
+
+await test('186. [V2.5] Group voting records consensus without auto-booking or creating reservations', async () => {
+  const { createRentalSearchGroup, castGroupVote } = await import('../src/services/groupRentalService');
+  const db = createV13Seed();
+  const created = createRentalSearchGroup(db, 'usr-seeker-1', {
+    name: 'Test Group',
+    purpose: 'STUDENTS',
+    city: 'TP. Hồ Chí Minh',
+    targetMoveInDate: '2026-12-30',
+    ownerName: 'Minh',
+    maxBudgetPerPerson: 2500000,
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const apptsBefore = created.nextState.appointments.length;
+  const resBefore = created.nextState.reservations.length;
+  const voted = castGroupVote(
+    created.nextState,
+    created.group.id,
+    created.group.members[0].id,
+    db.listings[0].id,
+    db.rooms[0].id,
+    'FAVORITE'
+  );
+  assert.equal(voted.ok, true);
+  if (voted.ok) {
+    assert.equal(voted.nextState.appointments.length, apptsBefore);
+    assert.equal(voted.nextState.reservations.length, resBefore);
+  }
+});
+
+await test('187. [V2.5] Corporate multi-room request & quote capacity/budget validation', async () => {
+  const { createCorporateHousingRequest, validateCorporateQuote } = await import('../src/services/groupRentalService');
+  const db = createV13Seed();
+  const reqRes = createCorporateHousingRequest(db, 'usr-seeker-1', {
+    companyName: 'Test Corp',
+    contactName: 'Quan',
+    contactPhoneMasked: '090****111',
+    city: 'TP. Hồ Chí Minh',
+    roomsNeeded: 5,
+    peopleCount: 10,
+    budgetPerRoomMax: 4000000,
+    totalMonthlyBudgetMax: 20000000,
+    startDate: '2027-01-01',
+    leaseTermMonths: 6,
+    requirements: [],
+    note: '',
+  });
+  assert.equal(reqRes.ok, true);
+  if (!reqRes.ok) return;
+  const quoteCheck = validateCorporateQuote(reqRes.request, {
+    roomsOffered: 4,
+    bedsOffered: 8,
+    monthlyRatePerRoom: 4500000,
+  });
+  assert.equal(quoteCheck.ok, true);
+  if (quoteCheck.ok) {
+    assert.equal(quoteCheck.totalMonthlyEstimate, 18000000);
+    assert.ok(quoteCheck.warnings.length >= 2);
+  }
+});
+
+await test('188. [V2.6] Decision Center weighted scoring returns transparent reasons & updates wishlist stage', async () => {
+  const { scoreDecisionCandidates, setSmartWishlistStage } = await import('../src/services/decisionCenterService');
+  const { buildMarketplaceListings } = await import('../src/services/listingService');
+  const db = createV13Seed();
+  const views = buildMarketplaceListings(db).slice(0, 3);
+  const scored = scoreDecisionCandidates(db, views);
+  assert.equal(scored.length, 3);
+  assert.ok(scored[0].totalScore >= scored[1].totalScore);
+  const updated = setSmartWishlistStage(db, views[0].id, 'NEGOTIATING', 'Waiting host counter');
+  assert.equal(updated.smartWishlistEntries?.[0].stage, 'NEGOTIATING');
+});
+
+await test('189. [V2.7] Bulk room generator creates 40 rooms (5x8), guards duplicates, and validates CSV', async () => {
+  const { applyBulkRoomCreation, exportRoomsToCsv, parseAndValidateRoomsCsv } = await import('../src/services/bulkRoomService');
+  const db = createV13Seed();
+  const bld = db.buildings[0];
+  const res = applyBulkRoomCreation(db, {
+    buildingId: bld.id,
+    floors: 5,
+    roomsPerFloor: 8,
+    codePrefix: 'B',
+    defaultArea: 25,
+    defaultRent: 3500000,
+    defaultDeposit: 3500000,
+    defaultMaxOccupants: 2,
+  });
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.createdCount, 40);
+
+  // Re-running must skip all 40 duplicates
+  const dupRes = applyBulkRoomCreation(res.nextState, {
+    buildingId: bld.id,
+    floors: 5,
+    roomsPerFloor: 8,
+    codePrefix: 'B',
+    defaultArea: 25,
+    defaultRent: 3500000,
+    defaultDeposit: 3500000,
+    defaultMaxOccupants: 2,
+  });
+  assert.equal(dupRes.ok, false);
+
+  const csv = exportRoomsToCsv(res.nextState.rooms.slice(0, 3));
+  const parsed = parseAndValidateRoomsCsv(csv);
+  assert.equal(parsed.validRows.length, 3);
+  assert.equal(parsed.invalidRows.length, 0);
+});
+
+await test('190. [V2.8] Support ticket is strictly local-only demo & Beta Feedback exports sanitized JSON/CSV', async () => {
+  const {
+    createLocalSupportTicket,
+    createBetaFeedback,
+    exportBetaFeedbackJson,
+    exportBetaFeedbackCsv,
+    BETA_QA_SCENARIOS,
+  } = await import('../src/services/supportFeedbackService');
+  const db = createV13Seed();
+  const tkt = createLocalSupportTicket(db, 'usr-seeker-1', {
+    name: 'Beta Tester',
+    contactRef: 'tester@example.com',
+    category: 'SEARCH_FILTER',
+    subject: 'Bộ lọc tầng',
+    message: 'Cần test thêm trên mobile.',
+  });
+  assert.equal(tkt.ok, true);
+  if (tkt.ok) assert.equal(tkt.ticket.deliveryMode, 'LOCAL_ONLY_DEMO');
+
+  const fb = createBetaFeedback(db, 'usr-seeker-1', {
+    type: 'BUG',
+    severity: 'MEDIUM',
+    route: '/nhom-tim-nha',
+    summary: 'Kiểm tra chia xe',
+    detail: 'Đã khớp tổng 9.850.000đ.',
+  });
+  assert.equal(fb.ok, true);
+  if (!fb.ok) return;
+  const json = exportBetaFeedbackJson([fb.feedback]);
+  assert.equal(json.includes('userId'), false);
+  const csv = exportBetaFeedbackCsv([fb.feedback]);
+  assert.ok(csv.includes('Kiểm tra chia xe'));
+  assert.equal(BETA_QA_SCENARIOS.length, 20);
+});
+
+await test('191. [V2.9] Migration V2.2 -> V2.9 is idempotent and preserves all previous records', async () => {
+  const { migrateStateToV22 } = await import('../src/repositories/migrationV22');
+  const { migrateStateToV29, V29_SCHEMA_VERSION } = await import('../src/repositories/migrationV29');
+  const v22 = migrateStateToV22(createV13Seed());
+  const firstRun = migrateStateToV29(v22);
+  const secondRun = migrateStateToV29(firstRun);
+  assert.equal(firstRun.schemaVersion, V29_SCHEMA_VERSION);
+  assert.equal(secondRun.schemaVersion, V29_SCHEMA_VERSION);
+  assert.equal(firstRun.rooms.length, v22.rooms.length);
+  assert.equal(firstRun.rentalSearchGroups?.length, secondRun.rentalSearchGroups?.length);
+  assert.equal(firstRun.migrationHistory?.length, secondRun.migrationHistory?.length);
+});
+
+await test('192. [V2.9] All 6 new Beta routes parse cleanly', async () => {
+  const { parsePathname } = await import('../src/utils/router');
+  assert.equal(parsePathname('/phong-tro-sinh-vien').name, 'housing_student');
+  assert.equal(parsePathname('/nha-o-cong-nhan').name, 'housing_worker');
+  assert.equal(parsePathname('/nha-o-doanh-nghiep').name, 'housing_corporate');
+  assert.equal(parsePathname('/nhom-tim-nha').name, 'group_rental');
+  assert.equal(parsePathname('/quyet-dinh-thue').name, 'decision_center');
+  assert.equal(parsePathname('/ho-tro').name, 'support_center');
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

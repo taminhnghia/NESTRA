@@ -76,6 +76,10 @@ const OperatorProfilePage = lazy(() => import('./components/OperatorProfilePage'
 const BrokerAgencyProfilePage = lazy(() => import('./components/BrokerAgencyProfilePage'));
 const PartnerCenterPage = lazy(() => import('./components/PartnerCenterPage'));
 const DemoCenterModal = lazy(() => import('./components/DemoCenterModal').then((m) => ({ default: m.DemoCenterModal })));
+const HousingHubPage = lazy(() => import('./components/HousingHubPage'));
+const GroupRentalPage = lazy(() => import('./components/GroupRentalPage'));
+const DecisionCenterPage = lazy(() => import('./components/DecisionCenterPage'));
+const SupportCenterPage = lazy(() => import('./components/SupportCenterPage'));
 
 const RouteFallback = () => {
   const { t } = useLanguage();
@@ -234,6 +238,7 @@ function NestraShell() {
   } = useAppStore();
 
   const listingsRef = useRef<HTMLElement>(null);
+  const [swUpdateWorker, setSwUpdateWorker] = useState<ServiceWorker | null>(null);
 
   const [route, setRoute] = useState<ParsedRoute>(() => {
     const legacyPath = resolveLegacyHash(window.location.hash);
@@ -304,12 +309,7 @@ function NestraShell() {
               if (!worker) return;
               worker.addEventListener('statechange', () => {
                 if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-                  showToast(
-                    lang === 'en'
-                      ? 'A new NESTRA version is ready. Refresh to update safely.'
-                      : 'Đã có phiên bản NESTRA mới. Tải lại trang để cập nhật an toàn.',
-                    'info'
-                  );
+                  setSwUpdateWorker(worker);
                 }
               });
             });
@@ -1077,6 +1077,42 @@ function NestraShell() {
               onNavigate={navigatePath}
             />
           </Suspense>
+        ) : route.name === 'housing_student' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <HousingHubPage
+              segment="STUDENT"
+              onNavigate={navigatePath}
+              onSelectListing={(slug) => navigatePath(`/phong/${slug}`)}
+            />
+          </Suspense>
+        ) : route.name === 'housing_worker' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <HousingHubPage
+              segment="WORKER"
+              onNavigate={navigatePath}
+              onSelectListing={(slug) => navigatePath(`/phong/${slug}`)}
+            />
+          </Suspense>
+        ) : route.name === 'housing_corporate' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <HousingHubPage
+              segment="CORPORATE"
+              onNavigate={navigatePath}
+              onSelectListing={(slug) => navigatePath(`/phong/${slug}`)}
+            />
+          </Suspense>
+        ) : route.name === 'group_rental' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <GroupRentalPage onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'decision_center' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <DecisionCenterPage onSelectListing={(slug) => navigatePath(`/phong/${slug}`)} />
+          </Suspense>
+        ) : route.name === 'support_center' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <SupportCenterPage />
+          </Suspense>
         ) : route.name === 'not_found' || (route.name === 'listing_detail' && !selectedListing) ? (
           <NotFoundPage onGoHome={() => navigatePath('/')} />
         ) : showMarketplaceFeed ? (
@@ -1420,6 +1456,9 @@ function NestraShell() {
               <li className="flex items-center gap-2 tabular-nums"><Phone className="w-4 h-4 text-[#00A982] shrink-0" /><span>{db.brandSettings.hotline}</span></li>
               <li className="flex items-center gap-2"><Mail className="w-4 h-4 text-[#00A982] shrink-0" /><span>{db.brandSettings.supportEmail}</span></li>
               <li><button type="button" onClick={() => navigatePath('/huong-dan')} className="hover:text-white cursor-pointer">{t.footerGuideCenter}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/nhom-tim-nha')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Group Search & Split' : 'Nhóm tìm nhà & Chia tiền'}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/quyet-dinh-thue')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Decision Center' : 'Trung tâm quyết định'}</button></li>
+              <li><button type="button" onClick={() => navigatePath('/ho-tro')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Support & Beta Feedback' : 'Hỗ trợ & Phản hồi Beta'}</button></li>
               <li><button type="button" onClick={() => setPostModalOpen(true)} className="text-sm font-semibold text-[#FF6846] hover:text-white cursor-pointer">{t.footerFreePost}</button></li>
             </ul>
           </div>
@@ -1489,6 +1528,38 @@ function NestraShell() {
         <Suspense fallback={null}>
           <DemoCenterModal open={demoCenterOpen} onClose={() => setDemoCenterOpen(false)} onNavigate={navigatePath} />
         </Suspense>
+      )}
+      {swUpdateWorker && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl bg-[#102A43] text-white shadow-xl border border-white/10 p-4 space-y-2.5 text-xs"
+        >
+          <p className="font-semibold">
+            {lang === 'en'
+              ? 'A new version is available. Update now? (Unsaved forms will NOT reload automatically.)'
+              : 'Đã có phiên bản mới. Cập nhật ngay? (Hệ thống không tự tải lại khi bạn đang nhập liệu.)'}
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSwUpdateWorker(null)}
+              className="rounded-lg border border-white/20 px-3 py-1.5 font-medium hover:bg-white/10 cursor-pointer"
+            >
+              {lang === 'en' ? 'Later' : 'Để sau'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                swUpdateWorker.postMessage({ type: 'SKIP_WAITING' });
+                setSwUpdateWorker(null);
+                window.location.reload();
+              }}
+              className="rounded-lg bg-[#00A982] hover:bg-[#007F64] px-3 py-1.5 font-semibold cursor-pointer"
+            >
+              {lang === 'en' ? 'Update now' : 'Cập nhật ngay'}
+            </button>
+          </div>
+        </div>
       )}
       <Toast toast={toast} onDismiss={dismissToast} />
     </div>

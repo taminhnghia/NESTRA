@@ -23,13 +23,15 @@ import {
 } from '../services/nestraProSyncService';
 import { getDeploymentEnvironment, getAuthMethodsReadiness } from '../services/accountService';
 import { getDataMode } from '../config/runtimeConfig';
+import { BRAND } from '../config/brand';
+import { BETA_QA_SCENARIOS } from '../services/supportFeedbackService';
 import { formatVND } from '../utils/format';
 
 export default function AdminV22Panel() {
   const { db, currentUser, commitDbState, showToast } = useAppStore();
   const { lang } = useLanguage();
   const [subTab, setSubTab] = useState<
-    'partners' | 'commercial' | 'moderation' | 'master_data' | 'pro_sync' | 'health'
+    'partners' | 'commercial' | 'moderation' | 'master_data' | 'pro_sync' | 'health' | 'qa_center'
   >('partners');
 
   // Master data quick-add state
@@ -110,6 +112,7 @@ export default function AdminV22Panel() {
     { id: 'master_data' as const, icon: Database, vi: 'Dữ liệu chuẩn', en: 'Master Data' },
     { id: 'pro_sync' as const, icon: RefreshCw, vi: 'NESTRA Pro Bridge', en: 'NESTRA Pro Bridge' },
     { id: 'health' as const, icon: Activity, vi: 'Sức khỏe hệ thống', en: 'System Health' },
+    { id: 'qa_center' as const, icon: ShieldCheck, vi: 'Beta QA Center', en: 'Beta QA Center' },
   ];
 
   return (
@@ -505,11 +508,13 @@ export default function AdminV22Panel() {
         <div className="grid md:grid-cols-2 gap-4">
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2 text-xs">
             <h3 className="font-bold text-[#102A43] text-sm">Runtime Environment (No Secrets)</h3>
-            <p>Version: <b>2.2.0</b></p>
+            <p>Version: <b>{BRAND.version}-beta</b></p>
             <p>Deploy Env: <b>{deployEnv}</b></p>
             <p>Data Mode: <b>{getDataMode()}</b></p>
             <p>Schema Version: <b>v{db.schemaVersion}</b></p>
             <p>Migration Entries: <b>{(db.migrationHistory || []).length}</b></p>
+            <p>Feedback Saved (local): <b>{(db.betaFeedbacks || []).length}</b></p>
+            <p>Support Tickets (local): <b>{(db.supportTickets || []).length}</b></p>
           </div>
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2 text-xs">
             <h3 className="font-bold text-[#102A43] text-sm">Auth Provider Readiness</h3>
@@ -524,6 +529,62 @@ export default function AdminV22Panel() {
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'qa_center' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-[#102A43] text-sm">
+                Beta QA Center — {BETA_QA_SCENARIOS.length} {lang === 'en' ? 'UAT scenarios' : 'kịch bản UAT'}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {lang === 'en'
+                  ? 'Honest status: items needing real browser/Vercel checks remain MANUAL_VERIFICATION_REQUIRED.'
+                  : 'Trạng thái trung thực: các mục cần kiểm thử trên trình duyệt/Vercel giữ nguyên MANUAL_VERIFICATION_REQUIRED.'}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+              VERCEL BETA READY · v{BRAND.version}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-slate-500 border-b border-slate-200">
+                  <th className="py-2 pr-2">ID</th>
+                  <th className="py-2 pr-2">{lang === 'en' ? 'Scenario' : 'Kịch bản'}</th>
+                  <th className="py-2 pr-2">Route</th>
+                  <th className="py-2 pr-2">{lang === 'en' ? 'Status' : 'Trạng thái'}</th>
+                  <th className="py-2">{lang === 'en' ? 'Note' : 'Ghi chú'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {BETA_QA_SCENARIOS.map((s) => (
+                  <tr key={s.id}>
+                    <td className="py-2 pr-2 font-mono font-semibold text-[#102A43]">{s.id}</td>
+                    <td className="py-2 pr-2 font-medium text-[#0F172A]">{lang === 'en' ? s.titleEn : s.titleVi}</td>
+                    <td className="py-2 pr-2 font-mono text-slate-500">{s.route}</td>
+                    <td className="py-2 pr-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          s.status === 'PASSED'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : s.status === 'FAILED'
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {s.status}
+                      </span>
+                    </td>
+                    <td className="py-2 text-slate-500">{lang === 'en' ? s.noteEn : s.noteVi}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

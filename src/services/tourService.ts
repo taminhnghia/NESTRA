@@ -3,6 +3,8 @@ import type {
   TourConflictWarning,
   TourItinerary,
   TourItineraryStop,
+  TourItineraryStopV23,
+  TourSelectionInput,
   UnifiedDatabaseState,
 } from '../types/domain';
 import type { TravelMode } from '../types/v14';
@@ -11,6 +13,29 @@ import { validateRentalSelection } from './rentalSelectionService';
 import { ACTIVE_APPOINTMENT_STATUSES, createAppointment } from './bookingService';
 
 export const MAX_TOUR_STOPS = 10;
+
+export function getTourStopCounts(itinerary: TourItinerary): {
+  distinctStopCount: number;
+  roomVisitCount: number;
+  buildingVisitCount: number;
+} {
+  const buildingKeys = new Set<string>();
+  let roomVisitCount = 0;
+  let buildingVisitCount = 0;
+  for (const s of itinerary.stops) {
+    const ext = s as TourItineraryStopV23;
+    const visitType = ext.visitType || 'ROOM_VISIT';
+    if (visitType === 'BUILDING_VISIT') buildingVisitCount++;
+    else roomVisitCount++;
+    const listingKey = s.address || s.listingId;
+    buildingKeys.add(listingKey);
+  }
+  return {
+    distinctStopCount: buildingKeys.size,
+    roomVisitCount,
+    buildingVisitCount,
+  };
+}
 
 function parseTimeMinutes(hhmm: string): number {
   const [h, m] = (hhmm || '09:00').split(':').map((n) => Number(n) || 0);
@@ -44,19 +69,27 @@ export function recalculateTourItinerary(itinerary: TourItinerary): TourItinerar
 
     if (idx > 0) {
       const prev = stops[idx - 1];
-      const est = estimateStraightLineCommute(
-        prev.latitude,
-        prev.longitude,
-        stop.latitude,
-        stop.longitude,
-        itinerary.travelMode
-      );
-      if (est) {
-        travelKm = est.distanceKm;
-        travelMin = est.durationMinutes;
+      const sameLocation =
+        Boolean(prev.address && stop.address && prev.address === stop.address) ||
+        prev.listingId === stop.listingId;
+      if (sameLocation) {
+        travelKm = 0;
+        travelMin = 0;
       } else {
-        travelKm = 2.5;
-        travelMin = 12;
+        const est = estimateStraightLineCommute(
+          prev.latitude,
+          prev.longitude,
+          stop.latitude,
+          stop.longitude,
+          itinerary.travelMode
+        );
+        if (est) {
+          travelKm = est.distanceKm;
+          travelMin = est.durationMinutes;
+        } else {
+          travelKm = 2.5;
+          travelMin = 12;
+        }
       }
       totalDistanceKm += travelKm;
       totalTravelMinutes += travelMin;
@@ -127,47 +160,105 @@ export function createTourItinerary(
     endTime: string;
     travelMode: TravelMode;
     listingIds: string[];
-    roomSelections?: Record<string, string>; // listingId -> explicit roomId
+    roomSelections?: Record<string, string>; // listingId -> explicit roomId (backward compat)
+    selections?: TourSelectionInput[]; // V2.3 explicit multi-room / BUILDING_VISIT selections
     defaultViewingMinutes?: number;
     defaultBufferMinutes?: number;
   },
   nowIso: string = new Date().toISOString()
-): { ok: true; nextState: UnifiedDatabaseState; itinerary: TourItinerary } | { ok: false; error: string } {
-  const uniqueIds = Array.from(new Set(input.listingIds)).slice(0, MAX_TOUR_STOPS);
-  if (uniqueIds.length === 0) {
+):
+  | { ok: true; nextState: UnifiedDatabaseState; itinerary: TourItinerary }
+  | { ok: false; error: string; suggestions?: Array<{ roomId: string; roomCode: string; status: string }> } {
+  const normalizedSelections: TourSelectionInput[] =
+    input.selections && input.selections.length > 0
+      ? input.selections.slice(0, MAX_TOUR_STOPS)
+      : Array.from(new Set(input.listingIds))
+          .slice(0, MAX_TOUR_STOPS)
+          .map((id) => ({
+            listingId: id,
+            roomId: input.roomSelections?.[id],
+            visitType: 'ROOM_VISIT' as const,
+          }));
+
+  if (normalizedSelections.length === 0) {
     return { ok: false, error: 'Vui lòng chọn ít nhất 1 phòng cho hành trình xem phòng (tối đa 10).' };
   }
 
-  const stops: TourItineraryStop[] = [];
-  for (const id of uniqueIds) {
-    const explicitRoomId = input.roomSelections?.[id];
-    const sel = validateRentalSelection(
-      state,
-      { listingId: id, roomId: explicitRoomId },
-      { requireAvailable: false }
-    );
-    let listing: UnifiedDatabaseState['listings'][number] | undefined;
-    let room: UnifiedDatabaseState['rooms'][number] | undefined;
+  const stops: TourItineraryStopV23[] = [];
+  const seenSelectionKeys = new Set<string>();
 
-    if (sel.ok) {
-      listing = sel.listing;
-      room = sel.room;
-    } else {
-      // Allow multi-unit fallback only during batch create when listing has multiple available rooms
-      listing = state.listings.find((l) => l.id === id && l.status === 'PUBLISHED');
-      if (!listing) continue;
-      const units = state.listingUnits.filter((u) => u.listingId === listing!.id);
-      const primary = units.find((u) => u.isPrimary) || units[0];
-      room = primary ? state.rooms.find((r) => r.id === primary.roomId) : undefined;
-      if (!room) continue;
+  for (const selInput of normalizedSelections) {
+    const visitType = selInput.visitType || 'ROOM_VISIT';
+    const selectionKey = `${visitType}:${selInput.listingId}:${selInput.roomId || 'BUILDING'}:${selInput.bedId || ''}`;
+    if (seenSelectionKeys.has(selectionKey)) continue;
+    seenSelectionKeys.add(selectionKey);
+
+    // Handle BUILDING_VISIT explicitly without forcing a fake room substitution
+    if (visitType === 'BUILDING_VISIT') {
+      const listing = state.listings.find((l) => l.id === selInput.listingId && l.status === 'PUBLISHED');
+      if (!listing) {
+        return {
+          ok: false,
+          error: `Không tìm thấy tòa nhà/tin đăng hợp lệ (${selInput.listingId}).`,
+        };
+      }
+      const bld = state.buildings.find((b) => b.id === listing.buildingId);
+      stops.push({
+        id: `stop-${Date.now()}-${stops.length + 1}`,
+        selectionId: selectionKey,
+        visitType: 'BUILDING_VISIT',
+        order: stops.length + 1,
+        listingId: listing.id,
+        roomId: selInput.roomId || '',
+        listingTitle: listing.title,
+        roomCode: bld ? `Tòa ${bld.name}` : 'Tham quan tòa nhà',
+        district: bld?.district || '',
+        address: bld?.address || '',
+        latitude: bld?.latitude,
+        longitude: bld?.longitude,
+        hostUserId: listing.landlordUserId,
+        hostConfirmedStatus: 'PLANNED',
+        arrivalTime: input.startTime || '09:00',
+        departureTime: input.startTime || '09:30',
+        viewingMinutes: input.defaultViewingMinutes || 30,
+        bufferMinutes: input.defaultBufferMinutes ?? 15,
+        privateNote: '',
+      });
+      continue;
     }
 
-    const bld = state.buildings.find((b) => b.id === listing!.buildingId);
+    // Strict validation: NEVER silently fall back to units[0] when an explicit room fails validation!
+    const sel = validateRentalSelection(
+      state,
+      { listingId: selInput.listingId, roomId: selInput.roomId, bedId: selInput.bedId },
+      { requireAvailable: false }
+    );
+
+    if (!sel.ok) {
+      const listing = state.listings.find((l) => l.id === selInput.listingId);
+      const suggestions = listing
+        ? state.rooms
+            .filter((r) => r.buildingId === listing.buildingId && r.status === 'AVAILABLE')
+            .slice(0, 3)
+            .map((r) => ({ roomId: r.id, roomCode: r.code, status: r.status }))
+        : [];
+      return {
+        ok: false,
+        error: sel.error || 'Phòng đã chọn không hợp lệ hoặc không thuộc tin đăng này. Hệ thống không tự động đổi sang phòng khác.',
+        suggestions,
+      };
+    }
+
+    const { listing, room, bed } = sel;
+    const bld = state.buildings.find((b) => b.id === listing.buildingId);
     stops.push({
       id: `stop-${Date.now()}-${stops.length + 1}`,
+      selectionId: selectionKey,
+      visitType: 'ROOM_VISIT',
       order: stops.length + 1,
       listingId: listing.id,
       roomId: room.id,
+      bedId: bed?.id,
       listingTitle: listing.title,
       roomCode: room.code,
       district: bld?.district || '',
@@ -191,7 +282,7 @@ export function createTourItinerary(
   const raw: TourItinerary = {
     id: `tour-${Date.now()}-${Math.floor(Math.random() * 100)}`,
     userId: user.id,
-    title: input.title.trim() || `Hành trình xem ${stops.length} phòng`,
+    title: input.title.trim() || `Hành trình xem ${stops.length} điểm`,
     tourDate: input.tourDate || nowIso.slice(0, 10),
     startTime: input.startTime || '09:00',
     endTime: input.endTime || '18:00',

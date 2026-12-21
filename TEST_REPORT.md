@@ -1,16 +1,32 @@
-# NESTRA — Vercel Beta Test Report (V2.2.0)
+# NESTRA V2.9.0-beta — Verification & Test Report
 
-- **Status**: **`VERCEL BETA READY`** (NOT Commercial Production Ready)
-- **Date**: 2026-12-21
-- **Lint (`tsc --noEmit`)**: `PASS` (0 errors)
-- **Unit & Business Rules (`npm test`)**: **`177 / 177 PASS`**
-  - Baseline V1.0–V1.5 (#1–#125)
-  - V1.6 Connected Marketplace (#126–#153)
-  - V1.7–V2.2 Mega Upgrade (#154–#174)
-  - Vercel Beta First Directive (#175–#177: Operating Mode safety, Default Seeker, Migrated schema persistence)
-- **Production Build (`npm run build`)**: `PASS` (1.61s)
-  - Entry chunk `index-ykK9bOWX.js`: **470.69 kB** (gzip `117.93 kB`) < `500 kB`
-  - All new routes and V2.2 seed/migration are lazy-loaded.
-- **Not Yet Run (Requires Live Browser / Network Measurement)**:
-  - Live Lighthouse Core Web Vitals (`LCP`, `CLS`, `INP`) on `https://nestra-jet-eight.vercel.app/`
-  - Real multi-device DB/Auth/Payment integration tests (pending Commercial Production activation)
+**Release Status**: `VERCEL BETA READY` / `LOCAL BUILD VERIFIED` / `VERCEL DEPLOYMENT VERIFICATION PENDING`
+**Commercial Status**: **NOT COMMERCIAL PRODUCTION READY** (`APP_ENV=BETA`, `DATA_MODE=DEMO_LOCAL`, `COMMERCIAL_MODE=DISABLED`)
+
+## Automated Verification Results (Actual Runs)
+| Check | Command | Result |
+|---|---|---|
+| TypeScript | `npm run lint` (`tsc --noEmit`) | **0 errors** |
+| Business Rules & Regression | `npm test` (`tsx tests/businessRules.test.ts`) | **192 / 192 PASS** (177 preserved + 15 new V2.3–V2.9 tests) |
+| Production Bundle Build | `npm run build` (`vite build`) | **PASS** (1.56s) |
+| Entry Chunk Budget (< 500 kB) | `dist/assets/index-u2si71yc.js` | **486.93 kB** (gzip: `121.87 kB`) |
+
+## New Lazy Chunks (Kept Out of Entry Bundle)
+- `HousingHubPage`: 15.35 kB (gzip 4.22 kB)
+- `GroupRentalPage`: 17.48 kB (gzip 4.58 kB)
+- `DecisionCenterPage`: 12.90 kB (gzip 4.10 kB)
+- `SupportCenterPage`: 12.90 kB (gzip 3.60 kB)
+- `migrationV29`: 6.08 kB (gzip 2.62 kB)
+
+## Standalone Scalability Benchmark (`npx tsx scripts/benchmark.ts`)
+*Executed locally in Node.js outside the Vite app bundle (synthetic listings, not real database latency):*
+| Dataset Size | Generate Time | Filter + Sort Time | Matched |
+|---|---|---|---|
+| 500 | 0.42 ms | 0.07 ms | 5 |
+| 2,000 | 0.89 ms | 0.09 ms | 17 |
+| 10,000 | 9.41 ms | 0.85 ms | 72 |
+
+## Manual Verification Pending
+- Mobile viewport review of `/phong-tro-sinh-vien`, `/nha-o-cong-nhan`, `/nhom-tim-nha`, `/quyet-dinh-thue`, `/ho-tro`.
+- Service Worker prompt (`Update now / Later`) verification on HTTPS (`https://nestra-jet-eight.vercel.app/`).
+- Live Vercel deployment check after pushing this version.

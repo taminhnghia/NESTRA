@@ -242,3 +242,75 @@ export function buildUniversalRentalJourneys(
     };
   });
 }
+
+// ==================================================
+// RENTAL JOURNEY 3.0 (V3.3 — BATCH 10)
+// 12 canonical stages: DISCOVER -> MOVE_OUT
+// Adds archive support and occupancy/move-in/lease preference metadata.
+// ==================================================
+export const JOURNEY_3_STAGES = [
+  'DISCOVER',
+  'SHORTLIST',
+  'COMPARE',
+  'INQUIRE',
+  'VIEWING',
+  'OFFER',
+  'NEGOTIATION',
+  'TERMS_AGREED',
+  'PASSPORT_SHARED',
+  'MOVE_IN_PREP',
+  'LIVING',
+  'MOVE_OUT',
+] as const;
+
+export type Journey3Stage = (typeof JOURNEY_3_STAGES)[number];
+
+const PIPELINE_TO_JOURNEY3: Record<PipelineStage, Journey3Stage> = {
+  INQUIRY: 'INQUIRE',
+  VIEWING_REQUESTED: 'VIEWING',
+  VIEWING_CONFIRMED: 'VIEWING',
+  VIEWING_COMPLETED: 'VIEWING',
+  OFFER_SUBMITTED: 'OFFER',
+  NEGOTIATING: 'NEGOTIATION',
+  TERMS_AGREED: 'TERMS_AGREED',
+  PASSPORT_SHARED: 'PASSPORT_SHARED',
+  MOVE_IN_PREPARATION: 'MOVE_IN_PREP',
+  COMPLETED: 'LIVING',
+  CANCELLED: 'MOVE_OUT',
+  LOST: 'MOVE_OUT',
+};
+
+export interface RentalJourney3Record extends UniversalRentalJourney {
+  journey3Stage: Journey3Stage;
+  archived: boolean;
+  occupancyPreference?: number;
+  preferredMoveInDate?: string;
+  preferredLeaseMonths?: number;
+}
+
+export function buildRentalJourneysV3(
+  state: UnifiedDatabaseState,
+  actor: DemoUser,
+  options: { workspaceId?: string; includeArchived?: boolean } = {}
+): RentalJourney3Record[] {
+  const workspaceId = options.workspaceId || 'default';
+  const base = buildUniversalRentalJourneys(state, actor, workspaceId);
+  const offersById = new Map((state.rentalOffers || []).map((o) => [o.id, o]));
+
+  return base
+    .map((j) => {
+      const offerId = j.relatedEntityIds.offerIds[0];
+      const offer = offerId ? offersById.get(offerId) : undefined;
+      const archived = j.currentStage === 'CANCELLED' || j.currentStage === 'LOST';
+      return {
+        ...j,
+        journey3Stage: PIPELINE_TO_JOURNEY3[j.currentStage] || 'DISCOVER',
+        archived,
+        occupancyPreference: offer?.occupants,
+        preferredMoveInDate: offer?.moveInDate,
+        preferredLeaseMonths: offer?.leaseTermMonths,
+      };
+    })
+    .filter((j) => options.includeArchived || !j.archived);
+}
+

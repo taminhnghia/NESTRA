@@ -1,4 +1,4 @@
-name: NESTRA CI (Lint, Unit Tests, Build & Playwright E2E)
+name: NESTRA CI (Quality, Build & Browser E2E)
 
 on:
   push:
@@ -6,43 +6,98 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+env:
+  VITE_APP_ENV: BETA
+  VITE_DATA_MODE: DEMO_LOCAL
+  VITE_AUTH_MODE: DEMO
+  VITE_PAYMENT_MODE: SANDBOX
+  VITE_AI_MODE: LOCAL
+  VITE_MAP_MODE: LEAFLET
+  VITE_NOTIFICATION_MODE: IN_APP
+  VITE_NESTRA_PRO_MODE: MOCK
+  VITE_COMMERCIAL_MODE: DISABLED
+  VITE_ALLOW_INDEXING: "false"
+
 jobs:
-  verify:
+  QUALITY_CHECK:
+    name: QUALITY_CHECK (TypeCheck & Unit Tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      VITE_APP_ENV: BETA
-      VITE_DATA_MODE: DEMO_LOCAL
-      VITE_COMMERCIAL_MODE: DISABLED
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-          cache: npm
+          bun-version: 1.4.5
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
 
       - name: TypeScript type check
-        run: npm run lint
+        run: bun run lint
 
       - name: Business rules unit tests
-        run: npm run test:unit
+        run: bun run test:unit
 
-      - name: Production Vite build (Beta mode)
-        run: npm run build
+  BUILD_CHECK:
+    name: BUILD_CHECK (Production Vite Beta Build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [QUALITY_CHECK]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: Build production bundle
+        run: bun run build
+
+      - name: Verify dist output exists
+        run: test -f dist/index.html
+
+      - name: Upload built dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nestra-beta-dist
+          path: dist/
+          retention-days: 7
+
+  BROWSER_E2E:
+    name: BROWSER_E2E (Playwright Desktop & Mobile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [BUILD_CHECK]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
 
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: bunx playwright install --with-deps chromium
 
-      - name: Run Playwright E2E suite (desktop + mobile)
-        run: npm run test:e2e
+      - name: Run Playwright E2E suite (SMOKE, BUSINESS, SECURITY, PERSISTENCE)
+        run: bun run test:e2e
 
-      - name: Upload Playwright report & failure artifacts
+      - name: Upload Playwright report & failure traces
         if: always()
         uses: actions/upload-artifact@v4
         with:

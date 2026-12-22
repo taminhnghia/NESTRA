@@ -132,25 +132,190 @@ export const FORBIDDEN_NESTRA_PRO_SYNC_FIELDS = [
 ] as const;
 
 /**
- * PRIMARY SECURITY LAYER: Event-specific strict allowlist schemas.
- * Any field NOT explicitly declared for an event type is REJECTED recursively.
+ * PRIMARY SECURITY LAYER (BATCH 07 — Bridge 3.0):
+ * Strict per-event runtime schemas enforcing:
+ *  - Required vs optional fields
+ *  - Primitive types, string lengths, numeric ranges (reject negative rent!), integer checks
+ *  - Enum values (reject invalid room status, invalid visitType, invalid currency)
+ *  - ISO timestamp format validation
+ *  - Nested object & array element schemas (reject unknown nested keys!)
+ *  - Consent enforcement on personal/lead events (consentGranted === true)
+ *  - Legal boundary guard: ACCEPTED_OFFER_RECORDED MUST NOT set isLegalContract === true
+ *  - Safe error codes only (never echoes sensitive payload values!)
  */
-export const EVENT_PAYLOAD_ALLOWLIST: Readonly<Record<NestraProSyncEventType, readonly string[]>> = Object.freeze({
-  BUILDING_CREATED: ['buildingId', 'propertyId', 'name', 'city', 'district', 'address', 'totalRooms', 'amenities'],
-  PUBLIC_PROPERTY_UPDATED: ['propertyId', 'buildingId', 'title', 'category', 'amenities', 'publicNotes'],
-  ROOM_STATUS_CHANGED: ['roomId', 'unitId', 'buildingId', 'status', 'availableFromDate', 'updatedAt'],
-  ROOM_PRICE_UPDATED: ['roomId', 'unitId', 'buildingId', 'baseRent', 'depositAmount', 'currency', 'effectiveDate'],
-  MEDIA_UPDATED: ['listingId', 'roomId', 'buildingId', 'mediaIds', 'mediaCount'],
-  LISTING_PUBLISHED: ['listingId', 'roomId', 'buildingId', 'title', 'status', 'baseRent', 'publishedAt'],
-  OPERATOR_PROFILE_UPDATED: ['operatorId', 'displayName', 'verifiedBadge', 'managedBuildingsCount', 'city'],
-  LEAD_TRANSFERRED: ['leadId', 'listingId', 'roomId', 'moveInDate', 'occupants', 'budgetMax', 'consentGranted'],
-  VIEWING_APPOINTMENT_REQUESTED: ['appointmentId', 'listingId', 'roomId', 'scheduledDate', 'slotLabel', 'visitType', 'consentGranted'],
-  RENTAL_APPLICATION_SUBMITTED: ['applicationId', 'listingId', 'roomId', 'moveInDate', 'leaseTermMonths', 'occupants', 'consentGranted'],
-  ACCEPTED_OFFER_RECORDED: ['offerId', 'listingId', 'roomId', 'agreedRent', 'agreedDeposit', 'leaseTermMonths', 'isLegalContract'],
-  MOVE_IN_REQUESTED: ['moveInId', 'listingId', 'roomId', 'preferredDate', 'checklistProgressPct'],
-  REFERRAL_CREATED: ['referralId', 'brokerId', 'listingId', 'referralCode', 'consentGranted'],
-  SERVICE_REQUEST_CREATED: ['serviceRequestId', 'listingId', 'roomId', 'serviceCategory', 'preferredDate'],
+type PropRule =
+  | { kind: 'string'; required?: boolean; maxLen?: number; isoDate?: boolean; enum?: readonly string[] }
+  | { kind: 'number'; required?: boolean; min?: number; max?: number; integer?: boolean }
+  | { kind: 'boolean'; required?: boolean; mustBe?: boolean }
+  | { kind: 'stringArray'; required?: boolean; maxItems?: number; maxItemLen?: number }
+  | { kind: 'object'; required?: boolean; fields: Record<string, PropRule> };
+
+export const VALID_ROOM_STATUSES = [
+  'AVAILABLE',
+  'VACANT',
+  'HOLD',
+  'RESERVED',
+  'OCCUPIED',
+  'MAINTENANCE',
+  'UNAVAILABLE',
+] as const;
+
+export const VALID_VISIT_TYPES = ['IN_PERSON', 'VIDEO_CALL'] as const;
+export const VALID_CURRENCIES = ['VND', 'USD'] as const;
+
+const GEO_PIN_RULE: PropRule = {
+  kind: 'object',
+  fields: {
+    lat: { kind: 'number', required: true, min: -90, max: 90 },
+    lng: { kind: 'number', required: true, min: -180, max: 180 },
+  },
+};
+
+export const INBOUND_EVENT_TYPES: readonly NestraProInboundEventType[] = [
+  'BUILDING_CREATED',
+  'PUBLIC_PROPERTY_UPDATED',
+  'ROOM_STATUS_CHANGED',
+  'ROOM_PRICE_UPDATED',
+  'MEDIA_UPDATED',
+  'LISTING_PUBLISHED',
+  'OPERATOR_PROFILE_UPDATED',
+] as const;
+
+export const OUTBOUND_EVENT_TYPES: readonly NestraProOutboundEventType[] = [
+  'LEAD_TRANSFERRED',
+  'VIEWING_APPOINTMENT_REQUESTED',
+  'RENTAL_APPLICATION_SUBMITTED',
+  'ACCEPTED_OFFER_RECORDED',
+  'MOVE_IN_REQUESTED',
+  'REFERRAL_CREATED',
+  'SERVICE_REQUEST_CREATED',
+] as const;
+
+export const EVENT_RUNTIME_SCHEMAS: Readonly<Record<NestraProSyncEventType, Readonly<Record<string, PropRule>>>> = Object.freeze({
+  BUILDING_CREATED: {
+    buildingId: { kind: 'string', required: true, maxLen: 120 },
+    propertyId: { kind: 'string', maxLen: 120 },
+    name: { kind: 'string', required: true, maxLen: 200 },
+    city: { kind: 'string', required: true, maxLen: 100 },
+    district: { kind: 'string', maxLen: 100 },
+    address: { kind: 'string', maxLen: 300 },
+    totalRooms: { kind: 'number', min: 1, max: 5000, integer: true },
+    amenities: { kind: 'stringArray', maxItems: 50, maxItemLen: 80 },
+    location: GEO_PIN_RULE,
+  },
+  PUBLIC_PROPERTY_UPDATED: {
+    propertyId: { kind: 'string', required: true, maxLen: 120 },
+    buildingId: { kind: 'string', maxLen: 120 },
+    title: { kind: 'string', maxLen: 240 },
+    category: { kind: 'string', maxLen: 80 },
+    amenities: { kind: 'stringArray', maxItems: 50, maxItemLen: 80 },
+    publicNotes: { kind: 'string', maxLen: 2000 },
+  },
+  ROOM_STATUS_CHANGED: {
+    roomId: { kind: 'string', required: true, maxLen: 120 },
+    unitId: { kind: 'string', maxLen: 120 },
+    buildingId: { kind: 'string', maxLen: 120 },
+    status: { kind: 'string', required: true, enum: VALID_ROOM_STATUSES },
+    availableFromDate: { kind: 'string', isoDate: true, maxLen: 40 },
+    updatedAt: { kind: 'string', isoDate: true, maxLen: 40 },
+  },
+  ROOM_PRICE_UPDATED: {
+    roomId: { kind: 'string', required: true, maxLen: 120 },
+    unitId: { kind: 'string', maxLen: 120 },
+    buildingId: { kind: 'string', maxLen: 120 },
+    baseRent: { kind: 'number', required: true, min: 0, max: 2_000_000_000 },
+    depositAmount: { kind: 'number', min: 0, max: 10_000_000_000 },
+    currency: { kind: 'string', enum: VALID_CURRENCIES },
+    effectiveDate: { kind: 'string', isoDate: true, maxLen: 40 },
+  },
+  MEDIA_UPDATED: {
+    listingId: { kind: 'string', maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    buildingId: { kind: 'string', maxLen: 120 },
+    mediaIds: { kind: 'stringArray', maxItems: 100, maxItemLen: 120 },
+    mediaCount: { kind: 'number', min: 0, max: 500, integer: true },
+  },
+  LISTING_PUBLISHED: {
+    listingId: { kind: 'string', required: true, maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    buildingId: { kind: 'string', maxLen: 120 },
+    title: { kind: 'string', required: true, maxLen: 240 },
+    status: { kind: 'string', required: true, maxLen: 40 },
+    baseRent: { kind: 'number', required: true, min: 0, max: 2_000_000_000 },
+    publishedAt: { kind: 'string', isoDate: true, maxLen: 40 },
+  },
+  OPERATOR_PROFILE_UPDATED: {
+    operatorId: { kind: 'string', required: true, maxLen: 120 },
+    displayName: { kind: 'string', required: true, maxLen: 160 },
+    verifiedBadge: { kind: 'boolean' },
+    managedBuildingsCount: { kind: 'number', min: 0, max: 10_000, integer: true },
+    city: { kind: 'string', maxLen: 100 },
+  },
+  LEAD_TRANSFERRED: {
+    leadId: { kind: 'string', required: true, maxLen: 120 },
+    listingId: { kind: 'string', required: true, maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    moveInDate: { kind: 'string', isoDate: true, maxLen: 40 },
+    occupants: { kind: 'number', min: 1, max: 50, integer: true },
+    budgetMax: { kind: 'number', min: 0, max: 2_000_000_000 },
+    consentGranted: { kind: 'boolean', required: true, mustBe: true },
+  },
+  VIEWING_APPOINTMENT_REQUESTED: {
+    appointmentId: { kind: 'string', required: true, maxLen: 120 },
+    listingId: { kind: 'string', required: true, maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    scheduledDate: { kind: 'string', required: true, isoDate: true, maxLen: 40 },
+    slotLabel: { kind: 'string', maxLen: 60 },
+    visitType: { kind: 'string', enum: VALID_VISIT_TYPES },
+    consentGranted: { kind: 'boolean', required: true, mustBe: true },
+  },
+  RENTAL_APPLICATION_SUBMITTED: {
+    applicationId: { kind: 'string', required: true, maxLen: 120 },
+    listingId: { kind: 'string', required: true, maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    moveInDate: { kind: 'string', isoDate: true, maxLen: 40 },
+    leaseTermMonths: { kind: 'number', min: 1, max: 120, integer: true },
+    occupants: { kind: 'number', min: 1, max: 50, integer: true },
+    consentGranted: { kind: 'boolean', required: true, mustBe: true },
+  },
+  ACCEPTED_OFFER_RECORDED: {
+    offerId: { kind: 'string', required: true, maxLen: 120 },
+    listingId: { kind: 'string', required: true, maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    agreedRent: { kind: 'number', required: true, min: 0, max: 2_000_000_000 },
+    agreedDeposit: { kind: 'number', min: 0, max: 10_000_000_000 },
+    leaseTermMonths: { kind: 'number', min: 1, max: 120, integer: true },
+    isLegalContract: { kind: 'boolean', required: true, mustBe: false },
+  },
+  MOVE_IN_REQUESTED: {
+    moveInId: { kind: 'string', required: true, maxLen: 120 },
+    listingId: { kind: 'string', required: true, maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    preferredDate: { kind: 'string', required: true, isoDate: true, maxLen: 40 },
+    checklistProgressPct: { kind: 'number', min: 0, max: 100 },
+  },
+  REFERRAL_CREATED: {
+    referralId: { kind: 'string', required: true, maxLen: 120 },
+    brokerId: { kind: 'string', required: true, maxLen: 120 },
+    listingId: { kind: 'string', required: true, maxLen: 120 },
+    referralCode: { kind: 'string', required: true, maxLen: 64 },
+    consentGranted: { kind: 'boolean', required: true, mustBe: true },
+  },
+  SERVICE_REQUEST_CREATED: {
+    serviceRequestId: { kind: 'string', required: true, maxLen: 120 },
+    listingId: { kind: 'string', maxLen: 120 },
+    roomId: { kind: 'string', maxLen: 120 },
+    serviceCategory: { kind: 'string', required: true, maxLen: 80 },
+    preferredDate: { kind: 'string', isoDate: true, maxLen: 40 },
+  },
 });
+
+export const EVENT_PAYLOAD_ALLOWLIST: Readonly<Record<NestraProSyncEventType, readonly string[]>> = Object.freeze(
+  (Object.keys(EVENT_RUNTIME_SCHEMAS) as NestraProSyncEventType[]).reduce((acc, eventType) => {
+    acc[eventType] = Object.freeze(Object.keys(EVENT_RUNTIME_SCHEMAS[eventType]));
+    return acc;
+  }, {} as Record<NestraProSyncEventType, readonly string[]>)
+);
 
 const NORMALIZED_FORBIDDEN_EXACT = new Set(
   FORBIDDEN_NESTRA_PRO_SYNC_FIELDS.map((f) => f.toLowerCase().replace(/[^a-z0-9]/g, ''))
@@ -163,7 +328,6 @@ function normalizeFieldName(key: string): string {
 function isForbiddenFieldName(key: string): boolean {
   const norm = normalizeFieldName(key);
   if (NORMALIZED_FORBIDDEN_EXACT.has(norm)) return true;
-  // Targeted dangerous patterns without blocking benign keys like "mapPin"
   return (
     norm.includes('cccd') ||
     norm.includes('cmnd') ||
@@ -185,10 +349,6 @@ function isForbiddenFieldName(key: string): boolean {
   );
 }
 
-/**
- * Recursive detector across nested objects, arrays, and nested arrays.
- * Returns field paths only — NEVER returns sensitive values!
- */
 export function detectForbiddenSyncFields(value: unknown, path = '', depth = 0): string[] {
   if (depth > NESTRA_PRO_MAX_PAYLOAD_DEPTH || value === null || typeof value !== 'object') {
     return [];
@@ -215,15 +375,30 @@ export interface PayloadValidationResult {
   errorCode?:
     | 'INVALID_SCHEMA_VERSION'
     | 'INVALID_EVENT_TYPE'
+    | 'INVALID_DIRECTION'
+    | 'INVALID_ORGANIZATION_SCOPE'
     | 'PAYLOAD_TOO_LARGE'
     | 'PAYLOAD_TOO_DEEP'
     | 'INVALID_PAYLOAD_TYPE'
     | 'FORBIDDEN_FIELDS_DETECTED'
-    | 'UNKNOWN_FIELDS_REJECTED';
-  errorMessage?: string; // Safe message: NEVER contains sensitive payload values
+    | 'UNKNOWN_FIELDS_REJECTED'
+    | 'MISSING_REQUIRED_FIELD'
+    | 'INVALID_FIELD_TYPE'
+    | 'INVALID_FIELD_RANGE'
+    | 'INVALID_ENUM_VALUE'
+    | 'INVALID_TIMESTAMP'
+    | 'CONSENT_REQUIRED'
+    | 'LEGAL_CONTRACT_FORBIDDEN';
+  errorMessage?: string; // Safe message: NEVER echoes sensitive payload values
   blockedFields: string[];
   unknownFields: string[];
+  invalidFields: string[];
   payloadBytes: number;
+}
+
+function isValidIsoTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  return Number.isFinite(Date.parse(value));
 }
 
 function measureDepth(value: unknown, current = 0): number {
@@ -238,12 +413,260 @@ function measureDepth(value: unknown, current = 0): number {
   );
 }
 
+function validatePropRule(
+  fieldPath: string,
+  value: unknown,
+  rule: PropRule,
+  payloadBytes: number
+): PayloadValidationResult | null {
+  if (value === undefined || value === null) {
+    if (rule.required) {
+      const code = fieldPath === 'consentGranted' ? 'CONSENT_REQUIRED' : 'MISSING_REQUIRED_FIELD';
+      return {
+        ok: false,
+        errorCode: code,
+        errorMessage: `Thiếu trường bắt buộc: ${fieldPath}.`,
+        blockedFields: [],
+        unknownFields: [],
+        invalidFields: [fieldPath],
+        payloadBytes,
+      };
+    }
+    return null;
+  }
+
+  switch (rule.kind) {
+    case 'string': {
+      if (typeof value !== 'string') {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_TYPE',
+          errorMessage: `Trường ${fieldPath} phải là chuỗi.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (rule.required && !value.trim()) {
+        return {
+          ok: false,
+          errorCode: 'MISSING_REQUIRED_FIELD',
+          errorMessage: `Trường bắt buộc ${fieldPath} không được rỗng.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (rule.maxLen && value.length > rule.maxLen) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_RANGE',
+          errorMessage: `Trường ${fieldPath} vượt quá độ dài cho phép (${rule.maxLen}).`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (rule.enum && !rule.enum.includes(value)) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_ENUM_VALUE',
+          errorMessage: `Giá trị enum không hợp lệ cho trường ${fieldPath}.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (rule.isoDate && !isValidIsoTimestamp(value)) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_TIMESTAMP',
+          errorMessage: `Trường thời gian ${fieldPath} không đúng định dạng ISO.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      return null;
+    }
+    case 'number': {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_TYPE',
+          errorMessage: `Trường ${fieldPath} phải là số hợp lệ.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (rule.integer && !Number.isInteger(value)) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_TYPE',
+          errorMessage: `Trường ${fieldPath} phải là số nguyên.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (typeof rule.min === 'number' && value < rule.min) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_RANGE',
+          errorMessage: `Trường ${fieldPath} nhỏ hơn giới hạn tối thiểu (${rule.min}).`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (typeof rule.max === 'number' && value > rule.max) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_RANGE',
+          errorMessage: `Trường ${fieldPath} vượt quá giới hạn tối đa (${rule.max}).`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      return null;
+    }
+    case 'boolean': {
+      if (typeof value !== 'boolean') {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_TYPE',
+          errorMessage: `Trường ${fieldPath} phải là boolean.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (typeof rule.mustBe === 'boolean' && value !== rule.mustBe) {
+        if (fieldPath === 'isLegalContract') {
+          return {
+            ok: false,
+            errorCode: 'LEGAL_CONTRACT_FORBIDDEN',
+            errorMessage: 'ACCEPTED_OFFER_RECORDED không được phép đặt isLegalContract = true.',
+            blockedFields: [],
+            unknownFields: [],
+            invalidFields: [fieldPath],
+            payloadBytes,
+          };
+        }
+        if (fieldPath === 'consentGranted') {
+          return {
+            ok: false,
+            errorCode: 'CONSENT_REQUIRED',
+            errorMessage: 'Bắt buộc có sự đồng ý (consentGranted = true) trước khi chuyển dữ liệu cá nhân/lead.',
+            blockedFields: [],
+            unknownFields: [],
+            invalidFields: [fieldPath],
+            payloadBytes,
+          };
+        }
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_RANGE',
+          errorMessage: `Giá trị trường ${fieldPath} không được phép.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      return null;
+    }
+    case 'stringArray': {
+      if (!Array.isArray(value)) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_TYPE',
+          errorMessage: `Trường ${fieldPath} phải là mảng chuỗi.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      if (rule.maxItems && value.length > rule.maxItems) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_RANGE',
+          errorMessage: `Mảng ${fieldPath} vượt quá số phần tử cho phép (${rule.maxItems}).`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      for (let i = 0; i < value.length; i += 1) {
+        if (typeof value[i] !== 'string' || (rule.maxItemLen && value[i].length > rule.maxItemLen)) {
+          return {
+            ok: false,
+            errorCode: 'INVALID_FIELD_TYPE',
+            errorMessage: `Phần tử ${fieldPath}[${i}] không hợp lệ.`,
+            blockedFields: [],
+            unknownFields: [],
+            invalidFields: [`${fieldPath}[${i}]`],
+            payloadBytes,
+          };
+        }
+      }
+      return null;
+    }
+    case 'object': {
+      if (typeof value !== 'object' || Array.isArray(value)) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_FIELD_TYPE',
+          errorMessage: `Trường ${fieldPath} phải là object.`,
+          blockedFields: [],
+          unknownFields: [],
+          invalidFields: [fieldPath],
+          payloadBytes,
+        };
+      }
+      const obj = value as Record<string, unknown>;
+      const unknownNested = Object.keys(obj).filter((k) => !(k in rule.fields));
+      if (unknownNested.length > 0) {
+        return {
+          ok: false,
+          errorCode: 'UNKNOWN_FIELDS_REJECTED',
+          errorMessage: `Từ chối trường lồng nhau ngoài allowlist tại ${fieldPath}.`,
+          blockedFields: [],
+          unknownFields: unknownNested.map((k) => `${fieldPath}.${k}`),
+          invalidFields: [],
+          payloadBytes,
+        };
+      }
+      for (const [k, subRule] of Object.entries(rule.fields)) {
+        const subErr = validatePropRule(`${fieldPath}.${k}`, obj[k], subRule, payloadBytes);
+        if (subErr) return subErr;
+      }
+      return null;
+    }
+  }
+}
+
 /**
  * Full runtime validation combining:
  * 1) Schema version check
  * 2) Payload size & depth bounds
  * 3) Recursive forbidden-field blocking (objects, nested objects, arrays, nested arrays)
- * 4) Event-specific strict allowlist check (rejects unknown top-level & nested object keys)
+ * 4) Event-specific strict allowlist + nested object schema enforcement
+ * 5) Required fields, types, numeric ranges, enums, ISO timestamps, consent & legal-contract guards
  */
 export function validateNestraProPayload(
   eventType: NestraProSyncEventType,
@@ -254,20 +677,22 @@ export function validateNestraProPayload(
     return {
       ok: false,
       errorCode: 'INVALID_SCHEMA_VERSION',
-      errorMessage: `Phiên bản hợp đồng không được hỗ trợ: ${String(schemaVersion).slice(0, 20)}.`,
+      errorMessage: 'Phiên bản hợp đồng không được hỗ trợ.',
       blockedFields: [],
       unknownFields: [],
+      invalidFields: [],
       payloadBytes: 0,
     };
   }
-  const allowlist = EVENT_PAYLOAD_ALLOWLIST[eventType];
-  if (!allowlist) {
+  const schema = EVENT_RUNTIME_SCHEMAS[eventType];
+  if (!schema) {
     return {
       ok: false,
       errorCode: 'INVALID_EVENT_TYPE',
-      errorMessage: `Loại sự kiện không hợp lệ: ${String(eventType).slice(0, 40)}.`,
+      errorMessage: 'Loại sự kiện không hợp lệ.',
       blockedFields: [],
       unknownFields: [],
+      invalidFields: [],
       payloadBytes: 0,
     };
   }
@@ -278,6 +703,7 @@ export function validateNestraProPayload(
       errorMessage: 'Payload phải là JSON object hợp lệ.',
       blockedFields: [],
       unknownFields: [],
+      invalidFields: [],
       payloadBytes: 0,
     };
   }
@@ -292,6 +718,7 @@ export function validateNestraProPayload(
       errorMessage: 'Payload không thể tuần tự hóa JSON an toàn.',
       blockedFields: [],
       unknownFields: [],
+      invalidFields: [],
       payloadBytes: 0,
     };
   }
@@ -304,6 +731,7 @@ export function validateNestraProPayload(
       errorMessage: `Payload vượt quá giới hạn ${NESTRA_PRO_MAX_PAYLOAD_BYTES} bytes.`,
       blockedFields: [],
       unknownFields: [],
+      invalidFields: [],
       payloadBytes,
     };
   }
@@ -316,6 +744,7 @@ export function validateNestraProPayload(
       errorMessage: `Cấu trúc payload lồng nhau vượt quá độ sâu tối đa (${NESTRA_PRO_MAX_PAYLOAD_DEPTH}).`,
       blockedFields: [],
       unknownFields: [],
+      invalidFields: [],
       payloadBytes,
     };
   }
@@ -328,18 +757,13 @@ export function validateNestraProPayload(
       errorMessage: `Đã chặn sự kiện vì chứa trường dữ liệu nhạy cảm: ${blockedFields.join(', ')}.`,
       blockedFields,
       unknownFields: [],
+      invalidFields: [],
       payloadBytes,
     };
   }
 
-  // Strict top-level allowlist enforcement (unknown fields rejected by default)
-  const allowedSet = new Set(allowlist);
-  const unknownFields: string[] = [];
-  for (const key of Object.keys(payload as Record<string, unknown>)) {
-    if (!allowedSet.has(key)) {
-      unknownFields.push(key);
-    }
-  }
+  const obj = payload as Record<string, unknown>;
+  const unknownFields = Object.keys(obj).filter((k) => !(k in schema));
   if (unknownFields.length > 0) {
     return {
       ok: false,
@@ -347,16 +771,69 @@ export function validateNestraProPayload(
       errorMessage: `Từ chối trường ngoài allowlist của sự kiện ${eventType}: ${unknownFields.join(', ')}.`,
       blockedFields: [],
       unknownFields,
+      invalidFields: [],
       payloadBytes,
     };
+  }
+
+  for (const [key, rule] of Object.entries(schema)) {
+    const fieldErr = validatePropRule(key, obj[key], rule, payloadBytes);
+    if (fieldErr) return fieldErr;
   }
 
   return {
     ok: true,
     blockedFields: [],
     unknownFields: [],
+    invalidFields: [],
     payloadBytes,
   };
+}
+
+/**
+ * Validates the full bridge event envelope including directionality (INBOUND vs OUTBOUND)
+ * and organizationId scope before dispatch.
+ */
+export function validateBridgeEventEnvelope(event: NestraProBridgeEvent): PayloadValidationResult {
+  if (!event.organizationId || !event.organizationId.trim()) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_ORGANIZATION_SCOPE',
+      errorMessage: 'Sự kiện thiếu organizationId hợp lệ.',
+      blockedFields: [],
+      unknownFields: [],
+      invalidFields: ['organizationId'],
+      payloadBytes: 0,
+    };
+  }
+  const isInbound = (INBOUND_EVENT_TYPES as readonly string[]).includes(event.eventType);
+  const isOutbound = (OUTBOUND_EVENT_TYPES as readonly string[]).includes(event.eventType);
+  if (
+    (isInbound && (event.source !== 'NESTRA_PRO' || event.destination !== 'NESTRA_MARKETPLACE')) ||
+    (isOutbound && (event.source !== 'NESTRA_MARKETPLACE' || event.destination !== 'NESTRA_PRO'))
+  ) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_DIRECTION',
+      errorMessage: `Chiều đồng bộ không hợp lệ cho sự kiện ${event.eventType}.`,
+      blockedFields: [],
+      unknownFields: [],
+      invalidFields: ['source', 'destination'],
+      payloadBytes: 0,
+    };
+  }
+  if (!isValidIsoTimestamp(event.occurredAt)) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_TIMESTAMP',
+      errorMessage: 'Trường occurredAt của event envelope không đúng định dạng ISO.',
+      blockedFields: [],
+      unknownFields: [],
+      invalidFields: ['occurredAt'],
+      payloadBytes: 0,
+    };
+  }
+  return validateNestraProPayload(event.eventType, event.payload, event.schemaVersion);
 }
 
 export function createBridgeEvent(input: {

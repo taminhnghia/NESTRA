@@ -87,13 +87,29 @@ export interface ToastNotice {
   tone: 'success' | 'info';
 }
 
+export type MutationLifecycleStatus =
+  | 'VALIDATING'
+  | 'QUEUED'
+  | 'PERSISTING'
+  | 'PERSISTED'
+  | 'FAILED'
+  | 'CONFLICT'
+  | 'REJECTED'
+  | 'COMMITTED_LOCAL_QUEUED';
+
 export interface MutationResult {
   ok: boolean;
-  status: 'COMMITTED_LOCAL_QUEUED' | 'REJECTED';
+  mutationId: string;
+  actorUserId: string;
+  workspaceId: string;
+  expectedRevision?: number;
+  resultRevision?: number;
+  createdAt: string;
+  status: MutationLifecycleStatus;
   errorCode?: 'LOCKED' | 'STALE_REVISION' | 'STORAGE_ERROR' | 'VALIDATION_ERROR' | 'CONFLICT' | 'UNAUTHORIZED';
   message?: string;
   revision?: number;
-  persisted: boolean; // Honest: false while async IndexedDB/localStorage flush is queued
+  persisted: boolean; // True ONLY after durable storage write completes successfully
   warnings?: string[];
 }
 
@@ -240,12 +256,19 @@ interface AppStoreContextValue {
   exportBackupJson: () => void;
   importBackupJson: (jsonText: string) => Promise<{ ok: boolean; error?: string; warnings?: string[] }>;
   resetDemoData: () => Promise<void>;
-  // V1.3 controlled state mutator for modular ERP services (V3.1 returns MutationResult)
+  // V1.3 controlled state mutator for modular ERP services (V3.2 returns full lifecycle MutationResult)
   commitDbState: (
     nextState: UnifiedDatabaseState,
     toastMessage?: string,
     options?: { expectedRevision?: number }
   ) => MutationResult;
+  // Durable mutation helper: resolves PERSISTED only after storage flush succeeds, or rolls back on failure
+  commitDbStateDurable: (
+    nextState: UnifiedDatabaseState,
+    toastMessage?: string,
+    options?: { expectedRevision?: number }
+  ) => Promise<MutationResult>;
+  lastMutation: MutationResult | null;
   // V1.6 Universal Workspace, Follow, Chat reuse, and Analytics
   activeWorkspace: ActiveWorkspace;
   availableWorkspaces: ActiveWorkspace[];
@@ -272,6 +295,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const bootIdRef = useRef(0);
   const importLockRef = useRef(false);
   const dbRevisionRef = useRef(0);
+  const dbLatestRef = useRef<UnifiedDatabaseState>(db);
+  const [lastMutation, setLastMutation] = useState<MutationResult | null>(null);
+  useEffect(() => {
+    dbLatestRef.current = db;
+  }, [db]);
 
   const showToast = useCallback((message: string, tone: 'success' | 'info' = 'success') => {
     setToast({ id: Date.now(), message, tone });
@@ -1228,17 +1256,31 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       toastMessage?: string,
       options?: { expectedRevision?: number }
     ): MutationResult => {
+      const mutationId = `mut-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+      const createdAt = new Date().toISOString();
+      const baseMeta = {
+        mutationId,
+        actorUserId: currentUserId || 'anon',
+        workspaceId: activeWorkspaceId || 'default',
+        expectedRevision: options?.expectedRevision,
+        createdAt,
+      };
+
       if (importLockRef.current) {
         const message = 'Đang khôi phục hoặc đặt lại dữ liệu. Vui lòng thử lại sau giây lát.';
         showToast(message, 'info');
-        return {
+        const res: MutationResult = {
+          ...baseMeta,
           ok: false,
           status: 'REJECTED',
           errorCode: 'LOCKED',
           message,
           revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
           persisted: false,
         };
+        setLastMutation(res);
+        return res;
       }
       if (
         typeof options?.expectedRevision === 'number' &&
@@ -1246,40 +1288,188 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       ) {
         const message = 'Dữ liệu đã thay đổi ở thao tác khác. Vui lòng tải lại trước khi lưu.';
         showToast(message, 'info');
-        return {
+        const res: MutationResult = {
+          ...baseMeta,
           ok: false,
-          status: 'REJECTED',
+          status: 'CONFLICT',
           errorCode: 'STALE_REVISION',
           message,
           revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
           persisted: false,
         };
+        setLastMutation(res);
+        return res;
       }
       if (!nextState || typeof nextState !== 'object' || !Array.isArray(nextState.listings)) {
         const message = 'Trạng thái dữ liệu không hợp lệ, đã hủy ghi để bảo vệ dữ liệu cũ.';
         showToast(message, 'info');
-        return {
+        const res: MutationResult = {
+          ...baseMeta,
           ok: false,
           status: 'REJECTED',
           errorCode: 'VALIDATION_ERROR',
           message,
           revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
           persisted: false,
         };
+        setLastMutation(res);
+        return res;
       }
       dbRevisionRef.current += 1;
       const nextRevision = dbRevisionRef.current;
+      dbLatestRef.current = nextState;
       setDb(nextState);
       if (toastMessage) showToast(toastMessage);
-      return {
+      const res: MutationResult = {
+        ...baseMeta,
         ok: true,
-        status: 'COMMITTED_LOCAL_QUEUED',
+        status: 'QUEUED',
         revision: nextRevision,
-        persisted: false, // Honest: actual storage write executes via debounced persistDemoState effect
-        warnings: ['Thay đổi đã ghi vào phiên làm việc và đang xếp hàng lưu cục bộ.'],
+        resultRevision: nextRevision,
+        persisted: false, // Honest: actual durable write executes via debounced persistDemoState effect
+        warnings: ['Thay đổi đã xếp hàng lưu cục bộ (QUEUED); dùng commitDbStateDurable để đợi PERSISTED.'],
       };
+      setLastMutation(res);
+      return res;
     },
-    [showToast]
+    [showToast, currentUserId, activeWorkspaceId]
+  );
+
+  const commitDbStateDurable = useCallback(
+    async (
+      nextState: UnifiedDatabaseState,
+      toastMessage?: string,
+      options?: { expectedRevision?: number }
+    ): Promise<MutationResult> => {
+      const mutationId = `mutd-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+      const createdAt = new Date().toISOString();
+      const baseMeta = {
+        mutationId,
+        actorUserId: currentUserId || 'anon',
+        workspaceId: activeWorkspaceId || 'default',
+        expectedRevision: options?.expectedRevision,
+        createdAt,
+      };
+
+      if (importLockRef.current) {
+        const res: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'LOCKED',
+          message: 'Hệ thống đang khóa ghi để khôi phục dữ liệu.',
+          revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
+          persisted: false,
+        };
+        setLastMutation(res);
+        return res;
+      }
+      if (
+        typeof options?.expectedRevision === 'number' &&
+        options.expectedRevision !== dbRevisionRef.current
+      ) {
+        const res: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'CONFLICT',
+          errorCode: 'STALE_REVISION',
+          message: 'Phiên bản dữ liệu đã thay đổi; vui lòng tải lại trước khi lưu.',
+          revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
+          persisted: false,
+        };
+        setLastMutation(res);
+        return res;
+      }
+      if (!nextState || typeof nextState !== 'object' || !Array.isArray(nextState.listings)) {
+        const res: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'VALIDATION_ERROR',
+          message: 'Trạng thái dữ liệu không hợp lệ, đã hủy ghi.',
+          revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
+          persisted: false,
+        };
+        setLastMutation(res);
+        return res;
+      }
+
+      const prevSnapshot = dbLatestRef.current;
+      const prevRevision = dbRevisionRef.current;
+      const nextRevision = prevRevision + 1;
+
+      setLastMutation({
+        ...baseMeta,
+        ok: true,
+        status: 'PERSISTING',
+        revision: nextRevision,
+        resultRevision: nextRevision,
+        persisted: false,
+      });
+
+      try {
+        const backend = await persistDemoState(nextState);
+        setStorageBackend(backend);
+        if (backend === 'memory') {
+          // Storage unavailable — rollback? No, warn honestly that persistence is volatile
+          dbRevisionRef.current = nextRevision;
+          dbLatestRef.current = nextState;
+          setDb(nextState);
+          const warnRes: MutationResult = {
+            ...baseMeta,
+            ok: true,
+            status: 'FAILED',
+            errorCode: 'STORAGE_ERROR',
+            message: 'Chỉ lưu tạm trên bộ nhớ RAM (trình duyệt chặn IndexedDB/localStorage).',
+            revision: nextRevision,
+            resultRevision: nextRevision,
+            persisted: false,
+            warnings: ['Dữ liệu có thể mất khi tải lại trang.'],
+          };
+          setLastMutation(warnRes);
+          return warnRes;
+        }
+
+        dbRevisionRef.current = nextRevision;
+        dbLatestRef.current = nextState;
+        setDb(nextState);
+        if (toastMessage) showToast(toastMessage);
+        const persistedRes: MutationResult = {
+          ...baseMeta,
+          ok: true,
+          status: 'PERSISTED',
+          revision: nextRevision,
+          resultRevision: nextRevision,
+          persisted: true,
+        };
+        setLastMutation(persistedRes);
+        return persistedRes;
+      } catch {
+        // Explicit rollback on durable write failure
+        dbRevisionRef.current = prevRevision;
+        dbLatestRef.current = prevSnapshot;
+        setDb(prevSnapshot);
+        const failRes: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'FAILED',
+          errorCode: 'STORAGE_ERROR',
+          message: 'Ghi dữ liệu cục bộ thất bại; đã hoàn tác về phiên bản ổn định trước đó.',
+          revision: prevRevision,
+          resultRevision: prevRevision,
+          persisted: false,
+        };
+        setLastMutation(failRes);
+        showToast(failRes.message || 'Lưu dữ liệu thất bại.', 'info');
+        return failRes;
+      }
+    },
+    [showToast, currentUserId, activeWorkspaceId]
   );
 
   const toggleFollow = useCallback(
@@ -1447,6 +1637,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         importBackupJson,
         resetDemoData,
         commitDbState,
+        commitDbStateDurable,
+        lastMutation,
         activeWorkspace,
         availableWorkspaces,
         switchWorkspace,

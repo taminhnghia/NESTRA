@@ -167,3 +167,61 @@ export function buildSafeShareUrl(input: {
   }
   return url.toString();
 }
+
+// ==================================================
+// ANALYTICS SOURCE ISOLATION & FUNNEL RATES (V3.3–V3.4)
+// Strictly separates DEMO_LOCAL_EVENTS from CONNECTED_EVENTS (never mixes them).
+// Zero division-by-zero; zero fabricated/random numbers.
+// ==================================================
+export type AnalyticsEventSource = 'DEMO_LOCAL_EVENTS' | 'CONNECTED_EVENTS';
+
+export interface FunnelCounts {
+  searchCompleted: number;
+  listingViewed: number;
+  listingSaved: number;
+  contactStarted: number;
+  viewingRequested: number;
+  offerSubmitted: number;
+  moveInRequested: number;
+}
+
+export interface FunnelConversionRates {
+  eventSource: AnalyticsEventSource;
+  searchToViewPct: number;
+  viewToSavePct: number;
+  viewToContactPct: number;
+  contactToViewingPct: number;
+  viewingToOfferPct: number;
+  offerToMoveInPct: number;
+}
+
+export function filterEventsBySource(
+  events: readonly ListingAnalyticsEvent[],
+  source: AnalyticsEventSource
+): ListingAnalyticsEvent[] {
+  if (source === 'DEMO_LOCAL_EVENTS') {
+    return events.filter((e) => e.isDemo === true);
+  }
+  return events.filter((e) => e.isDemo !== true);
+}
+
+export function computeFunnelConversionRates(
+  counts: FunnelCounts,
+  eventSource: AnalyticsEventSource
+): FunnelConversionRates {
+  const safePct = (num: number, den: number) =>
+    Number.isFinite(num) && Number.isFinite(den) && den > 0
+      ? Math.round((num / den) * 1000) / 10
+      : 0;
+
+  return {
+    eventSource,
+    searchToViewPct: safePct(counts.listingViewed, counts.searchCompleted),
+    viewToSavePct: safePct(counts.listingSaved, counts.listingViewed),
+    viewToContactPct: safePct(counts.contactStarted, counts.listingViewed),
+    contactToViewingPct: safePct(counts.viewingRequested, counts.contactStarted),
+    viewingToOfferPct: safePct(counts.offerSubmitted, counts.viewingRequested),
+    offerToMoveInPct: safePct(counts.moveInRequested, counts.offerSubmitted),
+  };
+}
+

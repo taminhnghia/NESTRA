@@ -23,7 +23,7 @@ import { deleteDraft, listDraftsForUser } from '../services/draftCenterService';
 import { getLocalizedListingTitle } from '../i18n/content';
 
 export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { db, currentUser, activeWorkspace } = useAppStore();
+  const { db, currentUser, activeWorkspace, showToast } = useAppStore();
   const { lang, tr } = useLanguage();
   const [draftTick, setDraftTick] = useState(0);
 
@@ -44,8 +44,13 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
     return map;
   }, []);
 
-  const savedCount = db.savedListingIds.length;
-  const compareCount = db.compareListingIds.length;
+  const userCollections = (db.userCollections || []).filter((c) => c.userId === currentUser.id);
+  const collectionListingIds = new Set(userCollections.flatMap((c) => c.items.map((it) => it.listingId)));
+  const savedCount =
+    currentUser.id === 'usr-seeker-1'
+      ? new Set([...db.savedListingIds, ...collectionListingIds]).size
+      : collectionListingIds.size;
+  const compareCount = currentUser.id === 'usr-seeker-1' ? db.compareListingIds.length : 0;
   const requestCount = (db.rentalRequests || []).filter((r) => r.authorUserId === currentUser.id).length;
   const tourCount = (db.tourItineraries || []).filter((t) => t.userId === currentUser.id).length;
   const offerCount = (db.rentalOffers || []).filter(
@@ -207,12 +212,18 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
                   type="button"
                   aria-label={tr(`Xóa bản nháp ${d.draftId}`, `Delete draft ${d.draftId}`)}
                   onClick={() => {
-                    deleteDraft({
+                    const delRes = deleteDraft({
                       userId: currentUser.id,
                       workspaceId: activeWorkspace.id,
                       draftType: d.draftType,
                       draftId: d.draftId,
                     });
+                    if (!delRes.ok) {
+                      showToast(
+                        delRes.error || tr('Không thể xóa bản nháp khỏi bộ nhớ thiết bị.', 'Unable to delete draft from device storage.'),
+                        'info'
+                      );
+                    }
                     setDraftTick((t) => t + 1);
                   }}
                   className="rounded-lg border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"

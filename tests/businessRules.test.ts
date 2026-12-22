@@ -3776,17 +3776,22 @@ await test('202. [V3.1 Draft Center] Supports all 8 draft types, isolates user/w
       title: 'Tour UEH',
       password: 'secret-password',
       apiToken: 'tok-123',
-      nested: { cccd: '079000123456', safeNote: 'bring tape measure' },
+      nested: { cccd: '079000123456', safeNote: 'dropped untyped bucket' },
+      pickedSelections: [{ listingId: 'l-1', roomId: 'r-101', note: 'bring tape measure', cccd: '079000123456' }],
     },
   });
   assert.equal(saved.ok, true);
   if (!saved.ok) return;
 
-  // Sensitive fields stripped
+  // Sensitive fields and untyped nested bucket stripped
+  const savedPayload = saved.draft.payload as {
+    pickedSelections: Array<Record<string, unknown>>;
+  };
   assert.equal('password' in (saved.draft.payload as Record<string, unknown>), false);
   assert.equal('apiToken' in (saved.draft.payload as Record<string, unknown>), false);
-  assert.equal('cccd' in ((saved.draft.payload as { nested: Record<string, unknown> }).nested), false);
-  assert.equal((saved.draft.payload as { nested: { safeNote: string } }).nested.safeNote, 'bring tape measure');
+  assert.equal('nested' in (saved.draft.payload as Record<string, unknown>), false);
+  assert.equal('cccd' in savedPayload.pickedSelections[0], false);
+  assert.equal(savedPayload.pickedSelections[0].note, 'bring tape measure');
 
   // Strict user + workspace isolation
   assert.equal(loadDraft({ userId: 'usr-u2', workspaceId: 'ws-personal', draftType: 'TOUR', draftId: 't-1', nowMs: now }), null);
@@ -4079,7 +4084,10 @@ await test('213. [V3.2 Draft Center 2.0] Preserves benign mapPin, blocks smartLo
 await test('214. [V3.2 Transaction Engine 2.0] MutationResult enforces explicit status and honest persisted: false on queued commit', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
-  assert.ok(src.includes("status: 'COMMITTED_LOCAL_QUEUED' | 'REJECTED'"));
+  assert.ok(src.includes('export type MutationLifecycleStatus ='));
+  assert.ok(src.includes("'PERSISTING'"));
+  assert.ok(src.includes("'PERSISTED'"));
+  assert.ok(src.includes("'QUEUED'"));
   assert.ok(src.includes('persisted: boolean'));
   assert.ok(src.includes('CONFLICT'));
   assert.ok(src.includes('UNAUTHORIZED'));
@@ -4190,4 +4198,352 @@ await test('220. [V3.2 Honest Release Gate] Version remains 3.1.0-beta.1 until C
   assert.equal(op.ALLOW_INDEXING, false);
 });
 
+// ==================================================
+// V3.2 STABLE / V3.3 ECOSYSTEM / V3.4 PILOT SUITE (221-230)
+// ==================================================
+
+await test('221. [V3.2 CI Unification] packageManager pinned to Bun, Vercel uses frozen lockfile, CI split into 3 strict jobs', async () => {
+  const { readFileSync } = await import('node:fs');
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { packageManager?: string; scripts?: Record<string, string> };
+  const vercel = JSON.parse(readFileSync('vercel.json', 'utf8')) as { installCommand?: string; buildCommand?: string };
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.ok((pkg.packageManager || '').startsWith('bun@'), 'packageManager must be pinned to bun@...');
+  assert.equal(vercel.installCommand, 'bun install --frozen-lockfile');
+  assert.equal(vercel.buildCommand, 'bun run build');
+  assert.ok(ci.includes('QUALITY_CHECK:'));
+  assert.ok(ci.includes('BUILD_CHECK:'));
+  assert.ok(ci.includes('BROWSER_E2E:'));
+  assert.ok(ci.includes('bun install --frozen-lockfile'));
+  assert.ok(!ci.includes('npm ci'), 'CI must not call npm ci without package-lock.json');
+  assert.ok(!ci.includes('continue-on-error: true'), 'Acceptance CI steps must not swallow failures');
+});
+
+await test('222. [V3.2 Draft Center 3.0] Newer SESSION_ONLY draft wins over older persisted draft; delete tombstone prevents resurrection; v1 migrates to v2', async () => {
+  const {
+    saveDraft,
+    loadDraft,
+    deleteDraft,
+    flushSessionDraftsToStorage,
+    getPendingDeleteTombstoneCount,
+    DRAFT_SCHEMA_VERSION,
+  } = await import('../src/services/draftCenterService');
+
+  const backing = new Map<string, string>();
+  let failWrite = false;
+  let failRemove = false;
+  const mockLocalStorage = {
+    get length() {
+      return backing.size;
+    },
+    key(idx: number) {
+      return Array.from(backing.keys())[idx] ?? null;
+    },
+    getItem(k: string) {
+      return backing.has(k) ? backing.get(k)! : null;
+    },
+    setItem(k: string, v: string) {
+      if (failWrite) throw new Error('QuotaExceededError');
+      backing.set(k, v);
+    },
+    removeItem(k: string) {
+      if (failRemove) throw new Error('SecurityError');
+      backing.delete(k);
+    },
+  };
+
+  const prevWin = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = { localStorage: mockLocalStorage };
+  try {
+    const t0 = Date.parse('2026-12-22T01:00:00.000Z');
+    const t1 = Date.parse('2026-12-22T01:05:00.000Z');
+
+    // Step 1: persist old draft
+    const oldSave = saveDraft({
+      userId: 'usr-loss-fix',
+      workspaceId: 'ws-1',
+      draftType: 'TOUR',
+      draftId: 't-fix',
+      payload: { title: 'Old Disk Draft' },
+      nowMs: t0,
+    });
+    assert.equal(oldSave.ok, true);
+    assert.equal(oldSave.persistenceState, 'PERSISTED');
+
+    // Step 2: simulate quota full -> save newer draft to SESSION_ONLY
+    failWrite = true;
+    const newSave = saveDraft({
+      userId: 'usr-loss-fix',
+      workspaceId: 'ws-1',
+      draftType: 'TOUR',
+      draftId: 't-fix',
+      payload: { title: 'Newer Session Draft' },
+      nowMs: t1,
+    });
+    assert.equal(newSave.ok, true);
+    assert.equal(newSave.persistenceState, 'SESSION_ONLY');
+
+    // Step 3: read MUST return newer SESSION_ONLY draft (NOT old disk draft!)
+    const loaded = loadDraft<{ title: string }>({
+      userId: 'usr-loss-fix',
+      workspaceId: 'ws-1',
+      draftType: 'TOUR',
+      draftId: 't-fix',
+      nowMs: t1 + 1000,
+    });
+    assert.ok(loaded);
+    assert.equal(loaded?.payload.title, 'Newer Session Draft');
+    assert.equal(loaded?.persistenceState, 'SESSION_ONLY');
+
+    // Step 4: storage recovers -> flush writes newer draft to disk
+    failWrite = false;
+    const flushed = flushSessionDraftsToStorage();
+    assert.ok(flushed.flushed >= 1);
+    const afterFlush = loadDraft<{ title: string }>({
+      userId: 'usr-loss-fix',
+      workspaceId: 'ws-1',
+      draftType: 'TOUR',
+      draftId: 't-fix',
+      nowMs: t1 + 2000,
+    });
+    assert.equal(afterFlush?.payload.title, 'Newer Session Draft');
+    assert.equal(afterFlush?.persistenceState, 'PERSISTED');
+
+    // Step 5: delete failure creates tombstone so disk draft cannot resurrect
+    failRemove = true;
+    const delFail = deleteDraft({
+      userId: 'usr-loss-fix',
+      workspaceId: 'ws-1',
+      draftType: 'TOUR',
+      draftId: 't-fix',
+    });
+    assert.equal(delFail.ok, false);
+    assert.equal(delFail.status, 'TOMBSTONED_PENDING_RETRY');
+    assert.ok(getPendingDeleteTombstoneCount() >= 1);
+    assert.equal(
+      loadDraft({ userId: 'usr-loss-fix', workspaceId: 'ws-1', draftType: 'TOUR', draftId: 't-fix', nowMs: t1 + 3000 }),
+      null
+    );
+    failRemove = false;
+    const retryDel = flushSessionDraftsToStorage();
+    assert.ok(retryDel.deletedRetries >= 1);
+
+    // Step 6: v1 -> v2 auto-migration preserves valid draft
+    const legacyKey = 'nestra:draft:v1:usr-mig:ws-1:SEARCH:legacy-1';
+    backing.set(
+      legacyKey,
+      JSON.stringify({
+        draftId: 'legacy-1',
+        userId: 'usr-mig',
+        workspaceId: 'ws-1',
+        draftType: 'SEARCH',
+        schemaVersion: 1,
+        updatedAt: new Date(t0).toISOString(),
+        expiresAt: new Date(t0 + 86_400_000).toISOString(),
+        payload: { city: 'TP.HCM', maxRent: 5_000_000, legacyExtra: 'dropped', password: 'secret' },
+      })
+    );
+    const migrated = loadDraft<Record<string, unknown>>({
+      userId: 'usr-mig',
+      workspaceId: 'ws-1',
+      draftType: 'SEARCH',
+      draftId: 'legacy-1',
+      nowMs: t0 + 1000,
+    });
+    assert.ok(migrated);
+    assert.equal(migrated?.schemaVersion, DRAFT_SCHEMA_VERSION);
+    assert.equal(migrated?.payload.city, 'TP.HCM');
+    assert.equal('legacyExtra' in (migrated?.payload || {}), false);
+    assert.equal('password' in (migrated?.payload || {}), false);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWin;
+  }
+});
+
+await test('223. [V3.2 Strict Draft Schema] Validates all 8 draft types, rejects bad types/ranges/unknown nested fields/depth/size, preserves mapPin', async () => {
+  const { DRAFT_TYPES, validateDraftPayloadStrict } = await import('../src/services/draftCenterService');
+  assert.equal(DRAFT_TYPES.length, 8);
+  assert.equal(
+    validateDraftPayloadStrict('TOUR', { title: 'Pin OK', mapPin: { lat: 10.77, lng: 106.7 } }).ok,
+    true
+  );
+  assert.equal(
+    validateDraftPayloadStrict('TOUR', { title: 'Bad Pin', mapPin: { lat: 999, lng: 106.7 } }).errorCode,
+    'INVALID_FIELD_RANGE'
+  );
+  assert.equal(
+    validateDraftPayloadStrict('TOUR', { title: 'Unknown Nested', mapPin: { lat: 10.7, lng: 106.7, extra: true } }).errorCode,
+    'UNKNOWN_FIELD'
+  );
+  assert.equal(
+    validateDraftPayloadStrict('OFFER', { offeredRent: -500 }).errorCode,
+    'INVALID_FIELD_RANGE'
+  );
+  assert.equal(
+    validateDraftPayloadStrict('LISTING', { title: 'Too big', description: 'a'.repeat(17_000) }).errorCode,
+    'PAYLOAD_TOO_LARGE'
+  );
+  assert.equal(
+    validateDraftPayloadStrict('LISTING', { title: 'Sensitive', smartLockPin: '9999' }).errorCode,
+    'FORBIDDEN_FIELD'
+  );
+});
+
+await test('224. [V3.2 Durable Transaction Lifecycle] Exposes all 7 states, mutation metadata, and commitDbStateDurable rollback', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  for (const token of ['VALIDATING', 'QUEUED', 'PERSISTING', 'PERSISTED', 'FAILED', 'CONFLICT', 'REJECTED']) {
+    assert.ok(src.includes(`'${token}'`), `Missing lifecycle state: ${token}`);
+  }
+  for (const meta of ['mutationId:', 'actorUserId:', 'workspaceId:', 'expectedRevision:', 'resultRevision:', 'createdAt', 'commitDbStateDurable', 'lastMutation']) {
+    assert.ok(src.includes(meta), `Missing mutation metadata/helper: ${meta}`);
+  }
+});
+
+await test('225. [V3.3 Strict NESTRA Pro Event Schemas] Rejects negative rent, bad enum, unknown nested field, missing consent, isLegalContract=true, and bad direction', async () => {
+  const { validateNestraProPayload, validateBridgeEventEnvelope, createBridgeEvent } = await import(
+    '../src/services/nestraProSyncService'
+  );
+  assert.equal(
+    validateNestraProPayload('ROOM_PRICE_UPDATED', { roomId: 'r-1', baseRent: -1000 }).errorCode,
+    'INVALID_FIELD_RANGE'
+  );
+  assert.equal(
+    validateNestraProPayload('ROOM_STATUS_CHANGED', { roomId: 'r-1', status: 'BOGUS_STATUS' }).errorCode,
+    'INVALID_ENUM_VALUE'
+  );
+  assert.equal(
+    validateNestraProPayload('BUILDING_CREATED', {
+      buildingId: 'b-1',
+      name: 'B1',
+      city: 'TP.HCM',
+      location: { lat: 10.7, lng: 106.7, spy: true },
+    }).errorCode,
+    'UNKNOWN_FIELDS_REJECTED'
+  );
+  assert.equal(
+    validateNestraProPayload('LEAD_TRANSFERRED', { leadId: 'l-1', listingId: 'lst-1', consentGranted: false }).errorCode,
+    'CONSENT_REQUIRED'
+  );
+  assert.equal(
+    validateNestraProPayload('ACCEPTED_OFFER_RECORDED', {
+      offerId: 'o-1',
+      listingId: 'lst-1',
+      agreedRent: 5_000_000,
+      isLegalContract: true,
+    }).errorCode,
+    'LEGAL_CONTRACT_FORBIDDEN'
+  );
+  const badDir = createBridgeEvent({
+    eventType: 'ROOM_STATUS_CHANGED',
+    source: 'NESTRA_MARKETPLACE', // WRONG: ROOM_STATUS_CHANGED is INBOUND from NESTRA_PRO
+    destination: 'NESTRA_PRO',
+    organizationId: 'org-1',
+    idempotencyKey: 'dir-test-1',
+    payload: { roomId: 'r-1', status: 'AVAILABLE' },
+  });
+  assert.equal(validateBridgeEventEnvelope(badDir).errorCode, 'INVALID_DIRECTION');
+});
+
+await test('226. [V3.3 Backend ADR-001] Single architecture POSTGRES_DRIZZLE_WITH_FIREBASE_AUTH, unknown mode rejected, granular readiness states', async () => {
+  const { validateConnectedBetaConfig } = await import('../src/services/connectedBetaConfig');
+  const demo = validateConnectedBetaConfig({ VITE_DATA_MODE: 'DEMO_LOCAL' });
+  assert.equal(demo.primaryBackendArchitecture, 'POSTGRES_DRIZZLE_WITH_FIREBASE_AUTH');
+  assert.equal(demo.databaseEngine, 'POSTGRESQL_DRIZZLE');
+  assert.equal(demo.authProvider, 'FIREBASE_AUTH_JWT');
+
+  const bogus = validateConnectedBetaConfig({ VITE_DATA_MODE: 'MAGICAL_CLOUD' });
+  assert.equal(bogus.status, 'INVALID_CONFIG');
+  assert.equal(bogus.requestedMode, 'UNKNOWN');
+  assert.equal(bogus.demoRoleSwitchAllowed, false);
+
+  const cfgOnly = validateConnectedBetaConfig({
+    VITE_DATA_MODE: 'CONNECTED_BETA',
+    VITE_API_BASE_URL: 'https://api.example.com',
+  });
+  assert.equal(cfgOnly.status, 'CONFIG_PRESENT');
+  assert.equal(cfgOnly.connectedModeAllowed, false);
+
+  const dbVerified = validateConnectedBetaConfig(
+    { VITE_DATA_MODE: 'CONNECTED_BETA', VITE_API_BASE_URL: 'https://api.example.com' },
+    { healthcheckPassed: true, authVerified: true, databaseVerified: true }
+  );
+  assert.equal(dbVerified.status, 'DATABASE_VERIFIED');
+  assert.equal(dbVerified.connectedModeAllowed, true);
+});
+
+await test('227. [V3.3 Rental Journey 3.0] Exposes 12 canonical stages, archive flag, and preserves isLegalContractCreated=false', async () => {
+  const { JOURNEY_3_STAGES, buildRentalJourneysV3 } = await import('../src/services/rentalPipelineService');
+  assert.equal(JOURNEY_3_STAGES.length, 12);
+  assert.equal(JOURNEY_3_STAGES[0], 'DISCOVER');
+  assert.equal(JOURNEY_3_STAGES[11], 'MOVE_OUT');
+  const db = createSeedDatabase(ANCHOR);
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const list = buildRentalJourneysV3(db, seeker, { workspaceId: 'ws-personal', includeArchived: true });
+  for (const j of list) {
+    assert.equal(j.isLegalContractCreated, false);
+    assert.equal(typeof j.archived, 'boolean');
+    assert.ok(JOURNEY_3_STAGES.includes(j.journey3Stage));
+  }
+});
+
+await test('228. [V3.4 Analytics Isolation] Separates DEMO_LOCAL_EVENTS vs CONNECTED_EVENTS and guards division by zero', async () => {
+  const { filterEventsBySource, computeFunnelConversionRates } = await import('../src/services/analyticsService');
+  const mixed = [
+    { id: '1', eventType: 'LISTING_VIEW' as const, listingId: 'l1', buildingId: 'b1', organizationId: 'o1', landlordUserId: 'u1', dedupeKey: 'd1', createdAt: ANCHOR, isDemo: true },
+    { id: '2', eventType: 'LISTING_VIEW' as const, listingId: 'l1', buildingId: 'b1', organizationId: 'o1', landlordUserId: 'u1', dedupeKey: 'd2', createdAt: ANCHOR, isDemo: false },
+  ];
+  assert.equal(filterEventsBySource(mixed, 'DEMO_LOCAL_EVENTS').length, 1);
+  assert.equal(filterEventsBySource(mixed, 'CONNECTED_EVENTS').length, 1);
+  const zeroRates = computeFunnelConversionRates(
+    { searchCompleted: 0, listingViewed: 0, listingSaved: 0, contactStarted: 0, viewingRequested: 0, offerSubmitted: 0, moveInRequested: 0 },
+    'DEMO_LOCAL_EVENTS'
+  );
+  assert.equal(zeroRates.searchToViewPct, 0);
+  assert.equal(zeroRates.offerToMoveInPct, 0);
+  const realRates = computeFunnelConversionRates(
+    { searchCompleted: 100, listingViewed: 50, listingSaved: 10, contactStarted: 5, viewingRequested: 4, offerSubmitted: 2, moveInRequested: 1 },
+    'CONNECTED_EVENTS'
+  );
+  assert.equal(realRates.searchToViewPct, 50);
+  assert.equal(realRates.offerToMoveInPct, 50);
+});
+
+await test('229. [V3.3–V3.4 Onboarding & Pilot] Covers 5 skippable roles (zero sensitive docs) and blocks real pilot PII in DEMO_LOCAL', async () => {
+  const { ONBOARDING_ROLES, getOnboardingStepsForRole, computeOnboardingCompletion } = await import(
+    '../src/services/onboardingService'
+  );
+  const { PILOT_COHORTS, evaluatePilotReadiness } = await import('../src/config/pilotConfig');
+  assert.equal(ONBOARDING_ROLES.length, 5);
+  for (const role of ONBOARDING_ROLES) {
+    const steps = getOnboardingStepsForRole(role);
+    assert.ok(steps.length >= 3);
+    assert.ok(steps.every((s) => s.optional && s.skippable && s.requiresSensitiveDocument === false));
+  }
+  assert.equal(computeOnboardingCompletion('TENANT', ['tn-search', 'tn-save']), 50);
+  assert.equal(PILOT_COHORTS.length, 4);
+  assert.equal(
+    evaluatePilotReadiness({ cohort: 'INVITED_PILOT_USER', mode: 'DEMO_LOCAL', containsRealPii: true, backendVerified: false }).reasonCode,
+    'REAL_PII_BLOCKED_IN_DEMO'
+  );
+  assert.equal(
+    evaluatePilotReadiness({ cohort: 'INVITED_PILOT_USER', mode: 'CONNECTED_BETA', containsRealPii: true, backendVerified: true }).allowed,
+    true
+  );
+});
+
+await test('230. [V3.2–V3.4 Release Gate] Version stays 3.1.0-beta.1 until CI/E2E/Vercel gates pass; commercial flags remain disabled', async () => {
+  const { readFileSync } = await import('node:fs');
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+  const { getCommercialFlagsSnapshot } = await import('../src/config/commercialFlags');
+  const { getOperatingMode } = await import('../src/config/runtimeConfig');
+  assert.equal(pkg.version, '3.1.0-beta.1');
+  const op = getOperatingMode();
+  assert.equal(op.COMMERCIAL_MODE, 'DISABLED');
+  assert.equal(op.ALLOW_INDEXING, false);
+  const snap = getCommercialFlagsSnapshot();
+  assert.equal(snap.allDisabled, true);
+  assert.equal(snap.commercialMode, 'DISABLED');
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
+

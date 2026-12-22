@@ -1,4 +1,6 @@
 {
+  "installCommand": "bun install --frozen-lockfile",
+  "buildCommand": "bun run build",
   "rewrites": [
     {
       "source": "/((?!api/|assets/|sw\\.js$|manifest\\.webmanifest$|robots\\.txt$|sitemap\\.xml$|.*\\.[a-zA-Z0-9]+$).*)",

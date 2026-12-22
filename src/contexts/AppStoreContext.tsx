@@ -260,13 +260,13 @@ interface AppStoreContextValue {
   commitDbState: (
     nextState: UnifiedDatabaseState,
     toastMessage?: string,
-    options?: { expectedRevision?: number }
+    options?: { expectedRevision?: number; mutationId?: string }
   ) => MutationResult;
   // Durable mutation helper: resolves PERSISTED only after storage flush succeeds, or rolls back on failure
   commitDbStateDurable: (
     nextState: UnifiedDatabaseState,
     toastMessage?: string,
-    options?: { expectedRevision?: number }
+    options?: { expectedRevision?: number; mutationId?: string }
   ) => Promise<MutationResult>;
   lastMutation: MutationResult | null;
   // V1.6 Universal Workspace, Follow, Chat reuse, and Analytics
@@ -296,6 +296,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const importLockRef = useRef(false);
   const dbRevisionRef = useRef(0);
   const dbLatestRef = useRef<UnifiedDatabaseState>(db);
+  const processedMutationIdsRef = useRef<Set<string>>(new Set());
   const [lastMutation, setLastMutation] = useState<MutationResult | null>(null);
   useEffect(() => {
     dbLatestRef.current = db;
@@ -1254,9 +1255,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     (
       nextState: UnifiedDatabaseState,
       toastMessage?: string,
-      options?: { expectedRevision?: number }
+      options?: { expectedRevision?: number; mutationId?: string }
     ): MutationResult => {
-      const mutationId = `mut-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+      const mutationId = options?.mutationId?.trim() || `mut-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
       const createdAt = new Date().toISOString();
       const baseMeta = {
         mutationId,
@@ -1265,6 +1266,21 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         expectedRevision: options?.expectedRevision,
         createdAt,
       };
+
+      if (options?.mutationId && processedMutationIdsRef.current.has(mutationId)) {
+        const dupRes: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'CONFLICT',
+          message: 'Thao tác bị trùng mã mutationId (đã được xử lý trước đó).',
+          revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
+          persisted: false,
+        };
+        setLastMutation(dupRes);
+        return dupRes;
+      }
 
       if (importLockRef.current) {
         const message = 'Đang khôi phục hoặc đặt lại dữ liệu. Vui lòng thử lại sau giây lát.';
@@ -1319,6 +1335,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       dbRevisionRef.current += 1;
       const nextRevision = dbRevisionRef.current;
+      processedMutationIdsRef.current.add(mutationId);
+      if (processedMutationIdsRef.current.size > 500) {
+        const first = processedMutationIdsRef.current.values().next().value;
+        if (first) processedMutationIdsRef.current.delete(first);
+      }
       dbLatestRef.current = nextState;
       setDb(nextState);
       if (toastMessage) showToast(toastMessage);
@@ -1341,9 +1362,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     async (
       nextState: UnifiedDatabaseState,
       toastMessage?: string,
-      options?: { expectedRevision?: number }
+      options?: { expectedRevision?: number; mutationId?: string }
     ): Promise<MutationResult> => {
-      const mutationId = `mutd-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+      const mutationId = options?.mutationId?.trim() || `mutd-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
       const createdAt = new Date().toISOString();
       const baseMeta = {
         mutationId,
@@ -1352,6 +1373,21 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         expectedRevision: options?.expectedRevision,
         createdAt,
       };
+
+      if (options?.mutationId && processedMutationIdsRef.current.has(mutationId)) {
+        const dupRes: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'CONFLICT',
+          message: 'Thao tác bền vững bị trùng mã mutationId.',
+          revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
+          persisted: false,
+        };
+        setLastMutation(dupRes);
+        return dupRes;
+      }
 
       if (importLockRef.current) {
         const res: MutationResult = {
@@ -1436,6 +1472,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
 
         dbRevisionRef.current = nextRevision;
+        processedMutationIdsRef.current.add(mutationId);
+        if (processedMutationIdsRef.current.size > 500) {
+          const first = processedMutationIdsRef.current.values().next().value;
+          if (first) processedMutationIdsRef.current.delete(first);
+        }
         dbLatestRef.current = nextState;
         setDb(nextState);
         if (toastMessage) showToast(toastMessage);

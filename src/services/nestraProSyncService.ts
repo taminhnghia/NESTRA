@@ -383,11 +383,15 @@ export interface PayloadValidationResult {
     | 'FORBIDDEN_FIELDS_DETECTED'
     | 'UNKNOWN_FIELDS_REJECTED'
     | 'MISSING_REQUIRED_FIELD'
+    | 'EMPTY_MEDIA_TARGET'
     | 'INVALID_FIELD_TYPE'
     | 'INVALID_FIELD_RANGE'
     | 'INVALID_ENUM_VALUE'
     | 'INVALID_TIMESTAMP'
     | 'CONSENT_REQUIRED'
+    | 'CONSENT_INVALID'
+    | 'DUPLICATE_EVENT_REPLAY'
+    | 'OUT_OF_ORDER_SEQUENCE'
     | 'LEGAL_CONTRACT_FORBIDDEN';
   errorMessage?: string; // Safe message: NEVER echoes sensitive payload values
   blockedFields: string[];
@@ -781,6 +785,25 @@ export function validateNestraProPayload(
     if (fieldErr) return fieldErr;
   }
 
+  // BATCH 16: MEDIA_UPDATED must identify at least one target entity and cannot be an empty payload
+  if (eventType === 'MEDIA_UPDATED') {
+    const hasTarget =
+      (typeof obj.listingId === 'string' && obj.listingId.trim().length > 0) ||
+      (typeof obj.roomId === 'string' && obj.roomId.trim().length > 0) ||
+      (typeof obj.buildingId === 'string' && obj.buildingId.trim().length > 0);
+    if (!hasTarget) {
+      return {
+        ok: false,
+        errorCode: 'EMPTY_MEDIA_TARGET',
+        errorMessage: 'Sự kiện MEDIA_UPDATED bắt buộc có listingId, roomId hoặc buildingId hợp lệ.',
+        blockedFields: [],
+        unknownFields: [],
+        invalidFields: ['listingId', 'roomId', 'buildingId'],
+        payloadBytes,
+      };
+    }
+  }
+
   return {
     ok: true,
     blockedFields: [],
@@ -788,6 +811,93 @@ export function validateNestraProPayload(
     invalidFields: [],
     payloadBytes,
   };
+}
+
+// ==================================================
+// CONSENT RECORD & REPLAY PROTECTION (BATCH 16 — v3.2.0 compatible)
+// Connected authorization requires an explicit, non-expired, non-revoked ConsentRecord.
+// ==================================================
+export interface NestraProConsentRecord {
+  consentId: string;
+  grantingUserId: string;
+  receivingOrganizationId: string;
+  allowedPurpose: string;
+  allowedFields: string[];
+  grantedAt: string;
+  expiresAt: string;
+  revokedAt?: string;
+}
+
+export function validateConsentRecord(
+  record: NestraProConsentRecord | null | undefined,
+  context: {
+    grantingUserId: string;
+    receivingOrganizationId: string;
+    purpose: string;
+    requestedFields: readonly string[];
+  },
+  nowMs: number = Date.now()
+): { ok: true } | { ok: false; errorCode: 'CONSENT_REQUIRED' | 'CONSENT_INVALID'; message: string } {
+  if (!record || !record.consentId?.trim()) {
+    return { ok: false, errorCode: 'CONSENT_REQUIRED', message: 'Thiếu bản ghi đồng ý chia sẻ dữ liệu (ConsentRecord).' };
+  }
+  if (record.revokedAt) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Quyền đồng ý chia sẻ dữ liệu đã bị thu hồi.' };
+  }
+  if (!isValidIsoTimestamp(record.grantedAt) || !isValidIsoTimestamp(record.expiresAt)) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Thời gian hiệu lực của ConsentRecord không hợp lệ.' };
+  }
+  if (Date.parse(record.expiresAt) <= nowMs) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'ConsentRecord đã hết hạn.' };
+  }
+  if (record.grantingUserId !== context.grantingUserId) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'ConsentRecord không thuộc người dùng cấp quyền.' };
+  }
+  if (record.receivingOrganizationId !== context.receivingOrganizationId) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'ConsentRecord không cấp cho tổ chức nhận này.' };
+  }
+  if (record.allowedPurpose !== context.purpose) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Mục đích sử dụng dữ liệu không khớp ConsentRecord.' };
+  }
+  const allowed = new Set(record.allowedFields);
+  const disallowed = context.requestedFields.filter((f) => !allowed.has(f));
+  if (disallowed.length > 0) {
+    return {
+      ok: false,
+      errorCode: 'CONSENT_INVALID',
+      message: `Trường dữ liệu ngoài phạm vi đồng ý: ${disallowed.join(', ')}.`,
+    };
+  }
+  return { ok: true };
+}
+
+export function validateBridgeEventReplayProtection(
+  event: NestraProBridgeEvent & { sequenceNumber?: number },
+  state: {
+    seenIdempotencyKeys: Set<string>;
+    lastSequenceByOrg: Map<string, number>;
+  }
+): { ok: true } | { ok: false; errorCode: 'DUPLICATE_EVENT_REPLAY' | 'OUT_OF_ORDER_SEQUENCE'; message: string } {
+  if (state.seenIdempotencyKeys.has(event.idempotencyKey)) {
+    return {
+      ok: false,
+      errorCode: 'DUPLICATE_EVENT_REPLAY',
+      message: 'Sự kiện trùng idempotencyKey (replay bị chặn).',
+    };
+  }
+  if (typeof event.sequenceNumber === 'number') {
+    const last = state.lastSequenceByOrg.get(event.organizationId) ?? -1;
+    if (event.sequenceNumber <= last) {
+      return {
+        ok: false,
+        errorCode: 'OUT_OF_ORDER_SEQUENCE',
+        message: 'Số thứ tự sự kiện nhỏ hơn hoặc bằng sự kiện đã xử lý.',
+      };
+    }
+    state.lastSequenceByOrg.set(event.organizationId, event.sequenceNumber);
+  }
+  state.seenIdempotencyKeys.add(event.idempotencyKey);
+  return { ok: true };
 }
 
 /**

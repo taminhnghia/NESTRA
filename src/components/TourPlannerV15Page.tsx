@@ -102,6 +102,27 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
   const [travelMode, setTravelMode] = useState<TravelMode>('MOTORBIKE');
   const [pickedSelections, setPickedSelections] = useState<ResolvedTourPick[]>([]);
   const [pendingDraft, setPendingDraft] = useState<TourCreateDraftPayload | null>(null);
+  const [draftStatus, setDraftStatus] = useState<'IDLE' | 'SAVING' | 'PERSISTED' | 'SESSION_ONLY' | 'FAILED'>('IDLE');
+  const [draftStatusMsg, setDraftStatusMsg] = useState<string | null>(null);
+
+  const persistCurrentDraftNow = () => {
+    if (!title.trim() && pickedSelections.length === 0) return;
+    setDraftStatus('SAVING');
+    const saved = saveDraft<TourCreateDraftPayload>({
+      userId: currentUser.id,
+      workspaceId: activeWorkspace.id,
+      draftType: 'TOUR',
+      draftId: 'create-itinerary',
+      payload: { title, tourDate, startTime, endTime, travelMode, pickedSelections },
+    });
+    if (!saved.ok) {
+      setDraftStatus('FAILED');
+      setDraftStatusMsg(saved.error);
+      return;
+    }
+    setDraftStatus(saved.persistenceState);
+    setDraftStatusMsg(saved.warning || null);
+  };
 
   // Load any saved draft scoped to currentUser + activeWorkspace on mount / switch
   useEffect(() => {
@@ -122,16 +143,12 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
   useEffect(() => {
     if (!showCreate) return;
     if (!title.trim() && pickedSelections.length === 0) return;
+    setDraftStatus('SAVING');
     const timer = window.setTimeout(() => {
-      saveDraft<TourCreateDraftPayload>({
-        userId: currentUser.id,
-        workspaceId: activeWorkspace.id,
-        draftType: 'TOUR',
-        draftId: 'create-itinerary',
-        payload: { title, tourDate, startTime, endTime, travelMode, pickedSelections },
-      });
+      persistCurrentDraftNow();
     }, 350);
     return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showCreate, title, tourDate, startTime, endTime, travelMode, pickedSelections, currentUser.id, activeWorkspace.id]);
 
   const handleRestoreDraft = () => {
@@ -148,13 +165,25 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
   };
 
   const handleDiscardDraft = () => {
-    deleteDraft({
+    const del = deleteDraft({
       userId: currentUser.id,
       workspaceId: activeWorkspace.id,
       draftType: 'TOUR',
       draftId: 'create-itinerary',
     });
+    if (!del.ok) {
+      setDraftStatus('FAILED');
+      setDraftStatusMsg(del.error || null);
+      showToast(
+        del.error || tr('Không thể xóa bản nháp khỏi thiết bị; đã tạm ẩn trong phiên.', 'Could not delete draft from device storage; hidden temporarily in session.'),
+        'info'
+      );
+      setPendingDraft(null);
+      return;
+    }
     setPendingDraft(null);
+    setDraftStatus('IDLE');
+    setDraftStatusMsg(null);
     showToast(tr('Đã xóa bản nháp hành trình.', 'Tour draft discarded.'), 'info');
   };
 
@@ -204,13 +233,18 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
     }
     const tx = commitDbState(res.nextState, tr('Đã tạo hành trình xem phòng.', 'Tour itinerary created.'));
     if (!tx.ok) return;
-    deleteDraft({
+    const del = deleteDraft({
       userId: currentUser.id,
       workspaceId: activeWorkspace.id,
       draftType: 'TOUR',
       draftId: 'create-itinerary',
     });
+    if (!del.ok && del.error) {
+      showToast(del.error, 'info');
+    }
     setPendingDraft(null);
+    setDraftStatus('IDLE');
+    setDraftStatusMsg(null);
     setSelectedId(res.itinerary.id);
     setShowCreate(false);
     setPickedSelections([]);
@@ -564,6 +598,37 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
                       </div>
                     );
                   })}
+                </div>
+              )}
+              {draftStatus !== 'IDLE' && (
+                <div
+                  role="status"
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+                    draftStatus === 'PERSISTED'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : draftStatus === 'SESSION_ONLY'
+                        ? 'border-amber-200 bg-amber-50 text-amber-900'
+                        : draftStatus === 'FAILED'
+                          ? 'border-rose-200 bg-rose-50 text-rose-800'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <span className="truncate">
+                    {draftStatus === 'SAVING' && tr('Đang lưu bản nháp...', 'Saving draft...')}
+                    {draftStatus === 'PERSISTED' && tr('Đã lưu bản nháp', 'Draft saved')}
+                    {draftStatus === 'SESSION_ONLY' &&
+                      tr('Chỉ lưu trong phiên hiện tại (SESSION_ONLY)', 'Session only — may be lost on refresh')}
+                    {draftStatus === 'FAILED' && (draftStatusMsg || tr('Không thể lưu bản nháp', 'Unable to save draft'))}
+                  </span>
+                  {(draftStatus === 'SESSION_ONLY' || draftStatus === 'FAILED') && (
+                    <button
+                      type="button"
+                      onClick={persistCurrentDraftNow}
+                      className="shrink-0 rounded-lg border border-current px-2 py-0.5 font-bold cursor-pointer"
+                    >
+                      {tr('Thử lại', 'Retry')}
+                    </button>
+                  )}
                 </div>
               )}
               <div className="flex justify-end gap-2">

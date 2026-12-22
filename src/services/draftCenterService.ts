@@ -91,9 +91,12 @@ const MAP_PIN_FIELDS: Readonly<Record<string, FieldRule>> = Object.freeze({
 });
 
 const TOUR_STOP_FIELDS: Readonly<Record<string, FieldRule>> = Object.freeze({
+  selectionId: { kind: 'string', maxLen: 240 },
   listingId: { kind: 'string', maxLen: 120 },
+  buildingId: { kind: 'string', maxLen: 120 },
   roomId: { kind: 'string', maxLen: 120 },
   bedId: { kind: 'string', maxLen: 120 },
+  visitType: { kind: 'string', enum: ['ROOM_VISIT', 'BUILDING_VISIT'] },
   note: { kind: 'string', maxLen: 500 },
 });
 
@@ -281,17 +284,76 @@ export function isSensitiveDraftKey(key: string): boolean {
   );
 }
 
-export function stripSensitiveDraftFields<T>(value: T, depth = 0): T {
-  if (depth > 8 || value === null || typeof value !== 'object') return value;
+const PROTOTYPE_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Fail-closed recursive sanitizer (BATCH 02):
+ * - NEVER returns uninspected raw objects when depth exceeds DRAFT_MAX_DEPTH (returns undefined).
+ * - Blocks circular references using WeakSet tracking (returns undefined).
+ * - Blocks prototype-pollution keys (__proto__, constructor, prototype).
+ * - Strips all sensitive keys recursively.
+ */
+export function stripSensitiveDraftFields<T>(
+  value: T,
+  depth = 0,
+  seen: WeakSet<object> = new WeakSet()
+): T {
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > DRAFT_MAX_DEPTH) {
+    // Fail-closed: NEVER return uninspected raw objects beyond max depth
+    return (Array.isArray(value) ? [] : undefined) as unknown as T;
+  }
+  const objRef = value as object;
+  if (seen.has(objRef)) {
+    // Fail-closed on circular references
+    return (Array.isArray(value) ? [] : undefined) as unknown as T;
+  }
+  seen.add(objRef);
+  try {
+    if (Array.isArray(value)) {
+      const out: unknown[] = [];
+      for (const item of value) {
+        const cleaned = stripSensitiveDraftFields(item, depth + 1, seen);
+        if (cleaned !== undefined) out.push(cleaned);
+      }
+      return out as unknown as T;
+    }
+    const clean: Record<string, unknown> = Object.create(null);
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (PROTOTYPE_POLLUTION_KEYS.has(k)) continue;
+      if (isSensitiveDraftKey(k)) continue;
+      const cleaned = stripSensitiveDraftFields(v, depth + 1, seen);
+      if (cleaned !== undefined) clean[k] = cleaned;
+    }
+    // Convert back to plain object without inheriting polluted prototypes
+    return Object.assign({}, clean) as T;
+  } finally {
+    seen.delete(objRef);
+  }
+}
+
+/**
+ * Honest advisory check: key filtering alone cannot guarantee PII-free free text.
+ * Detects obvious Vietnamese CCCD (12 digits), long card-like numbers, or inline passwords.
+ */
+export function detectPotentialPiiInFreeText(value: unknown, path = '', depth = 0): string[] {
+  if (depth > DRAFT_MAX_DEPTH || value === null || value === undefined) return [];
+  if (typeof value === 'string') {
+    const warnings: string[] = [];
+    if (/\b\d{12}\b/.test(value)) warnings.push(`${path || 'text'}:POSSIBLE_ID_NUMBER`);
+    if (/\b(?:\d[ -]*?){15,16}\b/.test(value)) warnings.push(`${path || 'text'}:POSSIBLE_CARD_NUMBER`);
+    if (/(?:password|mat\s*khau|mật\s*khẩu)\s*[:=]\s*\S+/i.test(value)) {
+      warnings.push(`${path || 'text'}:POSSIBLE_INLINE_PASSWORD`);
+    }
+    return warnings;
+  }
+  if (typeof value !== 'object') return [];
   if (Array.isArray(value)) {
-    return value.map((item) => stripSensitiveDraftFields(item, depth + 1)) as unknown as T;
+    return value.flatMap((item, idx) => detectPotentialPiiInFreeText(item, `${path}[${idx}]`, depth + 1));
   }
-  const clean: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (isSensitiveDraftKey(k)) continue;
-    clean[k] = stripSensitiveDraftFields(v, depth + 1);
-  }
-  return clean as T;
+  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
+    detectPotentialPiiInFreeText(v, path ? `${path}.${k}` : k, depth + 1)
+  );
 }
 
 function isValidIsoDate(value: unknown): value is string {
@@ -300,33 +362,54 @@ function isValidIsoDate(value: unknown): value is string {
   return Number.isFinite(ms);
 }
 
-function measureDepth(value: unknown, current = 0): number {
-  if (value === null || typeof value !== 'object' || current > DRAFT_MAX_DEPTH + 1) return current;
-  if (Array.isArray(value)) {
-    return value.reduce<number>((max, item) => Math.max(max, measureDepth(item, current + 1)), current);
+function measureDepth(value: unknown, current = 0, seen: WeakSet<object> = new WeakSet()): number {
+  if (value === null || typeof value !== 'object') return current;
+  if (current > DRAFT_MAX_DEPTH + 1) return current;
+  const objRef = value as object;
+  if (seen.has(objRef)) return DRAFT_MAX_DEPTH + 2; // treat circular ref as too deep (fail-closed)
+  seen.add(objRef);
+  try {
+    if (Array.isArray(value)) {
+      return value.reduce<number>((max, item) => Math.max(max, measureDepth(item, current + 1, seen)), current);
+    }
+    return Object.values(value as Record<string, unknown>).reduce<number>(
+      (max, v) => Math.max(max, measureDepth(v, current + 1, seen)),
+      current
+    );
+  } finally {
+    seen.delete(objRef);
   }
-  return Object.values(value as Record<string, unknown>).reduce<number>(
-    (max, v) => Math.max(max, measureDepth(v, current + 1)),
-    current
-  );
 }
 
-function detectSensitiveKeyRecursive(value: unknown, path = '', depth = 0): string | null {
+function detectSensitiveKeyRecursive(
+  value: unknown,
+  path = '',
+  depth = 0,
+  seen: WeakSet<object> = new WeakSet()
+): string | null {
   if (depth > DRAFT_MAX_DEPTH + 1 || value === null || typeof value !== 'object') return null;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) {
-      const hit = detectSensitiveKeyRecursive(value[i], `${path}[${i}]`, depth + 1);
+  const objRef = value as object;
+  if (seen.has(objRef)) return path || 'CIRCULAR_REF';
+  seen.add(objRef);
+  try {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) {
+        const hit = detectSensitiveKeyRecursive(value[i], `${path}[${i}]`, depth + 1, seen);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const fieldPath = path ? `${path}.${k}` : k;
+      if (PROTOTYPE_POLLUTION_KEYS.has(k)) return fieldPath;
+      if (isSensitiveDraftKey(k)) return fieldPath;
+      const hit = detectSensitiveKeyRecursive(v, fieldPath, depth + 1, seen);
       if (hit) return hit;
     }
     return null;
+  } finally {
+    seen.delete(objRef);
   }
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    const fieldPath = path ? `${path}.${k}` : k;
-    if (isSensitiveDraftKey(k)) return fieldPath;
-    const hit = detectSensitiveKeyRecursive(v, fieldPath, depth + 1);
-    if (hit) return hit;
-  }
-  return null;
 }
 
 function validateFieldValue(fieldPath: string, value: unknown, rule: FieldRule): DraftSchemaValidationResult {
@@ -516,18 +599,30 @@ export function validateDraftPayloadStrict(
   return { ok: true };
 }
 
-function sanitizeAllowlistForSave<T>(draftType: DraftType, payload: T): T {
+function sanitizeAllowlistForSave<T>(draftType: DraftType, payload: T): { sanitized: T; droppedFields: string[] } {
+  const droppedFields: string[] = [];
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return stripSensitiveDraftFields(payload);
+    return { sanitized: stripSensitiveDraftFields(payload), droppedFields };
   }
   const schema = DRAFT_FIELD_SCHEMAS[draftType];
   const filtered: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
-    if (isSensitiveDraftKey(k)) continue;
-    if (!(k in schema)) continue;
-    filtered[k] = stripSensitiveDraftFields(v, 1);
+    if (PROTOTYPE_POLLUTION_KEYS.has(k) || isSensitiveDraftKey(k)) {
+      droppedFields.push(k);
+      continue;
+    }
+    if (!(k in schema)) {
+      droppedFields.push(k);
+      continue;
+    }
+    const cleaned = stripSensitiveDraftFields(v, 1);
+    if (cleaned !== undefined) {
+      filtered[k] = cleaned;
+    } else {
+      droppedFields.push(k);
+    }
   }
-  return filtered as T;
+  return { sanitized: filtered as T, droppedFields };
 }
 
 function makeStorageKey(userId: string, workspaceId: string, draftType: DraftType, draftId: string): string {
@@ -584,7 +679,7 @@ function migrateAndValidateRecord<T>(
   // Migrate v1 payload cleanly by dropping unknown/sensitive legacy keys before strict validation
   const sanitizedPayload =
     rec.schemaVersion === 1
-      ? sanitizeAllowlistForSave(rec.draftType as DraftType, rec.payload as T)
+      ? sanitizeAllowlistForSave(rec.draftType as DraftType, rec.payload as T).sanitized
       : (rec.payload as T);
 
   const strict = validateDraftPayloadStrict(rec.draftType as DraftType, sanitizedPayload);
@@ -694,7 +789,8 @@ function storageRemoveWithStatus(key: string): DraftDeleteResult {
         ok: false,
         status: 'TOMBSTONED_PENDING_RETRY',
         pendingRetry: true,
-        error: 'Không thể xóa bản nháp khỏi localStorage ngay lúc này; đã đánh dấu xóa chờ thử lại.',
+        error:
+          'Không thể xóa bản nháp khỏi localStorage ngay lúc này; đã đánh dấu xóa tạm trong bộ nhớ phiên (có thể xuất hiện lại nếu tải lại trang trước khi bộ nhớ phục hồi).',
       };
     }
   }
@@ -789,6 +885,8 @@ export function saveDraft<T>(input: {
       draft: DraftRecord<T>;
       persistenceState: DraftPersistenceState;
       persistedToStorage: boolean;
+      droppedFields?: string[];
+      freeTextPiiWarnings?: string[];
       warning?: string;
     }
   | { ok: false; persistenceState: 'FAILED'; error: string; errorCode?: string } {
@@ -805,9 +903,15 @@ export function saveDraft<T>(input: {
   const workspaceId = input.workspaceId?.trim() || 'default';
   const userId = input.userId.trim();
 
-  const payloadToSave = input.strictSchema
-    ? input.payload
-    : sanitizeAllowlistForSave(input.draftType, input.payload);
+  let payloadToSave: T;
+  let droppedFields: string[] = [];
+  if (input.strictSchema) {
+    payloadToSave = input.payload;
+  } else {
+    const cleanRes = sanitizeAllowlistForSave(input.draftType, input.payload);
+    payloadToSave = cleanRes.sanitized;
+    droppedFields = cleanRes.droppedFields;
+  }
 
   const schemaRes = validateDraftPayloadStrict(input.draftType, payloadToSave);
   if (!schemaRes.ok) {
@@ -819,6 +923,7 @@ export function saveDraft<T>(input: {
     };
   }
 
+  const freeTextPiiWarnings = detectPotentialPiiInFreeText(payloadToSave);
   const key = makeStorageKey(userId, workspaceId, input.draftType, draftId);
   const existing = readNewestCandidate<T>(key, { userId, workspaceId, draftType: input.draftType, nowMs });
   const nextRevision = Math.max(
@@ -845,15 +950,25 @@ export function saveDraft<T>(input: {
   }
 
   draft.persistenceState = persistenceState;
+  const warnings: string[] = [];
+  if (persistenceState === 'SESSION_ONLY') {
+    warnings.push('Bản nháp chỉ đang lưu tạm trong phiên (SESSION_ONLY), có thể mất khi tải lại trang.');
+  }
+  if (droppedFields.length > 0) {
+    warnings.push(`Một số trường không thuộc schema hoặc nhạy cảm đã được loại bỏ: ${droppedFields.join(', ')}.`);
+  }
+  if (freeTextPiiWarnings.length > 0) {
+    warnings.push('Phát hiện nội dung có thể chứa dữ liệu cá nhân trong văn bản tự do; vui lòng không nhập CCCD/thẻ/mật khẩu.');
+  }
+
   return {
     ok: true,
     draft,
     persistenceState,
     persistedToStorage: persistenceState === 'PERSISTED',
-    warning:
-      persistenceState === 'SESSION_ONLY'
-        ? 'Bản nháp chỉ đang lưu tạm trong phiên (SESSION_ONLY), có thể mất khi tải lại trang.'
-        : undefined,
+    droppedFields: droppedFields.length > 0 ? droppedFields : undefined,
+    freeTextPiiWarnings: freeTextPiiWarnings.length > 0 ? freeTextPiiWarnings : undefined,
+    warning: warnings.length > 0 ? warnings.join(' ') : undefined,
   };
 }
 

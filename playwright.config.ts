@@ -36,12 +36,12 @@ const config = {
   ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : {
-        command: 'npm run preview -- --port 4173 --host 127.0.0.1',
-        url: 'http://127.0.0.1:4173',
-        reuseExistingServer: !process.env.CI,
-        timeout: 60_000,
-      },
+      : {
+          command: 'bun run preview -- --port 4173 --host 127.0.0.1',
+          url: 'http://127.0.0.1:4173',
+          reuseExistingServer: !process.env.CI,
+          timeout: 60_000,
+        },
 };
 
 export default config;

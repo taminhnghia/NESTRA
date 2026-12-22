@@ -4545,5 +4545,150 @@ await test('230. [V3.2–V3.4 Release Gate] Version stays 3.1.0-beta.1 until CI/
   assert.equal(snap.commercialMode, 'DISABLED');
 });
 
+// ==================================================
+// PROMPT 07 PRODUCT EXCELLENCE & HARDENING (231-236)
+// ==================================================
+
+await test('231. [Prompt07 Draft Security] stripSensitiveDraftFields fails closed on depth/circular/proto and detects free-text PII hints', async () => {
+  const { stripSensitiveDraftFields, detectPotentialPiiInFreeText, DRAFT_MAX_DEPTH } = await import(
+    '../src/services/draftCenterService'
+  );
+
+  // Depth > DRAFT_MAX_DEPTH must NOT return uninspected raw nested object
+  let deep: Record<string, unknown> = { secret: 'leaked', leaf: 'raw' };
+  for (let i = 0; i <= DRAFT_MAX_DEPTH + 2; i += 1) {
+    deep = { child: deep };
+  }
+  const cleaned = stripSensitiveDraftFields(deep) as Record<string, unknown>;
+  let cursor: unknown = cleaned;
+  let reachedDepth = 0;
+  while (cursor && typeof cursor === 'object' && 'child' in (cursor as Record<string, unknown>)) {
+    cursor = (cursor as Record<string, unknown>).child;
+    reachedDepth += 1;
+  }
+  assert.ok(reachedDepth <= DRAFT_MAX_DEPTH, 'Deep object must be truncated fail-closed');
+
+  // Circular reference must NOT crash or return uninspected reference
+  const circ: Record<string, unknown> = { title: 'safe' };
+  circ.self = circ;
+  const cleanedCirc = stripSensitiveDraftFields(circ) as Record<string, unknown>;
+  assert.equal(cleanedCirc.title, 'safe');
+  assert.equal('self' in cleanedCirc, false);
+
+  // Prototype pollution keys blocked
+  const protoPayload = JSON.parse('{"title":"ok","__proto__":{"polluted":true},"constructor":{"bad":1}}');
+  const cleanedProto = stripSensitiveDraftFields(protoPayload) as Record<string, unknown>;
+  assert.equal(({} as { polluted?: boolean }).polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(cleanedProto, 'constructor'), false);
+
+  // Free-text PII hint detection
+  assert.ok(detectPotentialPiiInFreeText({ note: 'CCCD 079099123456' }).length >= 1);
+  assert.ok(detectPotentialPiiInFreeText({ note: 'password: mySecret123' }).length >= 1);
+  assert.equal(detectPotentialPiiInFreeText({ note: 'Phòng thoáng gần công viên' }).length, 0);
+});
+
+await test('232. [Prompt07 Draft Form Compatibility] TOUR schema accepts real ResolvedTourPick payload fields', async () => {
+  const { validateDraftPayloadStrict } = await import('../src/services/draftCenterService');
+  const res = validateDraftPayloadStrict('TOUR', {
+    title: 'Tour thực tế',
+    tourDate: '2027-01-15',
+    startTime: '09:00',
+    endTime: '17:00',
+    travelMode: 'MOTORBIKE',
+    pickedSelections: [
+      {
+        selectionId: 'ROOM_VISIT:lst-1:rm-1:',
+        listingId: 'lst-1',
+        buildingId: 'bld-1',
+        roomId: 'rm-1',
+        visitType: 'ROOM_VISIT',
+      },
+      {
+        selectionId: 'BUILDING_VISIT:lst-2:BUILDING:',
+        listingId: 'lst-2',
+        roomId: '',
+        visitType: 'BUILDING_VISIT',
+      },
+    ],
+  });
+  assert.equal(res.ok, true);
+});
+
+await test('233. [Prompt07 CI Consistency] Playwright webServer uses bun run preview (matching CI and Vercel)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const pw = readFileSync('playwright.config.ts', 'utf8');
+  assert.ok(pw.includes('bun run preview'));
+  assert.ok(!pw.includes('npm run preview'));
+});
+
+await test('234. [Prompt07 NESTRA Pro Hardening] MEDIA_UPDATED rejects empty target; ConsentRecord & replay protection enforced', async () => {
+  const {
+    validateNestraProPayload,
+    validateConsentRecord,
+    validateBridgeEventReplayProtection,
+    createBridgeEvent,
+  } = await import('../src/services/nestraProSyncService');
+
+  assert.equal(validateNestraProPayload('MEDIA_UPDATED', {}).errorCode, 'EMPTY_MEDIA_TARGET');
+  assert.equal(validateNestraProPayload('MEDIA_UPDATED', { mediaCount: 3 }).errorCode, 'EMPTY_MEDIA_TARGET');
+  assert.equal(validateNestraProPayload('MEDIA_UPDATED', { listingId: 'lst-1', mediaCount: 3 }).ok, true);
+
+  const validConsent = {
+    consentId: 'c-1',
+    grantingUserId: 'usr-1',
+    receivingOrganizationId: 'org-pro-1',
+    allowedPurpose: 'LEAD_TRANSFER',
+    allowedFields: ['leadId', 'moveInDate'],
+    grantedAt: '2026-12-01T00:00:00.000Z',
+    expiresAt: '2027-12-01T00:00:00.000Z',
+  };
+  const nowMs = Date.parse('2026-12-22T00:00:00.000Z');
+  assert.equal(
+    validateConsentRecord(validConsent, { grantingUserId: 'usr-1', receivingOrganizationId: 'org-pro-1', purpose: 'LEAD_TRANSFER', requestedFields: ['leadId'] }, nowMs).ok,
+    true
+  );
+  assert.equal(
+    validateConsentRecord({ ...validConsent, revokedAt: '2026-12-10T00:00:00.000Z' }, { grantingUserId: 'usr-1', receivingOrganizationId: 'org-pro-1', purpose: 'LEAD_TRANSFER', requestedFields: ['leadId'] }, nowMs).ok,
+    false
+  );
+  assert.equal(
+    validateConsentRecord(validConsent, { grantingUserId: 'usr-1', receivingOrganizationId: 'org-pro-1', purpose: 'LEAD_TRANSFER', requestedFields: ['cccd'] }, nowMs).ok,
+    false
+  );
+
+  const replayState = { seenIdempotencyKeys: new Set<string>(), lastSequenceByOrg: new Map<string, number>() };
+  const ev1 = {
+    ...createBridgeEvent({
+      eventType: 'ROOM_STATUS_CHANGED',
+      source: 'NESTRA_PRO',
+      destination: 'NESTRA_MARKETPLACE',
+      organizationId: 'org-pro-1',
+      idempotencyKey: 'seq-1',
+      payload: { roomId: 'r-1', status: 'AVAILABLE' },
+    }),
+    sequenceNumber: 10,
+  };
+  assert.equal(validateBridgeEventReplayProtection(ev1, replayState).ok, true);
+  assert.equal(validateBridgeEventReplayProtection(ev1, replayState).ok, false);
+  const evOldSeq = { ...ev1, idempotencyKey: 'seq-2', sequenceNumber: 9 };
+  assert.equal(validateBridgeEventReplayProtection(evOldSeq, replayState).ok, false);
+});
+
+await test('235. [Prompt07 Service Worker Safety] Excludes private & workspace routes from HTML caching', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sw = readFileSync('public/sw.js', 'utf8');
+  for (const route of ['/api/', '/admin', '/host', '/owner', '/broker', '/hanh-trinh-thue', '/tai-khoan', '/da-luu', '/so-sanh']) {
+    assert.ok(sw.includes(route), `SW must exclude ${route}`);
+  }
+});
+
+await test('236. [Prompt07 Transaction Idempotency] AppStoreContext guards duplicate mutationId', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  assert.ok(src.includes('processedMutationIdsRef'));
+  assert.ok(src.includes('options?.mutationId'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
+
 

@@ -56,7 +56,17 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/ho-so-thue') ||
     url.pathname.startsWith('/de-nghi-gia') ||
     url.pathname.startsWith('/nhom-tim-nha') ||
-    url.pathname.startsWith('/ho-tro')
+    url.pathname.startsWith('/ho-tro') ||
+    url.pathname.startsWith('/host') ||
+    url.pathname.startsWith('/owner') ||
+    url.pathname.startsWith('/broker') ||
+    url.pathname.startsWith('/doi-tac') ||
+    url.pathname.startsWith('/hanh-trinh-thue') ||
+    url.pathname.startsWith('/hanh-trinh-xem-phong') ||
+    url.pathname.startsWith('/tai-khoan') ||
+    url.pathname.startsWith('/da-luu') ||
+    url.pathname.startsWith('/so-sanh') ||
+    url.pathname.startsWith('/yeu-cau-thue')
   ) {
     return;
   }

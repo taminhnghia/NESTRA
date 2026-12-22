@@ -838,8 +838,11 @@ export function validateConsentRecord(
   },
   nowMs: number = Date.now()
 ): { ok: true } | { ok: false; errorCode: 'CONSENT_REQUIRED' | 'CONSENT_INVALID'; message: string } {
-  if (!record || !record.consentId?.trim()) {
+  if (!record || typeof record !== 'object' || typeof record.consentId !== 'string' || !record.consentId.trim()) {
     return { ok: false, errorCode: 'CONSENT_REQUIRED', message: 'Thiếu bản ghi đồng ý chia sẻ dữ liệu (ConsentRecord).' };
+  }
+  if (!Number.isFinite(nowMs)) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Mốc thời gian xác minh không hợp lệ.' };
   }
   if (record.revokedAt) {
     return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Quyền đồng ý chia sẻ dữ liệu đã bị thu hồi.' };
@@ -847,17 +850,35 @@ export function validateConsentRecord(
   if (!isValidIsoTimestamp(record.grantedAt) || !isValidIsoTimestamp(record.expiresAt)) {
     return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Thời gian hiệu lực của ConsentRecord không hợp lệ.' };
   }
-  if (Date.parse(record.expiresAt) <= nowMs) {
+  const grantedMs = Date.parse(record.grantedAt);
+  const expiresMs = Date.parse(record.expiresAt);
+  if (grantedMs > nowMs) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'ConsentRecord chưa đến thời điểm có hiệu lực.' };
+  }
+  if (expiresMs <= grantedMs) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Thời gian hết hạn phải lớn hơn thời gian cấp quyền.' };
+  }
+  if (expiresMs <= nowMs) {
     return { ok: false, errorCode: 'CONSENT_INVALID', message: 'ConsentRecord đã hết hạn.' };
   }
-  if (record.grantingUserId !== context.grantingUserId) {
+  if (typeof record.grantingUserId !== 'string' || !record.grantingUserId.trim() || record.grantingUserId !== context.grantingUserId) {
     return { ok: false, errorCode: 'CONSENT_INVALID', message: 'ConsentRecord không thuộc người dùng cấp quyền.' };
   }
-  if (record.receivingOrganizationId !== context.receivingOrganizationId) {
+  if (
+    typeof record.receivingOrganizationId !== 'string' ||
+    !record.receivingOrganizationId.trim() ||
+    record.receivingOrganizationId !== context.receivingOrganizationId
+  ) {
     return { ok: false, errorCode: 'CONSENT_INVALID', message: 'ConsentRecord không cấp cho tổ chức nhận này.' };
   }
-  if (record.allowedPurpose !== context.purpose) {
+  if (typeof record.allowedPurpose !== 'string' || !record.allowedPurpose.trim() || record.allowedPurpose !== context.purpose) {
     return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Mục đích sử dụng dữ liệu không khớp ConsentRecord.' };
+  }
+  if (!Array.isArray(record.allowedFields) || !record.allowedFields.every((f) => typeof f === 'string' && f.trim().length > 0)) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Danh sách trường được phép (allowedFields) không hợp lệ.' };
+  }
+  if (!Array.isArray(context.requestedFields)) {
+    return { ok: false, errorCode: 'CONSENT_INVALID', message: 'Danh sách trường yêu cầu không hợp lệ.' };
   }
   const allowed = new Set(record.allowedFields);
   const disallowed = context.requestedFields.filter((f) => !allowed.has(f));
@@ -877,7 +898,7 @@ export function validateBridgeEventReplayProtection(
     seenIdempotencyKeys: Set<string>;
     lastSequenceByOrg: Map<string, number>;
   }
-): { ok: true } | { ok: false; errorCode: 'DUPLICATE_EVENT_REPLAY' | 'OUT_OF_ORDER_SEQUENCE'; message: string } {
+): { ok: true } | { ok: false; errorCode: 'DUPLICATE_EVENT_REPLAY' | 'OUT_OF_ORDER_SEQUENCE' | 'INVALID_FIELD_RANGE'; message: string } {
   if (state.seenIdempotencyKeys.has(event.idempotencyKey)) {
     return {
       ok: false,
@@ -885,7 +906,14 @@ export function validateBridgeEventReplayProtection(
       message: 'Sự kiện trùng idempotencyKey (replay bị chặn).',
     };
   }
-  if (typeof event.sequenceNumber === 'number') {
+  if (event.sequenceNumber !== undefined) {
+    if (typeof event.sequenceNumber !== 'number' || !Number.isSafeInteger(event.sequenceNumber) || event.sequenceNumber < 0) {
+      return {
+        ok: false,
+        errorCode: 'INVALID_FIELD_RANGE',
+        message: 'sequenceNumber phải là số nguyên an toàn không âm (từ chối NaN/Infinity/số âm).',
+      };
+    }
     const last = state.lastSequenceByOrg.get(event.organizationId) ?? -1;
     if (event.sequenceNumber <= last) {
       return {
@@ -898,6 +926,26 @@ export function validateBridgeEventReplayProtection(
   }
   state.seenIdempotencyKeys.add(event.idempotencyKey);
   return { ok: true };
+}
+
+// ==================================================
+// 5-STAGE EVENT PROCESSING LIFECYCLE (BATCH 20)
+// Validation alone NEVER marks an event processed/acknowledged.
+// ==================================================
+export const EVENT_PROCESSING_STAGES = [
+  'VALIDATED',
+  'RESERVED',
+  'PROCESSING',
+  'COMMITTED',
+  'ACKNOWLEDGED',
+] as const;
+
+export type EventProcessingStage = (typeof EVENT_PROCESSING_STAGES)[number];
+
+export function canAdvanceEventStage(from: EventProcessingStage, to: EventProcessingStage): boolean {
+  const fromIdx = EVENT_PROCESSING_STAGES.indexOf(from);
+  const toIdx = EVENT_PROCESSING_STAGES.indexOf(to);
+  return fromIdx >= 0 && toIdx === fromIdx + 1;
 }
 
 /**

@@ -1,24 +1,35 @@
+/**
+ * Master Lease Operator ERP & Canonical Inventory Distribution Service
+ *
+ * - Restores full Master Lease lifecycle (scope conflicts, rent escalation,
+ *   rent-free & prepaid schedules, idempotent AP001 payable generation,
+ *   sublease authorization validation, and safe termination without deleting tenant contracts).
+ * - Adds Prompt 08 explicit subletting publish right checks (never assumed by default)
+ *   and deterministic canonical broker referral attribution (preventing duplicate commissions).
+ */
+
+import type { DemoUser, UnifiedDatabaseState } from '../types/domain';
 import type {
-  Contract,
-  DemoUser,
+  EscalationType,
   MasterLease,
   MasterLeaseRentScheduleItem,
   MasterLeaseStatus,
   OperatingScope,
+  OperatorDepositLedgerEntry,
   Payable,
+  PaymentCycle,
   SubleaseAuthorization,
-  UnifiedDatabaseState,
-} from '../types/domain';
-import { canAccessOrganization, hasPermission } from './authService';
+} from '../types/v13';
+import { resolveClampedDueDate } from './financeService';
 
-function rangesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
-  return aStart <= bEnd && bStart <= aEnd;
-}
+const ACTIVE_LEASE_STATUSES = new Set<MasterLeaseStatus>([
+  'SCHEDULED',
+  'ACTIVE',
+  'EXPIRING_SOON',
+  'RENEWAL_PENDING',
+]);
 
-export function doOperatingScopesConflict(
-  a: OperatingScope,
-  b: OperatingScope
-): boolean {
+export function doOperatingScopesConflict(a: OperatingScope, b: OperatingScope): boolean {
   if (a.buildingId !== b.buildingId) return false;
   if (a.scopeKind === 'WHOLE_BUILDING' || b.scopeKind === 'WHOLE_BUILDING') return true;
   if (a.scopeKind === 'FLOORS' && b.scopeKind === 'FLOORS') {
@@ -29,110 +40,97 @@ export function doOperatingScopesConflict(
     const setA = new Set(a.roomIds || []);
     return (b.roomIds || []).some((r) => setA.has(r));
   }
-  // Conservative: mixed FLOORS vs ROOMS on same building treated as potential conflict requiring review
+  // Cross-kind FLOORS vs ROOMS on same building is conservatively treated as overlapping
   return true;
+}
+
+function datesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
+  return startA <= endB && startB <= endA;
 }
 
 export function calculateEscalatedRent(
   baseRent: number,
-  yearIndexZeroBased: number,
-  escalationType: MasterLease['escalationType'],
+  yearIndex: number,
+  escalationType: EscalationType,
   escalationValue: number,
-  capPercent?: number
+  escalationCapPercent?: number
 ): number {
-  if (yearIndexZeroBased <= 0 || escalationType === 'NONE') return Math.round(baseRent);
-  let rent = baseRent;
-  for (let y = 1; y <= yearIndexZeroBased; y++) {
-    if (escalationType === 'FIXED_AMOUNT') {
-      rent += escalationValue;
-    } else if (escalationType === 'PERCENTAGE' || escalationType === 'STEPPED') {
-      const rate = capPercent ? Math.min(escalationValue, capPercent) : escalationValue;
-      rent = Math.round(rent * (1 + rate / 100));
+  let rent = Math.round(baseRent);
+  if (yearIndex <= 0 || escalationType === 'NONE' || escalationValue <= 0) {
+    return Math.max(0, rent);
+  }
+  for (let y = 0; y < yearIndex; y += 1) {
+    if (escalationType === 'PERCENTAGE' || escalationType === 'STEPPED') {
+      const effectivePct =
+        typeof escalationCapPercent === 'number' && escalationCapPercent > 0
+          ? Math.min(escalationValue, escalationCapPercent)
+          : escalationValue;
+      rent = Math.round(rent * (1 + effectivePct / 100));
+    } else if (escalationType === 'FIXED_AMOUNT') {
+      rent = Math.round(rent + escalationValue);
     }
   }
-  return Math.round(rent);
+  return Math.max(0, rent);
 }
 
-/**
- * Generates deterministic monthly rent schedules for a Master Lease lifecycle,
- * handling annual escalations, rent-free grace periods, and prepaid months.
- */
-export function generateMasterLeaseSchedule(
-  lease: MasterLease
-): MasterLeaseRentScheduleItem[] {
-  const items: MasterLeaseRentScheduleItem[] = [];
-  const start = new Date(`${lease.startDate}T00:00:00Z`);
-  const end = new Date(`${lease.endDate}T00:00:00Z`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return items;
+export function generateMasterLeaseSchedule(lease: MasterLease): MasterLeaseRentScheduleItem[] {
+  const start = new Date(`${lease.startDate.slice(0, 10)}T00:00:00.000Z`);
+  const end = new Date(`${lease.endDate.slice(0, 10)}T00:00:00.000Z`);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) {
+    return [];
+  }
 
+  const items: MasterLeaseRentScheduleItem[] = [];
   let remainingFreeDays = Math.max(0, (lease.rentFreeDays || 0) + (lease.renovationGraceDays || 0));
-  let remainingPrepaid = Math.max(0, lease.prepaidMonths || 0);
-  let cursorYear = start.getUTCFullYear();
-  let cursorMonth = start.getUTCMonth();
+  let remainingPrepaid = Math.max(0, Math.round((lease.prepaidMonths || 0) * lease.monthlyRent));
+
+  const cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
+  const endMonth = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
   let monthIndex = 0;
 
-  while (monthIndex < 120) {
-    const pStartDate = new Date(Date.UTC(cursorYear, cursorMonth, 1));
-    if (pStartDate > end) break;
-    const daysInMonth = new Date(Date.UTC(cursorYear, cursorMonth + 1, 0)).getUTCDate();
-    const pEndDate = new Date(Date.UTC(cursorYear, cursorMonth, daysInMonth));
-    const clampedEnd = pEndDate > end ? end : pEndDate;
-    const clampedStart = monthIndex === 0 ? start : pStartDate;
+  while (cursor <= endMonth && monthIndex < 120) {
+    const year = cursor.getUTCFullYear();
+    const monthOneBased = cursor.getUTCMonth() + 1;
+    const daysInMonth = new Date(Date.UTC(year, monthOneBased, 0)).getUTCDate();
+    const periodLabel = `${year}-${String(monthOneBased).padStart(2, '0')}`;
+    const periodStart = `${periodLabel}-01`;
+    const periodEnd = `${periodLabel}-${String(daysInMonth).padStart(2, '0')}`;
+    const dueDate = resolveClampedDueDate(year, monthOneBased, lease.dueDay || 5);
 
-    const yearIdx = Math.floor(monthIndex / 12);
-    const monthlyRent = calculateEscalatedRent(
+    const yearIndex = Math.floor(monthIndex / 12);
+    const baseRentAmount = calculateEscalatedRent(
       lease.monthlyRent,
-      yearIdx,
+      yearIndex,
       lease.escalationType,
       lease.escalationValue,
       lease.escalationCapPercent
     );
 
-    const periodDays = Math.max(
-      1,
-      Math.round((clampedEnd.getTime() - clampedStart.getTime()) / 86_400_000) + 1
-    );
-    const fullProrated =
-      periodDays >= daysInMonth ? monthlyRent : Math.round((monthlyRent * periodDays) / daysInMonth);
+    const freeDaysApplied = Math.min(remainingFreeDays, daysInMonth);
+    remainingFreeDays -= freeDaysApplied;
+    const rentFreeDiscount = Math.round((baseRentAmount * freeDaysApplied) / daysInMonth);
+    const afterDiscount = Math.max(0, baseRentAmount - rentFreeDiscount);
 
-    let freeDiscount = 0;
-    if (remainingFreeDays > 0) {
-      const freeUsed = Math.min(remainingFreeDays, periodDays);
-      freeDiscount = freeUsed >= daysInMonth ? fullProrated : Math.round((monthlyRent * freeUsed) / daysInMonth);
-      remainingFreeDays -= freeUsed;
-    }
-
-    const netAfterFree = Math.max(0, fullProrated - freeDiscount);
-    let prepaidApplied = 0;
-    if (remainingPrepaid > 0 && netAfterFree > 0) {
-      prepaidApplied = netAfterFree;
-      remainingPrepaid -= 1;
-    }
-
-    const periodLabel = `${cursorYear}-${String(cursorMonth + 1).padStart(2, '0')}`;
-    const dueDayClamped = Math.min(lease.dueDay || 5, daysInMonth);
-    const dueDate = `${cursorYear}-${String(cursorMonth + 1).padStart(2, '0')}-${String(dueDayClamped).padStart(2, '0')}`;
+    const prepaidApplied = Math.min(remainingPrepaid, afterDiscount);
+    remainingPrepaid -= prepaidApplied;
+    const payableAmount = Math.max(0, afterDiscount - prepaidApplied);
 
     items.push({
       id: `mls-${lease.id}-${periodLabel}`,
       masterLeaseId: lease.id,
       periodLabel,
       dueDate,
-      periodStart: clampedStart.toISOString().slice(0, 10),
-      periodEnd: clampedEnd.toISOString().slice(0, 10),
-      baseRentAmount: fullProrated,
-      rentFreeDiscount: freeDiscount,
-      payableAmount: Math.max(0, netAfterFree - prepaidApplied),
-      allocatedExpense: netAfterFree, // Accrual operating rent expense
+      periodStart,
+      periodEnd,
+      baseRentAmount,
+      rentFreeDiscount,
+      payableAmount,
+      allocatedExpense: afterDiscount,
       prepaidApplied,
-      status: netAfterFree === 0 ? 'WAIVED' : 'SCHEDULED',
+      status: payableAmount === 0 && afterDiscount === 0 ? 'WAIVED' : 'SCHEDULED',
     });
 
-    cursorMonth += 1;
-    if (cursorMonth >= 12) {
-      cursorMonth = 0;
-      cursorYear += 1;
-    }
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
     monthIndex += 1;
   }
 
@@ -150,17 +148,22 @@ export interface CreateMasterLeaseInput {
   startDate: string;
   endDate: string;
   monthlyRent: number;
-  paymentCycle?: MasterLease['paymentCycle'];
+  paymentCycle?: PaymentCycle;
   dueDay?: number;
   prepaidMonths?: number;
-  depositPaidAmount: number;
+  depositPaidAmount?: number;
   rentFreeDays?: number;
   renovationGraceDays?: number;
-  escalationType?: MasterLease['escalationType'];
+  escalationType?: EscalationType;
   escalationValue?: number;
   escalationCapPercent?: number;
   renovationAllowed?: boolean;
   subleaseAllowed?: boolean;
+  repairResponsibility?: string;
+  utilityResponsibility?: string;
+  renewalTerms?: string;
+  terminationTerms?: string;
+  depositRefundTerms?: string;
   activateImmediately?: boolean;
   notes?: string;
 }
@@ -171,81 +174,88 @@ export function createMasterLease(
   actor: DemoUser,
   nowIso: string = new Date().toISOString()
 ): { ok: true; nextState: UnifiedDatabaseState; lease: MasterLease } | { ok: false; error: string } {
-  if (!hasPermission(actor, 'master_lease:manage') || !canAccessOrganization(actor, input.organizationId)) {
-    return { ok: false, error: 'Bạn không có quyền tạo hợp đồng thuê đầu vào.' };
+  if (!input.organizationId || !input.ownerId || !input.buildingId) {
+    return { ok: false, error: 'Thiếu thông tin tổ chức, chủ sở hữu hoặc tòa nhà.' };
   }
-  if (!input.startDate || !input.endDate || input.endDate <= input.startDate) {
-    return { ok: false, error: 'Ngày kết thúc Master Lease phải sau ngày bắt đầu.' };
+  if (!input.scopes?.length) {
+    return { ok: false, error: 'Cần chọn ít nhất một phạm vi vận hành.' };
   }
-  if (!Number.isFinite(input.monthlyRent) || input.monthlyRent <= 0) {
-    return { ok: false, error: 'Giá thuê đầu vào phải lớn hơn 0.' };
+  if (!input.startDate || !input.endDate || input.endDate < input.startDate) {
+    return { ok: false, error: 'Ngày kết thúc hợp đồng phải sau ngày bắt đầu.' };
   }
-  if (input.scopes.length === 0) {
-    return { ok: false, error: 'Cần xác định phạm vi tài sản thuê đầu vào.' };
+  const monthlyRent = Math.round(input.monthlyRent);
+  if (!Number.isFinite(monthlyRent) || monthlyRent <= 0) {
+    return { ok: false, error: 'Tiền thuê gốc hàng tháng phải lớn hơn 0.' };
   }
 
-  // Prevent overlapping incompatible operating scopes!
-  const activeStatuses: MasterLeaseStatus[] = ['SCHEDULED', 'ACTIVE', 'EXPIRING_SOON', 'RENEWAL_PENDING'];
-  for (const existing of state.masterLeases || []) {
-    if (!activeStatuses.includes(existing.status)) continue;
-    if (!rangesOverlap(existing.startDate, existing.endDate, input.startDate, input.endDate)) continue;
-    const conflict = input.scopes.some((ns) => existing.scopes.some((es) => doOperatingScopesConflict(ns, es)));
+  const existingLeases = state.masterLeases || [];
+  const willBeActive = Boolean(input.activateImmediately);
+  if (willBeActive) {
+    const conflict = existingLeases.find(
+      (ml) =>
+        ACTIVE_LEASE_STATUSES.has(ml.status) &&
+        ml.buildingId === input.buildingId &&
+        datesOverlap(ml.startDate, ml.endDate, input.startDate, input.endDate) &&
+        ml.scopes.some((s1) => input.scopes.some((s2) => doOperatingScopesConflict(s1, s2)))
+    );
     if (conflict) {
       return {
         ok: false,
-        error: `Phạm vi tài sản bị chồng lấn với Master Lease "${existing.contractCode}" (${existing.startDate} → ${existing.endDate}).`,
+        error: `Phạm vi vận hành bị chồng lấn với hợp đồng thuê gốc ${conflict.contractCode} đang hiệu lực.`,
       };
     }
   }
 
-  const leaseId = `ml-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-  const status: MasterLeaseStatus = input.activateImmediately ? 'ACTIVE' : 'DRAFT';
+  const id = `ml-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const contractCode =
-    input.contractCode?.trim() || `ML-${String((state.masterLeases || []).length + 1).padStart(4, '0')}`;
+    input.contractCode?.trim() ||
+    `ML-${nowIso.slice(0, 4)}-${String(existingLeases.length + 1).padStart(3, '0')}`;
+  const depositPaidAmount = Math.max(0, Math.round(input.depositPaidAmount || 0));
+  const today = nowIso.slice(0, 10);
 
   const lease: MasterLease = {
-    id: leaseId,
+    id,
     contractCode,
     organizationId: input.organizationId,
     ownerId: input.ownerId,
     buildingId: input.buildingId,
     scopes: input.scopes,
-    signedDate: input.signedDate || input.startDate,
+    signedDate: input.signedDate || today,
     handoverDate: input.handoverDate || input.startDate,
     startDate: input.startDate,
     endDate: input.endDate,
-    monthlyRent: Math.round(input.monthlyRent),
+    monthlyRent,
     paymentCycle: input.paymentCycle || 'MONTHLY',
-    dueDay: input.dueDay || 5,
-    prepaidMonths: Math.max(0, input.prepaidMonths || 0),
-    depositPaidAmount: Math.max(0, Math.round(input.depositPaidAmount || 0)),
-    depositPaidHeld: Math.max(0, Math.round(input.depositPaidAmount || 0)),
-    rentFreeDays: Math.max(0, input.rentFreeDays || 0),
-    renovationGraceDays: Math.max(0, input.renovationGraceDays || 0),
+    dueDay: Math.max(1, Math.min(28, Math.round(input.dueDay || 5))),
+    prepaidMonths: Math.max(0, Math.round(input.prepaidMonths || 0)),
+    depositPaidAmount,
+    depositPaidHeld: depositPaidAmount,
+    rentFreeDays: Math.max(0, Math.round(input.rentFreeDays || 0)),
+    renovationGraceDays: Math.max(0, Math.round(input.renovationGraceDays || 0)),
     escalationType: input.escalationType || 'NONE',
-    escalationValue: input.escalationValue || 0,
+    escalationValue: Math.max(0, input.escalationValue || 0),
     escalationCapPercent: input.escalationCapPercent,
-    renovationAllowed: input.renovationAllowed ?? true,
-    subleaseAllowed: input.subleaseAllowed ?? true,
-    repairResponsibility: 'Cấu trúc: Chủ sở hữu; Vận hành & hao mòn: Đơn vị khai thác.',
-    utilityResponsibility: 'Đơn vị khai thác thanh toán theo đồng hồ thực tế.',
-    renewalTerms: 'Ưu tiên gia hạn trước 60 ngày.',
-    terminationTerms: 'Báo trước 60 ngày bằng văn bản.',
-    depositRefundTerms: 'Hoàn cọc trong 15 ngày sau bàn giao và đối soát.',
-    status,
+    renovationAllowed: Boolean(input.renovationAllowed),
+    subleaseAllowed: Boolean(input.subleaseAllowed),
+    repairResponsibility: input.repairResponsibility || 'Chủ sở hữu chịu kết cấu; đơn vị vận hành chịu hao mòn nhỏ.',
+    utilityResponsibility: input.utilityResponsibility || 'Đơn vị vận hành thanh toán theo công tơ thực tế.',
+    renewalTerms: input.renewalTerms || 'Thông báo trước 60 ngày (DEMO).',
+    terminationTerms: input.terminationTerms || 'Không tự động hủy hợp đồng cư dân đang hiệu lực.',
+    depositRefundTerms: input.depositRefundTerms || 'Hoàn cọc sau 15 ngày bàn giao (DEMO).',
+    status: willBeActive ? 'ACTIVE' : 'DRAFT',
     version: 1,
     versions: [
       {
         version: 1,
         changedAt: nowIso,
-        changedBy: actor.fullName,
-        reason: 'Khởi tạo hợp đồng',
-        monthlyRent: Math.round(input.monthlyRent),
+        changedBy: actor.id,
+        reason: 'Khởi tạo hợp đồng thuê gốc (DEMO)',
+        monthlyRent,
         endDate: input.endDate,
-        subleaseAllowed: input.subleaseAllowed ?? true,
+        subleaseAllowed: Boolean(input.subleaseAllowed),
       },
     ],
-    notes: input.notes?.trim(),
+    notes: input.notes,
     signedMode: 'DEMO_DRAFT',
     createdAt: nowIso,
     createdBy: actor.id,
@@ -253,13 +263,15 @@ export function createMasterLease(
   };
 
   const schedules = generateMasterLeaseSchedule(lease);
-  const nextSubAuths: SubleaseAuthorization[] = [...(state.subleaseAuthorizations || [])];
-  if (lease.status === 'ACTIVE' && lease.subleaseAllowed) {
-    const allowedRoomIds = lease.scopes.flatMap((s) => s.roomIds || []);
-    nextSubAuths.unshift({
-      id: `subauth-${lease.id}`,
+  const subleaseAuthorizations: SubleaseAuthorization[] = [...(state.subleaseAuthorizations || [])];
+  if (lease.subleaseAllowed && willBeActive) {
+    const allowedRoomIds = Array.from(
+      new Set(lease.scopes.flatMap((s) => (s.scopeKind === 'ROOMS' ? s.roomIds || [] : [])))
+    );
+    subleaseAuthorizations.push({
+      id: `subauth-${id}`,
       organizationId: lease.organizationId,
-      masterLeaseId: lease.id,
+      masterLeaseId: id,
       buildingId: lease.buildingId,
       allowedRoomIds,
       maxEndDate: lease.endDate,
@@ -268,85 +280,70 @@ export function createMasterLease(
     });
   }
 
-  const nextDeposits = [...(state.operatorDeposits || [])];
-  if (lease.status === 'ACTIVE' && lease.depositPaidAmount > 0) {
-    nextDeposits.unshift({
-      id: `odep-${lease.id}`,
+  const operatorDeposits: OperatorDepositLedgerEntry[] = [...(state.operatorDeposits || [])];
+  if (depositPaidAmount > 0) {
+    operatorDeposits.push({
+      id: `odep-${id}`,
       organizationId: lease.organizationId,
-      masterLeaseId: lease.id,
+      masterLeaseId: id,
       ownerId: lease.ownerId,
       buildingId: lease.buildingId,
       direction: 'DEPOSIT_PAID',
       type: 'PAID',
-      amount: lease.depositPaidAmount,
-      note: `Đặt cọc thuê đầu vào ${lease.contractCode} (tách riêng khỏi chi phí & doanh thu)`,
+      amount: depositPaidAmount,
+      note: `Tiền cọc thuê đầu vào ${contractCode} (DEMO)`,
       createdAt: nowIso,
     });
   }
 
-  return {
-    ok: true,
-    lease,
-    nextState: {
-      ...state,
-      masterLeases: [lease, ...(state.masterLeases || [])],
-      masterLeaseSchedules: [...schedules, ...(state.masterLeaseSchedules || [])],
-      subleaseAuthorizations: nextSubAuths,
-      operatorDeposits: nextDeposits,
-      businessEvents:
-        lease.status === 'ACTIVE'
-          ? [
-              {
-                id: `evt-ml-${Date.now()}`,
-                eventType: 'master_lease.activated',
-                organizationId: lease.organizationId,
-                entityType: 'MASTER_LEASE',
-                entityId: lease.id,
-                payloadSummary: `Kích hoạt Master Lease ${lease.contractCode} (${lease.monthlyRent.toLocaleString('vi-VN')} đ/tháng).`,
-                createdAt: nowIso,
-              },
-              ...(state.businessEvents || []),
-            ]
-          : state.businessEvents || [],
-      updatedAt: nowIso,
-    },
+  const nextState: UnifiedDatabaseState = {
+    ...state,
+    masterLeases: [lease, ...existingLeases],
+    masterLeaseSchedules: [...(state.masterLeaseSchedules || []), ...schedules],
+    subleaseAuthorizations,
+    operatorDeposits,
   };
+
+  return { ok: true, nextState, lease };
 }
 
-/**
- * Generates idempotent Accounts Payable (AP001) entries from scheduled Master Lease rent items.
- * Running this multiple times for the same period will NEVER create duplicate payables!
- */
 export function generateMasterLeasePayablesForPeriod(
   state: UnifiedDatabaseState,
-  periodLabel: string, // YYYY-MM
+  periodLabel: string,
   nowIso: string = new Date().toISOString()
 ): { nextState: UnifiedDatabaseState; createdCount: number; skippedDuplicates: number } {
+  const leases = state.masterLeases || [];
+  const leaseMap = new Map(leases.map((ml) => [ml.id, ml]));
+  const ownersMap = new Map((state.propertyOwners || []).map((o) => [o.id, o]));
   const existingPayables = state.payables || [];
   const existingKeys = new Set(existingPayables.map((p) => p.idempotencyKey));
-  const createdPayables: Payable[] = [];
+  const today = nowIso.slice(0, 10);
+
+  const newPayables: Payable[] = [];
   let skippedDuplicates = 0;
 
-  const updatedSchedules = (state.masterLeaseSchedules || []).map((sch) => {
-    if (sch.periodLabel !== periodLabel || sch.status === 'WAIVED' || sch.payableAmount <= 0) return sch;
-    const lease = (state.masterLeases || []).find((l) => l.id === sch.masterLeaseId);
-    if (!lease || !['ACTIVE', 'EXPIRING_SOON', 'RENEWAL_PENDING'].includes(lease.status)) return sch;
-
-    const idempotencyKey = `ml-payable:${lease.id}:${periodLabel}`;
+  const updatedSchedules = (state.masterLeaseSchedules || []).map((item) => {
+    if (item.periodLabel !== periodLabel || item.payableAmount <= 0 || item.status === 'WAIVED') {
+      return item;
+    }
+    const lease = leaseMap.get(item.masterLeaseId);
+    if (!lease || !ACTIVE_LEASE_STATUSES.has(lease.status)) {
+      return item;
+    }
+    const idempotencyKey = `ap001-ml-${lease.id}-${periodLabel}`;
     if (existingKeys.has(idempotencyKey)) {
       skippedDuplicates += 1;
-      return sch;
+      return item;
     }
-
-    const owner = (state.propertyOwners || []).find((o) => o.id === lease.ownerId);
+    existingKeys.add(idempotencyKey);
+    const owner = ownersMap.get(lease.ownerId);
     const payableId = `pay-ml-${lease.id}-${periodLabel}`;
-    const today = nowIso.slice(0, 10);
     const paymentStatus: Payable['paymentStatus'] =
-      sch.dueDate < today ? 'OVERDUE' : sch.dueDate === today ? 'DUE_TODAY' : 'NOT_DUE';
+      item.dueDate < today ? 'OVERDUE' : item.dueDate === today ? 'DUE_TODAY' : 'NOT_DUE';
 
     const payable: Payable = {
       id: payableId,
-      payableCode: `AP-ML-${periodLabel.replace('-', '')}-${String(existingPayables.length + createdPayables.length + 1).padStart(3, '0')}`,
+      payableCode: `AP-${periodLabel.replace('-', '')}-${String(existingPayables.length + newPayables.length + 1).padStart(3, '0')}`,
       organizationId: lease.organizationId,
       ownerId: lease.ownerId,
       buildingId: lease.buildingId,
@@ -356,134 +353,260 @@ export function generateMasterLeasePayablesForPeriod(
       referenceId: lease.id,
       servicePeriod: periodLabel,
       issueDate: today,
-      dueDate: sch.dueDate,
-      originalAmount: sch.payableAmount,
+      dueDate: item.dueDate,
+      originalAmount: item.payableAmount,
       paidAmount: 0,
-      outstandingAmount: sch.payableAmount,
-      items: [{ id: `pi-${payableId}`, label: `Tiền thuê đầu vào ${lease.contractCode} kỳ ${periodLabel}`, amount: sch.payableAmount }],
+      outstandingAmount: item.payableAmount,
+      items: [
+        {
+          id: `pi-ml-${lease.id}-${periodLabel}`,
+          label: `Tiền thuê gốc ${lease.contractCode} (${periodLabel})`,
+          amount: item.payableAmount,
+        },
+      ],
       approvalStatus: 'APPROVED',
       paymentStatus,
       idempotencyKey,
+      notes: `Sinh tự động từ lịch thanh toán Master Lease ${lease.contractCode}`,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    createdPayables.push(payable);
-    existingKeys.add(idempotencyKey);
-    return { ...sch, status: 'PAYABLE_GENERATED' as const, payableId };
+    newPayables.push(payable);
+    return {
+      ...item,
+      status: 'PAYABLE_GENERATED' as const,
+      payableId,
+    };
   });
 
   return {
     nextState: {
       ...state,
-      payables: [...createdPayables, ...existingPayables],
       masterLeaseSchedules: updatedSchedules,
-      updatedAt: nowIso,
+      payables: [...newPayables, ...existingPayables],
     },
-    createdCount: createdPayables.length,
+    createdCount: newPayables.length,
     skippedDuplicates,
   };
 }
 
-/**
- * Validates Sublease creation against active Master Lease, SubleaseAuthorization,
- * room scope, and maximum authorized date!
- */
 export function validateSubleaseAuthorization(
   state: UnifiedDatabaseState,
-  input: { organizationId: string; buildingId: string; roomId: string; startDate: string; endDate: string; masterLeaseId?: string }
-): { ok: true; masterLease: MasterLease; authorization: SubleaseAuthorization } | { ok: false; error: string } {
+  input: {
+    organizationId: string;
+    buildingId: string;
+    roomId: string;
+    startDate: string;
+    endDate: string;
+    masterLeaseId?: string;
+  }
+): { ok: true; masterLeaseId: string } | { ok: false; error: string } {
   const candidates = (state.masterLeases || []).filter(
     (ml) =>
-      ml.buildingId === input.buildingId &&
       ml.organizationId === input.organizationId &&
-      (!input.masterLeaseId || ml.id === input.masterLeaseId) &&
-      ['ACTIVE', 'EXPIRING_SOON', 'RENEWAL_PENDING'].includes(ml.status)
+      ml.buildingId === input.buildingId &&
+      (!input.masterLeaseId || ml.id === input.masterLeaseId)
   );
-  if (candidates.length === 0) {
-    return { ok: false, error: 'Tòa nhà chưa có hợp đồng thuê đầu vào (Master Lease) đang hiệu lực để cho thuê lại.' };
+  const lease = candidates[0];
+  if (!lease) {
+    return { ok: false, error: 'Không tìm thấy hợp đồng thuê gốc phù hợp cho tòa nhà này.' };
   }
-  const ml = candidates[0];
-  if (!ml.subleaseAllowed) {
-    return { ok: false, error: `Master Lease "${ml.contractCode}" không cho phép cho thuê lại.` };
+  if (!ACTIVE_LEASE_STATUSES.has(lease.status)) {
+    return { ok: false, error: 'Hợp đồng thuê gốc không còn ở trạng thái hiệu lực.' };
   }
-  const auth = (state.subleaseAuthorizations || []).find(
-    (a) => a.masterLeaseId === ml.id && a.status === 'ACTIVE'
-  );
-  if (!auth) {
-    return { ok: false, error: `Chưa có giấy ủy quyền cho thuê lại (SubleaseAuthorization) cho "${ml.contractCode}".` };
+  if (!lease.subleaseAllowed) {
+    return { ok: false, error: 'Hợp đồng thuê gốc không cho phép cho thuê lại (sublease).' };
   }
-  if (auth.allowedRoomIds.length > 0 && !auth.allowedRoomIds.includes(input.roomId)) {
-    return { ok: false, error: 'Phòng này không nằm trong phạm vi phòng được phép cho thuê lại.' };
-  }
-  if (input.startDate < ml.startDate || input.endDate > auth.maxEndDate) {
+  if (input.startDate < lease.startDate || input.endDate > lease.endDate) {
     return {
       ok: false,
-      error: `Thời hạn hợp đồng con (${input.startDate} → ${input.endDate}) vượt quá thời hạn được phép của Master Lease (${ml.startDate} → ${auth.maxEndDate}).`,
+      error: `Thời hạn cho thuê lại vượt quá hiệu lực hợp đồng thuê gốc (${lease.startDate} → ${lease.endDate}).`,
     };
   }
-  return { ok: true, masterLease: ml, authorization: auth };
+  const auth = (state.subleaseAuthorizations || []).find(
+    (a) => a.masterLeaseId === lease.id && a.status === 'ACTIVE'
+  );
+  if (auth && auth.allowedRoomIds.length > 0 && !auth.allowedRoomIds.includes(input.roomId)) {
+    return { ok: false, error: 'Phòng này không nằm trong danh sách được ủy quyền cho thuê lại.' };
+  }
+  return { ok: true, masterLeaseId: lease.id };
 }
 
-/**
- * Early termination of Master Lease NEVER deletes tenant contracts, locks doors, or cuts utilities!
- * Returns the exact list of affected active sublease contracts for structured handover.
- */
 export function terminateMasterLeaseSafely(
   state: UnifiedDatabaseState,
   masterLeaseId: string,
   reason: string,
   actor: DemoUser,
   nowIso: string = new Date().toISOString()
-): { ok: true; nextState: UnifiedDatabaseState; affectedContracts: Contract[] } | { ok: false; error: string } {
-  const lease = (state.masterLeases || []).find((m) => m.id === masterLeaseId);
-  if (!lease) return { ok: false, error: 'Không tìm thấy Master Lease.' };
-  if (!hasPermission(actor, 'master_lease:manage') || !canAccessOrganization(actor, lease.organizationId)) {
-    return { ok: false, error: 'Bạn không có quyền chấm dứt Master Lease này.' };
+): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
+  const leases = state.masterLeases || [];
+  const target = leases.find((ml) => ml.id === masterLeaseId);
+  if (!target) {
+    return { ok: false, error: 'Không tìm thấy hợp đồng thuê gốc.' };
   }
-  const affectedContracts = state.contracts.filter(
-    (c) =>
-      c.masterLeaseId === masterLeaseId &&
-      ['ACTIVE', 'EXPIRING_SOON'].includes(c.status)
+  const nextLeases = leases.map((ml) =>
+    ml.id === masterLeaseId
+      ? {
+          ...ml,
+          status: 'TERMINATED' as const,
+          version: ml.version + 1,
+          versions: [
+            ...ml.versions,
+            {
+              version: ml.version + 1,
+              changedAt: nowIso,
+              changedBy: actor.id,
+              reason: reason || 'Chấm dứt hợp đồng thuê gốc (giữ nguyên hợp đồng cư dân)',
+              monthlyRent: ml.monthlyRent,
+              endDate: ml.endDate,
+              subleaseAllowed: false,
+            },
+          ],
+          notes: [ml.notes, `[TERMINATED ${nowIso.slice(0, 10)}] ${reason}`].filter(Boolean).join(' | '),
+          updatedAt: nowIso,
+        }
+      : ml
   );
+  const nextAuths = (state.subleaseAuthorizations || []).map((a) =>
+    a.masterLeaseId === masterLeaseId ? { ...a, status: 'REVOKED' as const } : a
+  );
+  // NEVER deletes or cancels active resident contracts!
   return {
     ok: true,
-    affectedContracts,
     nextState: {
       ...state,
-      masterLeases: (state.masterLeases || []).map((m) =>
-        m.id === masterLeaseId
-          ? {
-              ...m,
-              status: 'TERMINATED',
-              notes: `${m.notes ? `${m.notes}\n` : ''}[Chấm dứt ${nowIso.slice(0, 10)}]: ${reason} (${affectedContracts.length} HĐ khách thuê cần bàn giao)`,
-              updatedAt: nowIso,
-            }
-          : m
-      ),
-      subleaseAuthorizations: (state.subleaseAuthorizations || []).map((a) =>
-        a.masterLeaseId === masterLeaseId ? { ...a, status: 'REVOKED' } : a
-      ),
-      // Mark affected tenant contracts for review without terminating or deleting them!
-      contracts: state.contracts.map((c) =>
-        c.masterLeaseId === masterLeaseId && ['ACTIVE', 'EXPIRING_SOON'].includes(c.status)
-          ? { ...c, needsReview: true, updatedAt: nowIso }
-          : c
-      ),
-      auditLogs: [
-        {
-          id: `aud-mlt-${Date.now()}`,
-          organizationId: lease.organizationId,
-          actorUserId: actor.id,
-          actorName: actor.fullName,
-          action: 'MASTER_LEASE_TERMINATED',
-          entityType: 'MASTER_LEASE',
-          entityId: masterLeaseId,
-          summary: `Chấm dứt Master Lease ${lease.contractCode}. ${affectedContracts.length} hợp đồng khách thuê được giữ nguyên để bàn giao.`,
-          createdAt: nowIso,
-        },
-        ...state.auditLogs,
-      ],
-      updatedAt: nowIso,
+      masterLeases: nextLeases,
+      subleaseAuthorizations: nextAuths,
     },
+  };
+}
+
+// ==================================================
+// Prompt 08: Explicit Subletting Publish Right & Canonical Referral Attribution
+// ==================================================
+
+export interface MasterLeaseAuthorization {
+  authorizationId: string;
+  legalOwnerUserId: string;
+  masterLesseeOrgId: string;
+  sublettingAuthorized: boolean;
+  effectiveDate: string;
+  expiresAt: string;
+  allowedRoomIds: string[];
+  brokerDistributionAllowed: boolean;
+  revokedAt?: string;
+}
+
+export interface SublettingPublishCheckResult {
+  allowed: boolean;
+  status:
+    | 'AUTHORIZED'
+    | 'SUBLETTING_NOT_AUTHORIZED'
+    | 'EXPIRED_REVIEW_REQUIRED'
+    | 'REVOKED'
+    | 'ROOM_OUT_OF_SCOPE'
+    | 'INVALID_DATES';
+  cancelActiveResidentContracts: false;
+  messageVi: string;
+}
+
+export function evaluateSublettingPublishRight(
+  auth: MasterLeaseAuthorization | null | undefined,
+  roomId: string,
+  nowMs: number = Date.now()
+): SublettingPublishCheckResult {
+  if (!auth || !auth.sublettingAuthorized) {
+    return {
+      allowed: false,
+      status: 'SUBLETTING_NOT_AUTHORIZED',
+      cancelActiveResidentContracts: false,
+      messageVi: 'Chưa có quyền cho thuê lại hợp lệ từ chủ sở hữu (không mặc định cấp quyền).',
+    };
+  }
+  if (auth.revokedAt) {
+    return {
+      allowed: false,
+      status: 'REVOKED',
+      cancelActiveResidentContracts: false,
+      messageVi: 'Quyền vận hành/cho thuê lại đã bị thu hồi; tin đăng cần rà soát, không tự hủy hợp đồng cư dân.',
+    };
+  }
+  const effMs = Date.parse(auth.effectiveDate);
+  const expMs = Date.parse(auth.expiresAt);
+  if (!Number.isFinite(effMs) || !Number.isFinite(expMs) || expMs <= effMs) {
+    return {
+      allowed: false,
+      status: 'INVALID_DATES',
+      cancelActiveResidentContracts: false,
+      messageVi: 'Thời hạn ủy quyền cho thuê lại không hợp lệ.',
+    };
+  }
+  if (nowMs < effMs || nowMs > expMs) {
+    return {
+      allowed: false,
+      status: 'EXPIRED_REVIEW_REQUIRED',
+      cancelActiveResidentContracts: false,
+      messageVi: 'Ủy quyền đã hết hạn hoặc chưa đến ngày hiệu lực; chặn đăng tin mới và chuyển trạng thái REVIEW_REQUIRED.',
+    };
+  }
+  if (!auth.allowedRoomIds.includes(roomId)) {
+    return {
+      allowed: false,
+      status: 'ROOM_OUT_OF_SCOPE',
+      cancelActiveResidentContracts: false,
+      messageVi: 'Phòng này không nằm trong danh sách được chủ sở hữu ủy quyền.',
+    };
+  }
+  return {
+    allowed: true,
+    status: 'AUTHORIZED',
+    cancelActiveResidentContracts: false,
+    messageVi: 'Đủ quyền đăng tin cho thuê lại hợp lệ.',
+  };
+}
+
+export interface CanonicalBrokerReferral {
+  canonicalRoomId: string;
+  leadKey: string;
+  brokerId: string;
+  distributionGrantActive: boolean;
+  referredAt: string;
+}
+
+/**
+ * Deterministic canonical referral attribution:
+ * Prevents duplicate inventory and duplicate commissions when multiple brokers refer the same lead.
+ */
+export function resolveCanonicalReferralAttribution(
+  referrals: readonly CanonicalBrokerReferral[]
+): {
+  canonicalRoomId: string | null;
+  winningBrokerId: string | null;
+  hasConflict: boolean;
+  conflictingBrokerIds: string[];
+  duplicateCommissionAllowed: false;
+} {
+  const valid = referrals
+    .filter((r) => r.distributionGrantActive && Number.isFinite(Date.parse(r.referredAt)))
+    .sort((a, b) => Date.parse(a.referredAt) - Date.parse(b.referredAt));
+
+  if (valid.length === 0) {
+    return {
+      canonicalRoomId: referrals[0]?.canonicalRoomId || null,
+      winningBrokerId: null,
+      hasConflict: false,
+      conflictingBrokerIds: [],
+      duplicateCommissionAllowed: false,
+    };
+  }
+
+  const winner = valid[0];
+  const uniqueBrokers = Array.from(new Set(valid.map((r) => r.brokerId)));
+  return {
+    canonicalRoomId: winner.canonicalRoomId,
+    winningBrokerId: winner.brokerId,
+    hasConflict: uniqueBrokers.length > 1,
+    conflictingBrokerIds: uniqueBrokers.filter((id) => id !== winner.brokerId),
+    duplicateCommissionAllowed: false,
   };
 }

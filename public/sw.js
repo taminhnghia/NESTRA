@@ -1,24 +1,33 @@
-/* NESTRA Service Worker V3.1.0-beta.1 — Safe static caching only.
- * NEVER caches /api/*, account records, contracts, invoices, or external map tiles.
- * Only cleans caches owned by NESTRA ('nestra-' prefix).
+/* NESTRA Service Worker V3.1.0-beta.1 — Allowlist-First Safe Static Caching (BATCH 24).
+ * ONLY caches explicitly allowlisted public shell assets and hashed Vite bundles.
+ * NEVER caches /api/*, private routes, account records, contracts, or cross-origin requests.
  */
 const CACHE_PREFIX = 'nestra-static-';
 const CACHE_VERSION = 'v3.1.0-beta.1';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
-const SHELL_ASSETS = [
+const PUBLIC_SHELL_ALLOWLIST = new Set([
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
-];
+]);
+
+const STATIC_EXT_ALLOWLIST = /\.(png|jpg|jpeg|svg|webp|woff2|webmanifest|ico)$/;
+
+function isAllowedStaticAsset(pathname) {
+  if (pathname.startsWith('/api/')) return false;
+  if (PUBLIC_SHELL_ALLOWLIST.has(pathname)) return true;
+  if (pathname.startsWith('/assets/')) return true;
+  return STATIC_EXT_ALLOWLIST.test(pathname);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => undefined)
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(Array.from(PUBLIC_SHELL_ALLOWLIST))).catch(() => undefined)
   );
-  // Intentionally wait for explicit SKIP_WAITING message so active forms never reload unexpectedly.
+  // Wait for explicit SKIP_WAITING message so active forms never reload mid-edit.
 });
 
 self.addEventListener('activate', (event) => {
@@ -47,36 +56,16 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never cache cross-origin requests, API responses, or private dynamic routes
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
-  if (
-    url.pathname.startsWith('/admin') ||
-    url.pathname.startsWith('/tin-nhan') ||
-    url.pathname.startsWith('/ho-so-thue') ||
-    url.pathname.startsWith('/de-nghi-gia') ||
-    url.pathname.startsWith('/nhom-tim-nha') ||
-    url.pathname.startsWith('/ho-tro') ||
-    url.pathname.startsWith('/host') ||
-    url.pathname.startsWith('/owner') ||
-    url.pathname.startsWith('/broker') ||
-    url.pathname.startsWith('/doi-tac') ||
-    url.pathname.startsWith('/hanh-trinh-thue') ||
-    url.pathname.startsWith('/hanh-trinh-xem-phong') ||
-    url.pathname.startsWith('/tai-khoan') ||
-    url.pathname.startsWith('/da-luu') ||
-    url.pathname.startsWith('/so-sanh') ||
-    url.pathname.startsWith('/yeu-cau-thue')
-  ) {
-    return;
-  }
 
-  // HTML navigations: Network-first with offline index.html fallback
+  // Navigation requests: network-first; only cache canonical '/' or '/index.html' HTML shell
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok && res.headers.get('content-type')?.includes('text/html')) {
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && ct.includes('text/html') && (url.pathname === '/' || url.pathname === '/index.html')) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           }
@@ -87,23 +76,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Hashed Vite static assets & icons: Cache-first, only cache valid non-HTML responses
-  const isHashedAsset = url.pathname.startsWith('/assets/');
-  const isStaticMedia = /\.(png|jpg|jpeg|svg|webp|woff2|webmanifest|ico)$/.test(url.pathname);
-  if (isHashedAsset || isStaticMedia) {
-    event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((res) => {
-            const ct = res.headers.get('content-type') || '';
-            if (res.ok && !ct.includes('text/html')) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return res;
-          })
-      )
-    );
-  }
+  // Strictly allowlist-only caching for hashed bundles & static public media
+  if (!isAllowedStaticAsset(url.pathname)) return;
+
+  event.respondWith(
+    caches.match(request).then(
+      (cached) =>
+        cached ||
+        fetch(request).then((res) => {
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && !ct.includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return res;
+        })
+    )
+  );
 });

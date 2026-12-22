@@ -24,3 +24,10 @@
 - `futureApiIntegrationAdapter`: Khung giao tiếp tương lai, luôn trả `NOT_CONFIGURED` ở chế độ Beta.
 - `supportsAutoLockDisableOnDebt: false` (Cấm tự động khóa cửa khi chậm thanh toán).
 - `NESTRA_PRO_RETRY_POLICY`: `maxAttempts: 4`, `baseDelayMs: 500`, `backoffMultiplier: 2`, `maxDelayMs: 15_000`.
+
+## 4. Cập nhật hardening (Contract `3.2.0` — Prompt 08)
+
+- **`validateConsentRecord`**: Kiểm tra bắt buộc `grantedAt <= nowMs`, `expiresAt > grantedAt`, `expiresAt > nowMs`, `nowMs` hữu hạn, không rỗng `consentId`/`grantingUserId`/`receivingOrganizationId`/`allowedPurpose`, và runtime `Array.isArray` cho `allowedFields` / `requestedFields`.
+- **`validateBridgeEventReplayProtection`**: Từ chối `sequenceNumber` là `NaN`, `Infinity`, số âm, hoặc số thập phân (`INVALID_FIELD_RANGE`); chặn replay `idempotencyKey` và sự kiện sai thứ tự.
+- **Vòng đời xử lý sự kiện 5 giai đoạn (`EVENT_PROCESSING_STAGES`)**: `VALIDATED` → `RESERVED` → `PROCESSING` → `COMMITTED` → `ACKNOWLEDGED`. Ràng buộc chuyển bước tuần tự qua `canAdvanceEventStage(from, to)`; riêng bước validate không bao giờ tự đánh dấu sự kiện đã xử lý xong.
+

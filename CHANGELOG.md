@@ -1,7 +1,15 @@
 # CHANGELOG.md
 
-## [3.2.0-rc (dev)] — 2026-12-22 (`CONNECTED BETA & MARKETPLACE INTELLIGENCE` — package version kept at `3.1.0-beta.1`)
-### Added & Hardened
+## [3.2.0-rc (dev)] — 2026-12-22 (`CONNECTED BETA & ECOSYSTEM COMPLETION` — package version kept at `3.1.0-beta.1`)
+### Prompt 08 Additions & Hardening (Baseline `7b476f2`)
+- **Persisted Mutation Journal 4.0**: Added `src/services/mutationJournalService.ts` (actor+workspace-scoped, canonical FNV-1a payload fingerprint with zero raw sensitive payloads, retention cap `250` / 7d TTL, `NEW`/`REPLAY`/`CONFLICT`). Wired into both `commitDbState` and `commitDbStateDurable` in `AppStoreContext.tsx` alongside concurrent-safe rollback guard (`if (dbRevisionRef.current === prevRevision)`).
+- **Canonical Permission Matrix**: Added `src/services/permissionMatrixService.ts` covering 9 actions × 13 entity types with explicit `DEMO_LOCAL_SIMULATION` vs `SERVER_REQUIRED` boundary.
+- **Master Lease & Canonical Referral Attribution**: Added `src/services/masterLeaseService.ts` (explicit subletting authorization, expired/revoked keeps resident contracts intact, deterministic first-valid broker referral attribution preventing duplicate commissions).
+- **NESTRA Pro Contract 3.2.0 Hardening**: Tightened `validateConsentRecord` time-window/array checks, strict safe-integer `sequenceNumber` replay guard, and 5-stage `EVENT_PROCESSING_STAGES` (`VALIDATED` → `RESERVED` → `PROCESSING` → `COMMITTED` → `ACKNOWLEDGED`).
+- **Allowlist-First Service Worker (`public/sw.js`)**: Switched from denylist-first to strict `PUBLIC_SHELL_ALLOWLIST` + static asset allowlist; HTML shell cached only for `/` or `/index.html`; `/api/*` never cached.
+- **E2E Flows I–O & Tests #237–#244**: Added `tests/e2e/flows-i-to-o.spec.ts` and expanded unit test suite to **244 tests** (`BROWSER_E2E=BLOCKED` in sandbox due to `NO_CHROMIUM_BIN`, `CI_LOG_ACCESS_BLOCKED`, `LIVE_VERIFICATION_NOT_TESTED`).
+
+### Earlier 3.2.0-rc Additions & Hardening
 - **CI Root-Cause Fix (BATCH 01)**: Added `@playwright/test` to `devDependencies` (updated `package.json` & `bun.lock`). Documented `npm install` lockfile sync needed for `npm ci` in `CI_FAILURE_ANALYSIS.md`.
 - **Security & NESTRA Pro Bridge 2.0 (BATCH 03 & 17)**: Upgraded `nestraProSyncService.ts` to contract `3.2.0` with strict event-specific allowlist schemas (`EVENT_PAYLOAD_ALLOWLIST`), recursive nested object/array sensitive field blocking, size (`32 KB`) & depth (`6`) limits, safe error messages without echoing values, outbox retry/dead-letter simulation, and strict `MOCK_SUCCESS` vs `SYNCED` separation.
 - **Draft Center 2.0 (BATCH 04)**: Fixed stale memory fallback reads when `localStorage` returns `null`, added explicit `PERSISTED` / `SESSION_ONLY` / `FAILED` statuses, strict ISO date validation, per-type allowlists for all 8 draft types, and targeted sensitive key filtering preserving benign `mapPin`.

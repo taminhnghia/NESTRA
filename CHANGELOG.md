@@ -1,6 +1,15 @@
 # CHANGELOG.md
 
-## [3.2.0-rc (dev)] — 2026-12-22 (`CONNECTED BETA & ECOSYSTEM COMPLETION` — package version kept at `3.1.0-beta.1`)
+## [3.2.0-rc (dev)] — 2026-12-22 (`CONNECTED BETA & FINAL ACCEPTANCE` — package version kept at `3.1.0-beta.1`)
+### Prompt 09 Fixes & Hardening (Baseline `b013178`, N01–N06)
+- **N01 Permission Matrix 2.0 & Service Wiring**: Rewrote `src/services/permissionMatrixService.ts` as strictly deny-by-default across 9 actions × 13 entity types with runtime input checks, mandatory owner/workspace checks on private entities, grant expiry/revocation, self-approval denial, and `RENTAL_PASSPORT` re-share denial. Wired `authorizeEntityAction()` into `favoritesService.ts`, `offerService.ts`, `commissionService.ts`, and `bookingService.ts`.
+- **N02 Mutation Journal 5.0**: Deterministic memory-vs-disk merge (never lets stale disk overwrite newer memory), strict persisted record validation, and `flushMutationJournalToStorage()` recovery.
+- **N03 Pure Event Validation & 9-State Lifecycle**: `validateBridgeEventReplayProtection()` is now strictly pure with stream-scoped replay keys; added `validateEvent()`, `reserveEvent()`, `processEvent()`, `commitEvent()`, `acknowledgeEvent()`, commit-gated sequence advance, and `dispatchEventWithConsentCheck()` (blocks revoked/expired consent at dispatch).
+- **N04 Operation-Scoped Idempotency**: `AppStoreContext.tsx` now computes operation-scoped fingerprints (`operationType` + `targetEntityId` + normalized payload + `actor` + `workspace`), handles `NEW`/`IN_PROGRESS`/`REPLAY_COMMITTED`/`RETRYABLE_FAILURE`/`CONFLICT`/`EXPIRED`, warns when journal is memory-only, and uses Web Locks API when available.
+- **N05 Business E2E Rewrite**: Upgraded `tests/e2e/flows-i-to-o.spec.ts` with explicit classifications (`BUSINESS_E2E`, `INTEGRATION_E2E`, `PERSISTENCE_E2E`, `SMOKE_TEST`) and outcome assertions.
+- **N06 Service Worker & Build-Stamped Cache**: Removed extension-only caching from `public/sw.js`; enforces verified public prefixes, `Cache-Control` (`private`/`no-store` blocked), and destination/Content-Type checks; `vite.config.ts` stamps unique build-specific `__NESTRA_BUILD_ID__` into `dist/sw.js`.
+- **Verification**: **`251 / 251` unit tests PASS**, `tsc --noEmit` PASS, `vite build` PASS. CLI micro-benchmark: 500/2,000/10,000 listings filter+sort in `1.42ms`/`1.77ms`/`0.70ms`.
+
 ### Prompt 08 Additions & Hardening (Baseline `7b476f2`)
 - **Persisted Mutation Journal 4.0**: Added `src/services/mutationJournalService.ts` (actor+workspace-scoped, canonical FNV-1a payload fingerprint with zero raw sensitive payloads, retention cap `250` / 7d TTL, `NEW`/`REPLAY`/`CONFLICT`). Wired into both `commitDbState` and `commitDbStateDurable` in `AppStoreContext.tsx` alongside concurrent-safe rollback guard (`if (dbRevisionRef.current === prevRevision)`).
 - **Canonical Permission Matrix**: Added `src/services/permissionMatrixService.ts` covering 9 actions × 13 entity types with explicit `DEMO_LOCAL_SIMULATION` vs `SERVER_REQUIRED` boundary.

@@ -6,6 +6,7 @@ import type {
 import { calculateRoomTrueCost } from './costCalculatorService';
 
 import { validateRentalSelection } from './rentalSelectionService';
+import { authorizeEntityAction } from './permissionMatrixService';
 
 export interface CreateOfferInput {
   listingId: string;
@@ -218,6 +219,27 @@ export function respondRentalOffer(
       return { ok: false, error: 'Đề nghị không ở trạng thái có thể chấp nhận hoặc từ chối.' };
     }
     const lastRev = offer.revisions[offer.revisions.length - 1];
+    const isLastActor = Boolean(lastRev && lastRev.actorUserId === actor.id);
+    const decision = authorizeEntityAction(
+      { userId: actor.id, role: actor.role, organizationIds: actor.organizationIds || [] },
+      action === 'ACCEPT' ? 'APPROVE' : 'UPDATE',
+      {
+        entityType: 'OFFER',
+        ownerUserId: offer.renterUserId,
+        participantUserIds: [offer.renterUserId, offer.hostUserId],
+        organizationId: offer.organizationId,
+        isLastActor,
+      }
+    );
+    if (!decision.allowed && !isAdmin) {
+      return {
+        ok: false,
+        error:
+          decision.reasonCode === 'DENIED_SELF_APPROVAL'
+            ? 'Không thể tự chấp nhận mức giá do chính mình vừa đưa ra.'
+            : 'Bạn không có quyền phản hồi đề nghị này.',
+      };
+    }
     if (action === 'ACCEPT' && lastRev) {
       // A party cannot self-accept its own latest offer/counter
       if (lastRev.actorSide === 'RENTER' && isRenter && !isHost && !isAdmin) {

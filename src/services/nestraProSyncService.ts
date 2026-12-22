@@ -892,18 +892,39 @@ export function validateConsentRecord(
   return { ok: true };
 }
 
+export interface BridgeReplayState {
+  seenIdempotencyKeys: Set<string>;
+  lastSequenceByOrg: Map<string, number>;
+  reservedKeys?: Set<string>;
+  committedResults?: Map<string, { committedAt: string; resultRef: string }>;
+}
+
+/**
+ * Replay key strictly scoped by source, destination, organizationId, eventType stream, and idempotencyKey.
+ * Prevents cross-organization / cross-stream collisions.
+ */
+export function buildScopedReplayKey(event: Pick<NestraProBridgeEvent, 'source' | 'destination' | 'organizationId' | 'eventType' | 'idempotencyKey'>): string {
+  return `${event.source}:${event.destination}:${event.organizationId}:${event.eventType}:${event.idempotencyKey}`;
+}
+
+/**
+ * PURE validation (Prompt 09 — BATCH 07 / N03):
+ * NEVER mutates state.seenIdempotencyKeys or state.lastSequenceByOrg!
+ * Calling this repeatedly produces identical output with zero side effects.
+ */
 export function validateBridgeEventReplayProtection(
   event: NestraProBridgeEvent & { sequenceNumber?: number },
-  state: {
-    seenIdempotencyKeys: Set<string>;
-    lastSequenceByOrg: Map<string, number>;
+  state: Readonly<BridgeReplayState>
+): { ok: true; replayKey: string } | { ok: false; errorCode: 'DUPLICATE_EVENT_REPLAY' | 'OUT_OF_ORDER_SEQUENCE' | 'INVALID_FIELD_RANGE' | 'INVALID_ORGANIZATION_SCOPE'; message: string } {
+  if (!event.organizationId || !event.organizationId.trim()) {
+    return { ok: false, errorCode: 'INVALID_ORGANIZATION_SCOPE', message: 'Thiếu organizationId hợp lệ.' };
   }
-): { ok: true } | { ok: false; errorCode: 'DUPLICATE_EVENT_REPLAY' | 'OUT_OF_ORDER_SEQUENCE' | 'INVALID_FIELD_RANGE'; message: string } {
-  if (state.seenIdempotencyKeys.has(event.idempotencyKey)) {
+  const replayKey = buildScopedReplayKey(event);
+  if (state.seenIdempotencyKeys.has(replayKey) || state.seenIdempotencyKeys.has(event.idempotencyKey)) {
     return {
       ok: false,
       errorCode: 'DUPLICATE_EVENT_REPLAY',
-      message: 'Sự kiện trùng idempotencyKey (replay bị chặn).',
+      message: 'Sự kiện trùng khóa idempotency trong cùng stream (replay bị chặn).',
     };
   }
   if (event.sequenceNumber !== undefined) {
@@ -914,23 +935,22 @@ export function validateBridgeEventReplayProtection(
         message: 'sequenceNumber phải là số nguyên an toàn không âm (từ chối NaN/Infinity/số âm).',
       };
     }
-    const last = state.lastSequenceByOrg.get(event.organizationId) ?? -1;
+    const streamSeqKey = `${event.source}:${event.destination}:${event.organizationId}`;
+    const last = state.lastSequenceByOrg.get(streamSeqKey) ?? state.lastSequenceByOrg.get(event.organizationId) ?? -1;
     if (event.sequenceNumber <= last) {
       return {
         ok: false,
         errorCode: 'OUT_OF_ORDER_SEQUENCE',
-        message: 'Số thứ tự sự kiện nhỏ hơn hoặc bằng sự kiện đã xử lý.',
+        message: 'Số thứ tự sự kiện nhỏ hơn hoặc bằng sự kiện đã commit.',
       };
     }
-    state.lastSequenceByOrg.set(event.organizationId, event.sequenceNumber);
   }
-  state.seenIdempotencyKeys.add(event.idempotencyKey);
-  return { ok: true };
+  return { ok: true, replayKey };
 }
 
 // ==================================================
-// 5-STAGE EVENT PROCESSING LIFECYCLE (BATCH 20)
-// Validation alone NEVER marks an event processed/acknowledged.
+// 9-STATE EVENT PROCESSING LIFECYCLE (Prompt 09 — BATCH 07–08)
+// Sequence advances ONLY on commitEvent() after business processing succeeds!
 // ==================================================
 export const EVENT_PROCESSING_STAGES = [
   'VALIDATED',
@@ -942,10 +962,192 @@ export const EVENT_PROCESSING_STAGES = [
 
 export type EventProcessingStage = (typeof EVENT_PROCESSING_STAGES)[number];
 
+export const EVENT_LIFECYCLE_STATES = [
+  'RECEIVED',
+  'VALIDATED',
+  'RESERVED',
+  'PROCESSING',
+  'COMMITTED',
+  'ACKNOWLEDGED',
+  'RETRY_PENDING',
+  'FAILED',
+  'DEAD_LETTER',
+] as const;
+
+export type EventLifecycleState = (typeof EVENT_LIFECYCLE_STATES)[number];
+
 export function canAdvanceEventStage(from: EventProcessingStage, to: EventProcessingStage): boolean {
   const fromIdx = EVENT_PROCESSING_STAGES.indexOf(from);
   const toIdx = EVENT_PROCESSING_STAGES.indexOf(to);
   return fromIdx >= 0 && toIdx === fromIdx + 1;
+}
+
+export interface ManagedBridgeEventRecord {
+  event: NestraProBridgeEvent & { sequenceNumber?: number };
+  lifecycleState: EventLifecycleState;
+  replayKey: string;
+  attempts: number;
+  maxAttempts: number;
+  resultRef?: string;
+  lastErrorCode?: string;
+  lastErrorMessage?: string;
+  updatedAt: string;
+}
+
+export function validateEvent(
+  event: NestraProBridgeEvent & { sequenceNumber?: number },
+  replayState: Readonly<BridgeReplayState>,
+  nowIso: string = new Date().toISOString()
+): { ok: true; record: ManagedBridgeEventRecord } | { ok: false; errorCode: string; message: string } {
+  const envCheck = validateBridgeEventEnvelope(event);
+  if (!envCheck.ok) {
+    return { ok: false, errorCode: envCheck.errorCode || 'VALIDATION_FAILED', message: envCheck.errorMessage || 'Payload không hợp lệ.' };
+  }
+  const replayCheck = validateBridgeEventReplayProtection(event, replayState);
+  if (!replayCheck.ok) {
+    return { ok: false, errorCode: replayCheck.errorCode, message: replayCheck.message };
+  }
+  return {
+    ok: true,
+    record: {
+      event,
+      lifecycleState: 'VALIDATED',
+      replayKey: replayCheck.replayKey,
+      attempts: 0,
+      maxAttempts: NESTRA_PRO_RETRY_POLICY.maxAttempts,
+      updatedAt: nowIso,
+    },
+  };
+}
+
+export function reserveEvent(
+  record: ManagedBridgeEventRecord,
+  replayState: BridgeReplayState,
+  nowIso: string = new Date().toISOString()
+): { ok: true; record: ManagedBridgeEventRecord } | { ok: false; errorCode: string; message: string } {
+  if (record.lifecycleState !== 'VALIDATED' && record.lifecycleState !== 'RETRY_PENDING') {
+    return { ok: false, errorCode: 'INVALID_TRANSITION', message: `Không thể reserve từ trạng thái ${record.lifecycleState}.` };
+  }
+  if (replayState.seenIdempotencyKeys.has(record.replayKey)) {
+    return { ok: false, errorCode: 'ALREADY_COMMITTED', message: 'Sự kiện đã được commit trước đó.' };
+  }
+  const reserved = replayState.reservedKeys || new Set<string>();
+  if (reserved.has(record.replayKey)) {
+    return { ok: false, errorCode: 'CONCURRENT_RESERVATION', message: 'Sự kiện đang được xử lý bởi tiến trình khác.' };
+  }
+  reserved.add(record.replayKey);
+  replayState.reservedKeys = reserved;
+  return { ok: true, record: { ...record, lifecycleState: 'RESERVED', updatedAt: nowIso } };
+}
+
+export function processEvent(
+  record: ManagedBridgeEventRecord,
+  replayState: BridgeReplayState,
+  processor: () => { ok: true; resultRef: string } | { ok: false; errorCode: string; message: string },
+  nowIso: string = new Date().toISOString()
+): ManagedBridgeEventRecord {
+  if (record.lifecycleState !== 'RESERVED') {
+    return { ...record, lastErrorCode: 'INVALID_TRANSITION', lastErrorMessage: `Phải RESERVED trước khi xử lý (${record.lifecycleState}).`, updatedAt: nowIso };
+  }
+  const nextAttempts = record.attempts + 1;
+  const result = processor();
+  if (!result.ok) {
+    // Release reservation on failure and DO NOT advance sequence!
+    replayState.reservedKeys?.delete(record.replayKey);
+    const deadLetter = nextAttempts >= record.maxAttempts;
+    return {
+      ...record,
+      lifecycleState: deadLetter ? 'DEAD_LETTER' : 'RETRY_PENDING',
+      attempts: nextAttempts,
+      lastErrorCode: result.errorCode,
+      lastErrorMessage: result.message,
+      updatedAt: nowIso,
+    };
+  }
+  return {
+    ...record,
+    lifecycleState: 'PROCESSING',
+    attempts: nextAttempts,
+    resultRef: result.resultRef,
+    lastErrorCode: undefined,
+    lastErrorMessage: undefined,
+    updatedAt: nowIso,
+  };
+}
+
+export function commitEvent(
+  record: ManagedBridgeEventRecord,
+  replayState: BridgeReplayState,
+  nowIso: string = new Date().toISOString()
+): ManagedBridgeEventRecord {
+  if (record.lifecycleState === 'COMMITTED' || record.lifecycleState === 'ACKNOWLEDGED') {
+    return record; // Idempotent commit no-op
+  }
+  if (record.lifecycleState !== 'PROCESSING') {
+    return { ...record, lifecycleState: 'FAILED', lastErrorCode: 'INVALID_TRANSITION', updatedAt: nowIso };
+  }
+  // ONLY advance sequence & seenIdempotencyKeys here upon successful commit!
+  replayState.seenIdempotencyKeys.add(record.replayKey);
+  replayState.reservedKeys?.delete(record.replayKey);
+  if (record.event.sequenceNumber !== undefined) {
+    const streamSeqKey = `${record.event.source}:${record.event.destination}:${record.event.organizationId}`;
+    const prev = replayState.lastSequenceByOrg.get(streamSeqKey) ?? -1;
+    if (record.event.sequenceNumber > prev) {
+      replayState.lastSequenceByOrg.set(streamSeqKey, record.event.sequenceNumber);
+    }
+  }
+  const committedMap = replayState.committedResults || new Map<string, { committedAt: string; resultRef: string }>();
+  committedMap.set(record.replayKey, { committedAt: nowIso, resultRef: record.resultRef || record.event.eventId });
+  replayState.committedResults = committedMap;
+  return { ...record, lifecycleState: 'COMMITTED', updatedAt: nowIso };
+}
+
+export function acknowledgeEvent(
+  record: ManagedBridgeEventRecord,
+  options: { simulateAckFailure?: boolean; nowIso?: string } = {}
+): ManagedBridgeEventRecord {
+  const nowIso = options.nowIso || new Date().toISOString();
+  if (record.lifecycleState === 'ACKNOWLEDGED') return record;
+  if (record.lifecycleState !== 'COMMITTED') {
+    return { ...record, lastErrorCode: 'NOT_COMMITTED', lastErrorMessage: 'Chỉ acknowledge sau khi COMMITTED.', updatedAt: nowIso };
+  }
+  if (options.simulateAckFailure) {
+    // Stay COMMITTED so retry only retries ACK without re-running business processing!
+    return { ...record, lastErrorCode: 'ACK_FAILED_RETRYABLE', lastErrorMessage: 'Lỗi gửi ACK; sự kiện vẫn đã COMMITTED.', updatedAt: nowIso };
+  }
+  return { ...record, lifecycleState: 'ACKNOWLEDGED', lastErrorCode: undefined, lastErrorMessage: undefined, updatedAt: nowIso };
+}
+
+/**
+ * Dispatch-time ConsentRecord re-validation (Prompt 09 — BATCH 09):
+ * Blocks pending dispatch if consent was revoked or expired AFTER enqueue!
+ */
+export function dispatchEventWithConsentCheck(
+  item: NestraProOutboxItem,
+  consent: NestraProConsentRecord | null | undefined,
+  context: {
+    grantingUserId: string;
+    receivingOrganizationId: string;
+    purpose: string;
+    requestedFields: readonly string[];
+  },
+  options: { simulateFailure?: boolean; nowMs?: number } = {}
+): NestraProOutboxItem {
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const consentCheck = validateConsentRecord(consent, context, nowMs);
+  if (!consentCheck.ok) {
+    return {
+      ...item,
+      status: 'REJECTED',
+      attempts: item.attempts + 1,
+      lastErrorCode: consentCheck.errorCode,
+      lastErrorMessage: consentCheck.message,
+      deadLettered: true,
+      updatedAt: nowIso,
+    };
+  }
+  return simulateOutboxDispatch(item, { simulateFailure: options.simulateFailure, nowIso });
 }
 
 /**

@@ -8,9 +8,10 @@ export default defineConfig(() => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8')) as { version: string };
   const commitSha = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || 'local').slice(0, 7);
   const buildTime = new Date().toISOString();
+  const buildStamp = buildTime.replace(/[-:TZ.]/g, '').slice(0, 14);
   const buildMeta = {
     version: pkg.version,
-    buildId: `${pkg.version}-${commitSha}-${buildTime.slice(0, 10)}`,
+    buildId: `${pkg.version}-${commitSha}-${buildStamp}`,
     commitSha,
     buildTime,
     dataMode: (process.env.VITE_DATA_MODE || 'DEMO_LOCAL').toUpperCase(),
@@ -38,6 +39,12 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          // Stamp unique build-specific cache version into dist/sw.js (deployment A -> B safety)
+          const distSw = path.resolve(distDir, 'sw.js');
+          if (fs.existsSync(distSw)) {
+            const rawSw = fs.readFileSync(distSw, 'utf8');
+            fs.writeFileSync(distSw, rawSw.replace(/__NESTRA_BUILD_ID__/g, buildMeta.buildId), 'utf8');
           }
         },
       },

@@ -9,6 +9,7 @@ import type {
   UnifiedDatabaseState,
 } from '../types/domain';
 import { canAccessOrganization, hasPermission } from './authService';
+import { authorizeEntityAction } from './permissionMatrixService';
 
 export interface CommissionCalculationResult {
   eligibleBaseAmount: number;
@@ -280,6 +281,24 @@ export function approveCommission(
   const broker = (state.brokerProfiles || []).find((b) => b.id === com.brokerId);
   if (broker?.userId === actor.id || actor.brokerId === com.brokerId) {
     return { ok: false, error: 'Môi giới không được tự phê duyệt hoa hồng của chính mình.' };
+  }
+  const perm = authorizeEntityAction(
+    { userId: actor.id, role: actor.role, organizationIds: actor.organizationIds || [] },
+    'APPROVE',
+    {
+      entityType: 'COMMISSION_STATEMENT',
+      ownerUserId: broker?.userId,
+      organizationId: com.organizationId,
+    }
+  );
+  if (!perm.allowed) {
+    return {
+      ok: false,
+      error:
+        perm.reasonCode === 'DENIED_SELF_APPROVAL'
+          ? 'Môi giới không được tự phê duyệt hoa hồng của chính mình.'
+          : 'Bạn không có quyền phê duyệt hoa hồng này.',
+    };
   }
   if (!hasPermission(actor, 'commission:approve') || !canAccessOrganization(actor, com.organizationId)) {
     return { ok: false, error: 'Bạn không có quyền phê duyệt hoa hồng này.' };

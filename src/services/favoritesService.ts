@@ -1,4 +1,5 @@
 import type { MarketplaceListingView, UnifiedDatabaseState, UserCollection } from '../types/domain';
+import { authorizeEntityAction } from './permissionMatrixService';
 
 export const DEFAULT_USER_COLLECTION_NAMES = [
   'Phòng yêu thích',
@@ -83,8 +84,14 @@ export function renameUserCollection(
 ): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
   const clean = newName.trim();
   if (!clean) return { ok: false, error: 'Tên danh sách không được để trống.' };
-  const target = (state.userCollections || []).find((c) => c.id === collectionId && c.userId === userId);
+  const target = (state.userCollections || []).find((c) => c.id === collectionId);
   if (!target) return { ok: false, error: 'Không tìm thấy danh sách của bạn.' };
+  const auth = authorizeEntityAction(
+    { userId, role: 'seeker', organizationIds: [] },
+    'UPDATE',
+    { entityType: 'FAVORITE', ownerUserId: target.userId }
+  );
+  if (!auth.allowed) return { ok: false, error: 'Bạn không có quyền đổi tên danh sách này.' };
   return {
     ok: true,
     nextState: {
@@ -102,8 +109,14 @@ export function deleteUserCollection(
   userId: string,
   collectionId: string
 ): { ok: true; nextState: UnifiedDatabaseState } | { ok: false; error: string } {
-  const target = (state.userCollections || []).find((c) => c.id === collectionId && c.userId === userId);
+  const target = (state.userCollections || []).find((c) => c.id === collectionId);
   if (!target) return { ok: false, error: 'Không tìm thấy danh sách.' };
+  const auth = authorizeEntityAction(
+    { userId, role: 'seeker', organizationIds: [] },
+    'DELETE',
+    { entityType: 'FAVORITE', ownerUserId: target.userId }
+  );
+  if (!auth.allowed) return { ok: false, error: 'Bạn không có quyền xóa danh sách này.' };
   if (target.isDefault) return { ok: false, error: 'Không thể xóa danh sách mặc định.' };
   return {
     ok: true,

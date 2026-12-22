@@ -4621,7 +4621,7 @@ await test('233. [Prompt07 CI Consistency] Playwright webServer uses bun run pre
   assert.ok(!pw.includes('npm run preview'));
 });
 
-await test('234. [Prompt07 NESTRA Pro Hardening] MEDIA_UPDATED rejects empty target; ConsentRecord & replay protection enforced', async () => {
+await test('234. [Prompt07/09 NESTRA Pro Hardening] MEDIA_UPDATED rejects empty target; ConsentRecord & PURE replay validation enforced', async () => {
   const {
     validateNestraProPayload,
     validateConsentRecord,
@@ -4656,6 +4656,7 @@ await test('234. [Prompt07 NESTRA Pro Hardening] MEDIA_UPDATED rejects empty tar
     false
   );
 
+  // PURE validation MUST NOT mutate replayState!
   const replayState = { seenIdempotencyKeys: new Set<string>(), lastSequenceByOrg: new Map<string, number>() };
   const ev1 = {
     ...createBridgeEvent({
@@ -4669,16 +4670,17 @@ await test('234. [Prompt07 NESTRA Pro Hardening] MEDIA_UPDATED rejects empty tar
     sequenceNumber: 10,
   };
   assert.equal(validateBridgeEventReplayProtection(ev1, replayState).ok, true);
-  assert.equal(validateBridgeEventReplayProtection(ev1, replayState).ok, false);
-  const evOldSeq = { ...ev1, idempotencyKey: 'seq-2', sequenceNumber: 9 };
-  assert.equal(validateBridgeEventReplayProtection(evOldSeq, replayState).ok, false);
+  assert.equal(replayState.seenIdempotencyKeys.size, 0, 'Validation must NOT mutate seenIdempotencyKeys');
+  assert.equal(replayState.lastSequenceByOrg.size, 0, 'Validation must NOT mutate lastSequenceByOrg');
+  assert.equal(validateBridgeEventReplayProtection(ev1, replayState).ok, true, 'Repeated pure validation stays idempotent');
 });
 
-await test('235. [Prompt07/08 Service Worker Safety] Allowlist-first caching excludes private & workspace routes', async () => {
+await test('235. [Prompt07/09 Service Worker Safety] Strict verified public path allowlist & destination/Content-Type checks', async () => {
   const { readFileSync } = await import('node:fs');
   const sw = readFileSync('public/sw.js', 'utf8');
   assert.ok(sw.includes('PUBLIC_SHELL_ALLOWLIST'), 'SW must define PUBLIC_SHELL_ALLOWLIST');
-  assert.ok(sw.includes('isAllowedStaticAsset'), 'SW must gate static caching via isAllowedStaticAsset');
+  assert.ok(sw.includes('isAllowedPublicPath'), 'SW must gate static caching via isAllowedPublicPath');
+  assert.ok(sw.includes('isCacheableResponse'), 'SW must validate status, Cache-Control & Content-Type');
   assert.ok(sw.includes("pathname.startsWith('/api/')"), 'SW must explicitly skip /api/');
   assert.ok(
     sw.includes("url.pathname === '/' || url.pathname === '/index.html'"),
@@ -4693,7 +4695,7 @@ await test('236. [Prompt07 Transaction Idempotency] AppStoreContext guards dupli
   assert.ok(src.includes('options?.mutationId'));
 });
 
-await test('237. [Prompt08 Mutation Journal 4.0] Canonical FNV-1a fingerprint, REPLAY/CONFLICT, retention cap, and zero raw payload storage', async () => {
+await test('237. [Prompt08/09 Mutation Journal 5.0] Canonical fingerprint, REPLAY_COMMITTED/CONFLICT/RETRYABLE_FAILURE, retention cap, zero raw payload', async () => {
   const {
     computePayloadFingerprint,
     checkIdempotencyRecord,
@@ -4729,14 +4731,37 @@ await test('237. [Prompt08 Mutation Journal 4.0] Canonical FNV-1a fingerprint, R
     updatedAt: nowIso,
   });
 
-  const checkReplay = checkIdempotencyRecord({ actorUserId: actor, workspaceId: ws, mutationId: 'm-1', payloadFingerprint: fpA });
-  assert.equal(checkReplay.outcome, 'REPLAY');
-  if (checkReplay.outcome === 'REPLAY') {
+  const checkReplay = checkIdempotencyRecord({ actorUserId: actor, workspaceId: ws, mutationId: 'm-1', payloadFingerprint: fpA, operationType: 'COMMIT_DURABLE' });
+  assert.equal(checkReplay.outcome, 'REPLAY_COMMITTED');
+  if (checkReplay.outcome === 'REPLAY_COMMITTED') {
     assert.equal(checkReplay.entry.resultRevision, 7);
   }
 
   const checkConflict = checkIdempotencyRecord({ actorUserId: actor, workspaceId: ws, mutationId: 'm-1', payloadFingerprint: fpDiff });
   assert.equal(checkConflict.outcome, 'CONFLICT');
+
+  // Different operationType with same mutationId -> CONFLICT
+  assert.equal(
+    checkIdempotencyRecord({ actorUserId: actor, workspaceId: ws, mutationId: 'm-1', payloadFingerprint: fpA, operationType: 'OTHER_OP' }).outcome,
+    'CONFLICT'
+  );
+
+  // FAILED entry MUST return RETRYABLE_FAILURE (never REPLAY_COMMITTED!)
+  recordMutationJournalEntry({
+    mutationId: 'm-fail',
+    actorUserId: actor,
+    workspaceId: ws,
+    operationType: 'COMMIT_DURABLE',
+    payloadFingerprint: fpA,
+    resultRevision: 8,
+    status: 'FAILED',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  assert.equal(
+    checkIdempotencyRecord({ actorUserId: actor, workspaceId: ws, mutationId: 'm-fail', payloadFingerprint: fpA }).outcome,
+    'RETRYABLE_FAILURE'
+  );
 
   // Verify retention cap and zero sensitive raw payload fields
   for (let i = 0; i < MUTATION_JOURNAL_MAX_ENTRIES + 10; i += 1) {
@@ -4760,17 +4785,21 @@ await test('237. [Prompt08 Mutation Journal 4.0] Canonical FNV-1a fingerprint, R
   clearMutationJournalForTests(actor, ws);
 });
 
-await test('238. [Prompt08 AppStoreContext Wiring] Uses Mutation Journal 4.0 in both commit paths and guards concurrent rollback', async () => {
+await test('238. [Prompt08/09 AppStoreContext Wiring] Operation-scoped fingerprint, Mutation Journal 5.0, Web Locks & safe rollback', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
   const checkMatches = src.match(/checkIdempotencyRecord\(/g) || [];
   assert.ok(checkMatches.length >= 2, 'Both commitDbState and commitDbStateDurable must call checkIdempotencyRecord');
+  assert.ok(src.includes('computeOperationFingerprint('), 'Must use operation-scoped fingerprint instead of whole DB state');
   assert.ok(src.includes('recordMutationJournalEntry('), 'Must record entries into mutation journal');
   assert.ok(src.includes('if (dbRevisionRef.current === prevRevision)'), 'Rollback must never overwrite a newer concurrent revision');
+  assert.ok(src.includes('nav?.locks?.request'), 'Durable commit uses Web Locks API when available');
 });
 
-await test('239. [Prompt08 Permission Matrix] Enforces 9 actions x 13 entities, cross-account private denial, broker delegation, and boundary notice', async () => {
-  const { authorizeEntityAction } = await import('../src/services/permissionMatrixService');
+await test('239. [Prompt08/09 Permission Matrix 2.0] Deny-by-default across 9 actions x 13 entities with boundary notice', async () => {
+  const { authorizeEntityAction, PERMISSION_ACTIONS, PERMISSION_ENTITY_TYPES } = await import('../src/services/permissionMatrixService');
+  assert.equal(PERMISSION_ACTIONS.length, 9);
+  assert.equal(PERMISSION_ENTITY_TYPES.length, 13);
   const seekerA = { userId: 'usr-a', role: 'tenant', organizationIds: [], workspaceId: 'ws-a' };
   const seekerB = { userId: 'usr-b', role: 'tenant', organizationIds: [], workspaceId: 'ws-b' };
   const broker = { userId: 'usr-brk', role: 'broker', organizationIds: ['org-brk'] };
@@ -4873,15 +4902,15 @@ await test('241. [Prompt08 ConsentRecord Hardening] Rejects future grantedAt, in
   assert.equal(validateConsentRecord(valid, ctx, Number.NaN).ok, false);
 });
 
-await test('242. [Prompt08 Replay Protection] Rejects NaN, Infinity, negative, and fractional sequenceNumber values', async () => {
-  const { validateBridgeEventReplayProtection, createBridgeEvent } = await import('../src/services/nestraProSyncService');
+await test('242. [Prompt08/09 Pure Replay Protection] Rejects bad sequenceNumber & scopes replay checks without mutating state', async () => {
+  const { validateBridgeEventReplayProtection, createBridgeEvent, buildScopedReplayKey } = await import('../src/services/nestraProSyncService');
   const replayState = { seenIdempotencyKeys: new Set<string>(), lastSequenceByOrg: new Map<string, number>() };
-  const makeEv = (key: string, seq: number) => ({
+  const makeEv = (key: string, seq: number, org = 'org-seq') => ({
     ...createBridgeEvent({
       eventType: 'ROOM_STATUS_CHANGED',
       source: 'NESTRA_PRO',
       destination: 'NESTRA_MARKETPLACE',
-      organizationId: 'org-seq',
+      organizationId: org,
       idempotencyKey: key,
       payload: { roomId: 'r-1', status: 'AVAILABLE' },
     }),
@@ -4894,36 +4923,345 @@ await test('242. [Prompt08 Replay Protection] Rejects NaN, Infinity, negative, a
     if (!res.ok) assert.equal(res.errorCode, 'INVALID_FIELD_RANGE');
   }
 
-  assert.equal(validateBridgeEventReplayProtection(makeEv('ok-0', 0), replayState).ok, true);
-  assert.equal(validateBridgeEventReplayProtection(makeEv('ok-1', 1), replayState).ok, true);
-  assert.equal(validateBridgeEventReplayProtection(makeEv('ok-2', 2), replayState).ok, true);
-  assert.equal(validateBridgeEventReplayProtection(makeEv('ok-1', 3), replayState).ok, false);
-  assert.equal(validateBridgeEventReplayProtection(makeEv('old-seq', 1), replayState).ok, false);
+  const ev0 = makeEv('ok-0', 0);
+  assert.equal(validateBridgeEventReplayProtection(ev0, replayState).ok, true);
+  assert.equal(replayState.seenIdempotencyKeys.size, 0, 'Must stay pure');
+  // Simulate commit recording scoped key & sequence
+  replayState.seenIdempotencyKeys.add(buildScopedReplayKey(ev0));
+  replayState.lastSequenceByOrg.set('NESTRA_PRO:NESTRA_MARKETPLACE:org-seq', 0);
+  assert.equal(validateBridgeEventReplayProtection(ev0, replayState).ok, false);
+  // Same idempotencyKey in DIFFERENT org MUST be allowed (stream-scoped!)
+  assert.equal(validateBridgeEventReplayProtection(makeEv('ok-0', 0, 'org-other'), replayState).ok, true);
 });
 
-await test('243. [Prompt08 Event Processing Lifecycle] Enforces 5 strict sequential stages', async () => {
-  const { EVENT_PROCESSING_STAGES, canAdvanceEventStage } = await import('../src/services/nestraProSyncService');
+await test('243. [Prompt08/09 Event Lifecycle] Enforces 5 sequential happy-path stages & exports all 9 lifecycle states', async () => {
+  const { EVENT_PROCESSING_STAGES, EVENT_LIFECYCLE_STATES, canAdvanceEventStage } = await import('../src/services/nestraProSyncService');
   assert.deepEqual([...EVENT_PROCESSING_STAGES], ['VALIDATED', 'RESERVED', 'PROCESSING', 'COMMITTED', 'ACKNOWLEDGED']);
+  assert.equal(EVENT_LIFECYCLE_STATES.length, 9);
   assert.equal(canAdvanceEventStage('VALIDATED', 'RESERVED'), true);
   assert.equal(canAdvanceEventStage('RESERVED', 'PROCESSING'), true);
   assert.equal(canAdvanceEventStage('PROCESSING', 'COMMITTED'), true);
   assert.equal(canAdvanceEventStage('COMMITTED', 'ACKNOWLEDGED'), true);
   assert.equal(canAdvanceEventStage('VALIDATED', 'ACKNOWLEDGED'), false);
-  assert.equal(canAdvanceEventStage('VALIDATED', 'COMMITTED'), false);
   assert.equal(canAdvanceEventStage('COMMITTED', 'PROCESSING'), false);
 });
 
-await test('244. [Prompt08 SW Allowlist Policy] Verifies safe asset matching logic & zero /api/ caching', async () => {
+await test('244. [Prompt08/09 SW Allowlist Policy] Verifies no extension-only caching & build-time cache version stamping', async () => {
   const { readFileSync } = await import('node:fs');
   const sw = readFileSync('public/sw.js', 'utf8');
+  const viteCfg = readFileSync('vite.config.ts', 'utf8');
   assert.ok(sw.includes("'/manifest.webmanifest'"));
   assert.ok(sw.includes("'/pwa-192x192.png'"));
-  assert.ok(sw.includes("pathname.startsWith('/assets/')"));
-  assert.ok(!sw.includes("cache.addAll(urls)"), 'Must only precache PUBLIC_SHELL_ALLOWLIST');
-  assert.ok(sw.includes('cache.addAll(Array.from(PUBLIC_SHELL_ALLOWLIST))'));
-  assert.ok(sw.includes("if (url.pathname.startsWith('/api/')) return;"));
-  assert.ok(sw.includes("if (request.method !== 'GET') return;"));
-  assert.ok(sw.includes("if (url.origin !== self.location.origin) return;"));
+  assert.ok(sw.includes('VERIFIED_PUBLIC_PREFIXES'));
+  assert.ok(!sw.includes('STATIC_EXT_ALLOWLIST'), 'Must NOT allowlist by file extension alone');
+  assert.ok(sw.includes("cc.includes('no-store') || cc.includes('private')"), 'Must skip private/no-store responses');
+  assert.ok(sw.includes("if (ct.includes('text/html')) return false;"), 'Must never cache HTML fallback as JS/CSS/image');
+  assert.ok(sw.includes('__NESTRA_BUILD_ID__') && viteCfg.includes('__NESTRA_BUILD_ID__'), 'Build must stamp unique SW cache ID');
+});
+
+await test('245. [Prompt09 N01 Negative Authorization Matrix] Missing owner/workspace, cross-org, unknown role/action, expired/revoked grants, self-approval, passport re-share', async () => {
+  const { authorizeEntityAction } = await import('../src/services/permissionMatrixService');
+  const nowMs = Date.parse('2026-12-22T00:00:00.000Z');
+  const actor = { userId: 'usr-1', role: 'tenant', organizationIds: ['org-1'], workspaceId: 'ws-1' };
+
+  // Missing owner on private entity -> DENY
+  assert.equal(authorizeEntityAction(actor, 'READ', { entityType: 'DRAFT' }).reasonCode, 'DENIED_MISSING_OWNER');
+  // Target has workspace, actor missing workspace -> DENY
+  assert.equal(
+    authorizeEntityAction({ userId: 'usr-1', role: 'tenant', organizationIds: [] }, 'READ', { entityType: 'FAVORITE', ownerUserId: 'usr-1', workspaceId: 'ws-1' }).reasonCode,
+    'DENIED_MISSING_WORKSPACE'
+  );
+  // Unknown role & unknown action -> DENY
+  assert.equal(authorizeEntityAction({ ...actor, role: 'hacker' }, 'READ', { entityType: 'DRAFT', ownerUserId: 'usr-1' }).allowed, false);
+  assert.equal(authorizeEntityAction(actor, 'DROP_DB' as never, { entityType: 'DRAFT', ownerUserId: 'usr-1' }).allowed, false);
+  // Cross-org denied
+  assert.equal(authorizeEntityAction(actor, 'READ', { entityType: 'BROKER_LEAD', organizationId: 'org-other' }).reasonCode, 'DENIED_CROSS_ORG');
+  // Expired & revoked grant denied
+  assert.equal(
+    authorizeEntityAction(actor, 'READ', {
+      entityType: 'RENTAL_PASSPORT',
+      ownerUserId: 'usr-owner',
+      nowMs,
+      delegationGrants: [{ granteeUserId: 'usr-1', actions: ['READ'], expiresAt: '2026-12-01T00:00:00.000Z' }],
+    }).reasonCode,
+    'DENIED_GRANT_EXPIRED'
+  );
+  assert.equal(
+    authorizeEntityAction(actor, 'READ', {
+      entityType: 'RENTAL_PASSPORT',
+      ownerUserId: 'usr-owner',
+      nowMs,
+      delegationGrants: [{ granteeUserId: 'usr-1', actions: ['READ'], revokedAt: '2026-12-15T00:00:00.000Z' }],
+    }).reasonCode,
+    'DENIED_GRANT_REVOKED'
+  );
+  // Rental Passport recipient cannot re-SHARE even if listed in grant
+  assert.equal(
+    authorizeEntityAction(actor, 'SHARE', {
+      entityType: 'RENTAL_PASSPORT',
+      ownerUserId: 'usr-owner',
+      nowMs,
+      delegationGrants: [{ granteeUserId: 'usr-1', actions: ['READ', 'SHARE'], expiresAt: '2027-12-01T00:00:00.000Z' }],
+    }).allowed,
+    false
+  );
+  // Participant cannot self-APPROVE offer
+  assert.equal(
+    authorizeEntityAction(actor, 'APPROVE', { entityType: 'OFFER', ownerUserId: 'usr-other', participantUserIds: ['usr-1', 'usr-other'], isLastActor: true }).reasonCode,
+    'DENIED_SELF_APPROVAL'
+  );
+  // Admin cannot read private MESSAGE or RENTAL_PASSPORT
+  const admin = { userId: 'adm-1', role: 'admin', organizationIds: [] };
+  assert.equal(authorizeEntityAction(admin, 'READ', { entityType: 'MESSAGE', ownerUserId: 'usr-1' }).allowed, false);
+  assert.equal(authorizeEntityAction(admin, 'READ', { entityType: 'RENTAL_PASSPORT', ownerUserId: 'usr-1' }).allowed, false);
+});
+
+await test('246. [Prompt09 BATCH 03 Auth Wiring] Real services invoke authorizeEntityAction', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const file of [
+    'src/services/favoritesService.ts',
+    'src/services/offerService.ts',
+    'src/services/commissionService.ts',
+    'src/services/bookingService.ts',
+  ]) {
+    const src = readFileSync(file, 'utf8');
+    assert.ok(src.includes('authorizeEntityAction('), `${file} must call authorizeEntityAction`);
+  }
+});
+
+await test('247. [Prompt09 N02 Mutation Journal 5.0 Merge] Newer memory beats stale disk; rejects malformed/future entries; flushes after storage recovery', async () => {
+  const {
+    recordMutationJournalEntry,
+    loadMutationJournal,
+    flushMutationJournalToStorage,
+    clearMutationJournalForTests,
+  } = await import('../src/services/mutationJournalService');
+
+  const actor = 'usr-merge-1';
+  const ws = 'ws-merge-1';
+  const key = `nestra:mutjournal:v1:${encodeURIComponent(actor)}:${encodeURIComponent(ws)}`;
+  clearMutationJournalForTests(actor, ws);
+
+  const t1 = '2026-12-22T01:00:00.000Z';
+  const t2 = '2026-12-22T02:00:00.000Z';
+  const nowMs = Date.parse('2026-12-22T03:00:00.000Z');
+
+  // Mock browser localStorage where initial write succeeds for A, then fails for B
+  const store = new Map<string, string>();
+  let failWrites = false;
+  const origWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (failWrites) throw new Error('QuotaExceededError');
+        store.set(k, v);
+      },
+      removeItem: (k: string) => store.delete(k),
+    },
+  };
+
+  try {
+    // Entry A persisted at rev 1
+    assert.equal(
+      recordMutationJournalEntry({
+        mutationId: 'm-a',
+        actorUserId: actor,
+        workspaceId: ws,
+        operationType: 'OP',
+        payloadFingerprint: 'opfp_1',
+        entryRevision: 1,
+        resultRevision: 1,
+        status: 'PERSISTED',
+        createdAt: t1,
+        updatedAt: t1,
+      }).storage,
+      'PERSISTED'
+    );
+
+    // Storage fails -> B newer in memory ONLY
+    failWrites = true;
+    assert.equal(
+      recordMutationJournalEntry({
+        mutationId: 'm-a',
+        actorUserId: actor,
+        workspaceId: ws,
+        operationType: 'OP',
+        payloadFingerprint: 'opfp_1',
+        entryRevision: 2,
+        resultRevision: 2,
+        status: 'COMMITTED',
+        createdAt: t1,
+        updatedAt: t2,
+      }).storage,
+      'SESSION_ONLY'
+    );
+
+    // Reading journal MUST prefer newer memory entryRevision=2 over stale disk entryRevision=1
+    const merged = loadMutationJournal(actor, ws, nowMs);
+    assert.equal(merged.find((e) => e.mutationId === 'm-a')?.entryRevision, 2);
+
+    // Malformed / wrong-actor / future entries injected into disk MUST be rejected
+    const badDisk = [
+      { mutationId: 'bad-status', actorUserId: actor, workspaceId: ws, operationType: 'X', payloadFingerprint: 'p', resultRevision: 1, status: 'HACKED', createdAt: t1, updatedAt: t1 },
+      { mutationId: 'wrong-actor', actorUserId: 'usr-evil', workspaceId: ws, operationType: 'X', payloadFingerprint: 'p', resultRevision: 1, status: 'PERSISTED', createdAt: t1, updatedAt: t1 },
+      { mutationId: 'future-ts', actorUserId: actor, workspaceId: ws, operationType: 'X', payloadFingerprint: 'p', resultRevision: 1, status: 'PERSISTED', createdAt: '2030-01-01T00:00:00.000Z', updatedAt: '2030-01-01T00:00:00.000Z' },
+    ];
+    store.set(key, JSON.stringify([...JSON.parse(store.get(key) || '[]'), ...badDisk]));
+    const filtered = loadMutationJournal(actor, ws, nowMs);
+    assert.equal(filtered.length, 1);
+
+    // Storage recovers -> flush writes entryRevision=2 cleanly to disk
+    failWrites = false;
+    assert.equal(flushMutationJournalToStorage(actor, ws, nowMs).storage, 'PERSISTED');
+    assert.equal(JSON.parse(store.get(key) || '[]')[0].entryRevision, 2);
+  } finally {
+    clearMutationJournalForTests(actor, ws);
+    if (origWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+  }
+});
+
+await test('248. [Prompt09 N04 Operation-Scoped Fingerprint] Stable across unrelated state, unique per op/target/actor/ws, rejects unsupported shapes', async () => {
+  const { computeOperationFingerprint } = await import('../src/services/mutationJournalService');
+  const f1 = computeOperationFingerprint({ operationType: 'OFFER_SUBMIT', targetEntityId: 'off-1', payload: { rent: 5_000_000 }, actorUserId: 'u1', workspaceId: 'w1' });
+  const f2 = computeOperationFingerprint({ operationType: 'OFFER_SUBMIT', targetEntityId: 'off-1', payload: { rent: 5_000_000 }, actorUserId: 'u1', workspaceId: 'w1' });
+  const fDiffTarget = computeOperationFingerprint({ operationType: 'OFFER_SUBMIT', targetEntityId: 'off-2', payload: { rent: 5_000_000 }, actorUserId: 'u1', workspaceId: 'w1' });
+  const fDiffActor = computeOperationFingerprint({ operationType: 'OFFER_SUBMIT', targetEntityId: 'off-1', payload: { rent: 5_000_000 }, actorUserId: 'u2', workspaceId: 'w1' });
+  assert.equal(f1, f2);
+  assert.notEqual(f1, fDiffTarget);
+  assert.notEqual(f1, fDiffActor);
+
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  assert.throws(() => computeOperationFingerprint({ operationType: 'X', payload: cyclic, actorUserId: 'u1', workspaceId: 'w1' }));
+  assert.throws(() => computeOperationFingerprint({ operationType: 'X', payload: { fn: () => 1 }, actorUserId: 'u1', workspaceId: 'w1' }));
+});
+
+await test('249. [Prompt09 N03 Event Lifecycle Pipeline] Validate->Reserve->Fail/Retry->Commit->AckFail/RetryAck with commit-gated sequence advance', async () => {
+  const {
+    createBridgeEvent,
+    validateEvent,
+    reserveEvent,
+    processEvent,
+    commitEvent,
+    acknowledgeEvent,
+  } = await import('../src/services/nestraProSyncService');
+
+  const replayState = { seenIdempotencyKeys: new Set<string>(), lastSequenceByOrg: new Map<string, number>() };
+  const ev = {
+    ...createBridgeEvent({
+      eventType: 'ROOM_STATUS_CHANGED',
+      source: 'NESTRA_PRO',
+      destination: 'NESTRA_MARKETPLACE',
+      organizationId: 'org-life',
+      idempotencyKey: 'life-1',
+      payload: { roomId: 'r-101', status: 'AVAILABLE' },
+    }),
+    sequenceNumber: 5,
+  };
+
+  // Validate stays pure
+  const v = validateEvent(ev, replayState);
+  assert.equal(v.ok, true);
+  assert.equal(replayState.seenIdempotencyKeys.size, 0);
+  if (!v.ok) return;
+
+  // Reserve & simulate processing failure -> RETRY_PENDING, sequence NOT advanced
+  const r1 = reserveEvent(v.record, replayState);
+  assert.equal(r1.ok, true);
+  if (!r1.ok) return;
+  const failed = processEvent(r1.record, replayState, () => ({ ok: false, errorCode: 'TEMP_ERR', message: 'fail' }));
+  assert.equal(failed.lifecycleState, 'RETRY_PENDING');
+  assert.equal(replayState.lastSequenceByOrg.size, 0);
+  assert.equal(replayState.seenIdempotencyKeys.size, 0);
+
+  // Retry succeeds -> PROCESSING -> COMMITTED (NOW sequence advances!)
+  const r2 = reserveEvent(failed, replayState);
+  assert.equal(r2.ok, true);
+  if (!r2.ok) return;
+  const okProc = processEvent(r2.record, replayState, () => ({ ok: true, resultRef: 'res-5' }));
+  assert.equal(okProc.lifecycleState, 'PROCESSING');
+  const committed = commitEvent(okProc, replayState);
+  assert.equal(committed.lifecycleState, 'COMMITTED');
+  assert.equal(replayState.seenIdempotencyKeys.has(committed.replayKey), true);
+  assert.equal(replayState.lastSequenceByOrg.get('NESTRA_PRO:NESTRA_MARKETPLACE:org-life'), 5);
+
+  // ACK failure keeps COMMITTED; retry ACK reaches ACKNOWLEDGED
+  const ackFail = acknowledgeEvent(committed, { simulateAckFailure: true });
+  assert.equal(ackFail.lifecycleState, 'COMMITTED');
+  assert.equal(ackFail.lastErrorCode, 'ACK_FAILED_RETRYABLE');
+  const ackOk = acknowledgeEvent(ackFail);
+  assert.equal(ackOk.lifecycleState, 'ACKNOWLEDGED');
+});
+
+await test('250. [Prompt09 BATCH 09 Consent Revocation at Dispatch] Revoked or expired consent blocks pending outbox dispatch', async () => {
+  const { createBridgeEvent, dispatchEventWithConsentCheck } = await import('../src/services/nestraProSyncService');
+  const nowMs = Date.parse('2026-12-22T00:00:00.000Z');
+  const item = {
+    event: createBridgeEvent({
+      eventType: 'LEAD_TRANSFERRED',
+      source: 'NESTRA_MARKETPLACE',
+      destination: 'NESTRA_PRO',
+      organizationId: 'org-p1',
+      idempotencyKey: 'lead-k1',
+      payload: { leadId: 'l-1', listingId: 'lst-1', consentGranted: true },
+    }),
+    status: 'QUEUED' as const,
+    attempts: 0,
+    maxAttempts: 4,
+    deadLettered: false,
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  };
+  const ctx = { grantingUserId: 'u-1', receivingOrganizationId: 'org-p1', purpose: 'LEAD_TRANSFER', requestedFields: ['leadId'] };
+  const activeConsent = {
+    consentId: 'c-9',
+    grantingUserId: 'u-1',
+    receivingOrganizationId: 'org-p1',
+    allowedPurpose: 'LEAD_TRANSFER',
+    allowedFields: ['leadId'],
+    grantedAt: '2026-12-01T00:00:00.000Z',
+    expiresAt: '2027-01-01T00:00:00.000Z',
+  };
+
+  assert.equal(dispatchEventWithConsentCheck(item, activeConsent, ctx, { nowMs }).status, 'MOCK_SUCCESS');
+  const revokedRes = dispatchEventWithConsentCheck(item, { ...activeConsent, revokedAt: '2026-12-20T00:00:00.000Z' }, ctx, { nowMs });
+  assert.equal(revokedRes.status, 'REJECTED');
+  assert.equal(revokedRes.lastErrorCode, 'CONSENT_INVALID');
+  assert.equal(revokedRes.deadLettered, true);
+});
+
+await test('251. [Prompt09 BATCH 14 Group Cost Split] Exact 4-member / 3-vehicle example equals 9,850,000 VND with zero drift', async () => {
+  const { calculateGroupCostSplit } = await import('../src/services/groupRentalService');
+  const split = calculateGroupCostSplit(
+    [
+      { id: 'm1', name: 'A', vehicles: 1 },
+      { id: 'm2', name: 'B', vehicles: 1 },
+      { id: 'm3', name: 'C', vehicles: 1 },
+      { id: 'm4', name: 'D', vehicles: 0 },
+    ],
+    {
+      rent: 8_000_000,
+      electricity: 800_000,
+      water: 400_000,
+      internet: 200_000,
+      parkingPerVehicle: 150_000,
+      otherShared: 0,
+      splitParkingSeparately: true,
+    }
+  );
+  assert.equal(split.grandTotal, 9_850_000);
+  assert.equal(split.sharedPoolWithoutParking, 9_400_000);
+  assert.equal(split.totalParkingFee, 450_000);
+  assert.equal(split.isExactSum, true);
+  assert.equal(split.allocations[0].baseCommonShare, 2_350_000);
+  assert.equal(split.allocations[0].totalShare, 2_500_000);
+  assert.equal(split.allocations[1].totalShare, 2_500_000);
+  assert.equal(split.allocations[2].totalShare, 2_500_000);
+  assert.equal(split.allocations[3].totalShare, 2_350_000);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

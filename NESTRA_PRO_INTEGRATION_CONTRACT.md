@@ -31,3 +31,10 @@
 - **`validateBridgeEventReplayProtection`**: Từ chối `sequenceNumber` là `NaN`, `Infinity`, số âm, hoặc số thập phân (`INVALID_FIELD_RANGE`); chặn replay `idempotencyKey` và sự kiện sai thứ tự.
 - **Vòng đời xử lý sự kiện 5 giai đoạn (`EVENT_PROCESSING_STAGES`)**: `VALIDATED` → `RESERVED` → `PROCESSING` → `COMMITTED` → `ACKNOWLEDGED`. Ràng buộc chuyển bước tuần tự qua `canAdvanceEventStage(from, to)`; riêng bước validate không bao giờ tự đánh dấu sự kiện đã xử lý xong.
 
+## 5. Cập nhật Prompt 09 (Pure Validation, 9-State Lifecycle & Consent at Dispatch)
+
+- **`validateBridgeEventReplayProtection` thuần khiết (pure)**: Không bao giờ mutate `seenIdempotencyKeys` hoặc `lastSequenceByOrg`. Khóa replay được tách theo `source:destination:organizationId:eventType:idempotencyKey`.
+- **Pipeline 9 trạng thái (`EVENT_LIFECYCLE_STATES`)**: `validateEvent()` → `reserveEvent()` → `processEvent()` → `commitEvent()` → `acknowledgeEvent()`, hỗ trợ `RETRY_PENDING`, `FAILED`, `DEAD_LETTER`. Số thứ tự (`sequenceNumber`) CHỈ tăng tại `commitEvent()` sau khi xử lý nghiệp vụ thành công.
+- **`dispatchEventWithConsentCheck`**: Kiểm tra lại `ConsentRecord` ngay tại thời điểm dispatch; thu hồi hoặc hết hạn sau khi enqueue sẽ lập tức chặn gửi đi.
+
+

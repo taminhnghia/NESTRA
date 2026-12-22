@@ -8,6 +8,7 @@ import type {
 import { addNotification } from './notificationService';
 import { canBookRoomForViewing } from './availabilityService';
 import { canAccessOrganization, hasPermission } from './authService';
+import { authorizeEntityAction } from './permissionMatrixService';
 import { evaluateBookingDateTimeVN } from '../utils/vietnamTime';
 
 export const ACTIVE_APPOINTMENT_STATUSES: AppointmentStatus[] = [
@@ -325,13 +326,28 @@ export function transitionAppointmentStatus(
     (target.seekerUserId && target.seekerUserId === actor.id) ||
     (actor.phone && target.visitorPhone.replace(/\D/g, '') === actor.phone.replace(/\D/g, ''));
 
-  if (!isHostSide) {
-    if (!isBookingOwner || (nextStatus !== 'CANCELLED' && nextStatus !== 'RESCHEDULED')) {
-      return {
-        ok: false,
-        error: 'Bạn không có quyền thay đổi trạng thái lịch hẹn này.',
-      };
+  const apptAction =
+    nextStatus === 'CONFIRMED' || nextStatus === 'COMPLETED'
+      ? 'APPROVE'
+      : nextStatus === 'CANCELLED' || nextStatus === 'DECLINED'
+        ? 'REVOKE'
+        : 'UPDATE';
+  const perm = authorizeEntityAction(
+    { userId: actor.id, role: actor.role, organizationIds: actor.organizationIds || [] },
+    apptAction,
+    {
+      entityType: 'APPOINTMENT',
+      ownerUserId: target.seekerUserId,
+      participantUserIds: target.seekerUserId ? [target.seekerUserId] : [],
+      organizationId: target.organizationId,
+      isLastActor: apptAction === 'APPROVE' && target.seekerUserId === actor.id,
     }
+  );
+  if (!isHostSide && (!perm.allowed || !isBookingOwner || (nextStatus !== 'CANCELLED' && nextStatus !== 'RESCHEDULED'))) {
+    return {
+      ok: false,
+      error: 'Bạn không có quyền thay đổi trạng thái lịch hẹn này.',
+    };
   }
 
   let nextDate = target.date;

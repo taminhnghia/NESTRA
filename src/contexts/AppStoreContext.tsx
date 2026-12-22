@@ -10,7 +10,7 @@ import {
 import { loadCurrentUserId, saveCurrentUserId, type StorageBackend } from '../repositories/storageRepository';
 import {
   checkIdempotencyRecord,
-  computePayloadFingerprint,
+  computeOperationFingerprint,
   recordMutationJournalEntry,
 } from '../services/mutationJournalService';
 import type { AutoSearchAlert } from '../types/rental';
@@ -265,13 +265,25 @@ interface AppStoreContextValue {
   commitDbState: (
     nextState: UnifiedDatabaseState,
     toastMessage?: string,
-    options?: { expectedRevision?: number; mutationId?: string }
+    options?: {
+      expectedRevision?: number;
+      mutationId?: string;
+      operationType?: string;
+      targetEntityId?: string;
+      requestPayload?: unknown;
+    }
   ) => MutationResult;
   // Durable mutation helper: resolves PERSISTED only after storage flush succeeds, or rolls back on failure
   commitDbStateDurable: (
     nextState: UnifiedDatabaseState,
     toastMessage?: string,
-    options?: { expectedRevision?: number; mutationId?: string }
+    options?: {
+      expectedRevision?: number;
+      mutationId?: string;
+      operationType?: string;
+      targetEntityId?: string;
+      requestPayload?: unknown;
+    }
   ) => Promise<MutationResult>;
   lastMutation: MutationResult | null;
   // V1.6 Universal Workspace, Follow, Chat reuse, and Analytics
@@ -1260,12 +1272,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     (
       nextState: UnifiedDatabaseState,
       toastMessage?: string,
-      options?: { expectedRevision?: number; mutationId?: string }
+      options?: {
+        expectedRevision?: number;
+        mutationId?: string;
+        operationType?: string;
+        targetEntityId?: string;
+        requestPayload?: unknown;
+      }
     ): MutationResult => {
       const mutationId = options?.mutationId?.trim() || `mut-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
       const createdAt = new Date().toISOString();
       const actorId = currentUserId || 'anon';
       const wsId = activeWorkspaceId || 'default';
+      const opType = options?.operationType?.trim() || 'COMMIT_QUEUED';
       const baseMeta = {
         mutationId,
         actorUserId: actorId,
@@ -1273,16 +1292,40 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         expectedRevision: options?.expectedRevision,
         createdAt,
       };
-      const payloadFp = computePayloadFingerprint(nextState);
+      let payloadFp: string;
+      try {
+        // Operation-scoped fingerprint: NEVER hashes the whole DB state!
+        payloadFp = computeOperationFingerprint({
+          operationType: opType,
+          targetEntityId: options?.targetEntityId,
+          payload: options?.requestPayload !== undefined ? options.requestPayload : { label: toastMessage || '' },
+          actorUserId: actorId,
+          workspaceId: wsId,
+        });
+      } catch {
+        const badRes: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'VALIDATION_ERROR',
+          message: 'Cấu trúc payload giao dịch không được hỗ trợ (kiểu không hợp lệ hoặc vượt độ sâu).',
+          revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
+          persisted: false,
+        };
+        setLastMutation(badRes);
+        return badRes;
+      }
 
       if (options?.mutationId) {
         const idemp = checkIdempotencyRecord({
           actorUserId: actorId,
           workspaceId: wsId,
           mutationId,
+          operationType: opType,
           payloadFingerprint: payloadFp,
         });
-        if (idemp.outcome === 'REPLAY') {
+        if (idemp.outcome === 'REPLAY_COMMITTED') {
           const replayRes: MutationResult = {
             ...baseMeta,
             ok: true,
@@ -1294,6 +1337,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           };
           setLastMutation(replayRes);
           return replayRes;
+        }
+        if (idemp.outcome === 'IN_PROGRESS') {
+          const pendingRes: MutationResult = {
+            ...baseMeta,
+            ok: false,
+            status: 'CONFLICT',
+            errorCode: 'LOCKED',
+            message: 'Giao dịch cùng mã mutationId đang được xử lý.',
+            revision: dbRevisionRef.current,
+            resultRevision: dbRevisionRef.current,
+            persisted: false,
+          };
+          setLastMutation(pendingRes);
+          return pendingRes;
         }
         if (idemp.outcome === 'CONFLICT') {
           const conflictRes: MutationResult = {
@@ -1309,20 +1366,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           setLastMutation(conflictRes);
           return conflictRes;
         }
-        if (processedMutationIdsRef.current.has(mutationId)) {
-          const dupRes: MutationResult = {
-            ...baseMeta,
-            ok: false,
-            status: 'REJECTED',
-            errorCode: 'CONFLICT',
-            message: 'Thao tác bị trùng mã mutationId (đã được xử lý trước đó).',
-            revision: dbRevisionRef.current,
-            resultRevision: dbRevisionRef.current,
-            persisted: false,
-          };
-          setLastMutation(dupRes);
-          return dupRes;
-        }
+        // RETRYABLE_FAILURE & EXPIRED explicitly proceed to re-execute!
       }
 
       if (importLockRef.current) {
@@ -1383,11 +1427,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const first = processedMutationIdsRef.current.values().next().value;
         if (first) processedMutationIdsRef.current.delete(first);
       }
-      recordMutationJournalEntry({
+      const jRes = recordMutationJournalEntry({
         mutationId,
         actorUserId: actorId,
         workspaceId: wsId,
-        operationType: 'COMMIT_QUEUED',
+        operationType: opType,
+        targetEntityId: options?.targetEntityId,
         payloadFingerprint: payloadFp,
         resultRevision: nextRevision,
         status: 'COMMITTED',
@@ -1397,6 +1442,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dbLatestRef.current = nextState;
       setDb(nextState);
       if (toastMessage) showToast(toastMessage);
+      const warnings = ['Thay đổi đã xếp hàng lưu cục bộ (QUEUED); dùng commitDbStateDurable để đợi PERSISTED.'];
+      if (jRes.storage === 'SESSION_ONLY') {
+        warnings.push('Cảnh báo: Mutation Journal chỉ lưu tạm trên RAM (không durable).');
+      }
       const res: MutationResult = {
         ...baseMeta,
         ok: true,
@@ -1404,7 +1453,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         revision: nextRevision,
         resultRevision: nextRevision,
         persisted: false, // Honest: actual durable write executes via debounced persistDemoState effect
-        warnings: ['Thay đổi đã xếp hàng lưu cục bộ (QUEUED); dùng commitDbStateDurable để đợi PERSISTED.'],
+        warnings,
       };
       setLastMutation(res);
       return res;
@@ -1416,12 +1465,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     async (
       nextState: UnifiedDatabaseState,
       toastMessage?: string,
-      options?: { expectedRevision?: number; mutationId?: string }
+      options?: {
+        expectedRevision?: number;
+        mutationId?: string;
+        operationType?: string;
+        targetEntityId?: string;
+        requestPayload?: unknown;
+      }
     ): Promise<MutationResult> => {
       const mutationId = options?.mutationId?.trim() || `mutd-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
       const createdAt = new Date().toISOString();
       const actorId = currentUserId || 'anon';
       const wsId = activeWorkspaceId || 'default';
+      const opType = options?.operationType?.trim() || 'COMMIT_DURABLE';
       const baseMeta = {
         mutationId,
         actorUserId: actorId,
@@ -1429,16 +1485,39 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         expectedRevision: options?.expectedRevision,
         createdAt,
       };
-      const payloadFp = computePayloadFingerprint(nextState);
+      let payloadFp: string;
+      try {
+        payloadFp = computeOperationFingerprint({
+          operationType: opType,
+          targetEntityId: options?.targetEntityId,
+          payload: options?.requestPayload !== undefined ? options.requestPayload : { label: toastMessage || '' },
+          actorUserId: actorId,
+          workspaceId: wsId,
+        });
+      } catch {
+        const badRes: MutationResult = {
+          ...baseMeta,
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'VALIDATION_ERROR',
+          message: 'Cấu trúc payload giao dịch không được hỗ trợ.',
+          revision: dbRevisionRef.current,
+          resultRevision: dbRevisionRef.current,
+          persisted: false,
+        };
+        setLastMutation(badRes);
+        return badRes;
+      }
 
       if (options?.mutationId) {
         const idemp = checkIdempotencyRecord({
           actorUserId: actorId,
           workspaceId: wsId,
           mutationId,
+          operationType: opType,
           payloadFingerprint: payloadFp,
         });
-        if (idemp.outcome === 'REPLAY') {
+        if (idemp.outcome === 'REPLAY_COMMITTED') {
           const replayRes: MutationResult = {
             ...baseMeta,
             ok: true,
@@ -1450,6 +1529,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           };
           setLastMutation(replayRes);
           return replayRes;
+        }
+        if (idemp.outcome === 'IN_PROGRESS') {
+          const pendingRes: MutationResult = {
+            ...baseMeta,
+            ok: false,
+            status: 'CONFLICT',
+            errorCode: 'LOCKED',
+            message: 'Giao dịch bền vững cùng mã mutationId đang được xử lý.',
+            revision: dbRevisionRef.current,
+            resultRevision: dbRevisionRef.current,
+            persisted: false,
+          };
+          setLastMutation(pendingRes);
+          return pendingRes;
         }
         if (idemp.outcome === 'CONFLICT') {
           const conflictRes: MutationResult = {
@@ -1464,20 +1557,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           };
           setLastMutation(conflictRes);
           return conflictRes;
-        }
-        if (processedMutationIdsRef.current.has(mutationId)) {
-          const dupRes: MutationResult = {
-            ...baseMeta,
-            ok: false,
-            status: 'REJECTED',
-            errorCode: 'CONFLICT',
-            message: 'Thao tác bền vững bị trùng mã mutationId.',
-            revision: dbRevisionRef.current,
-            resultRevision: dbRevisionRef.current,
-            persisted: false,
-          };
-          setLastMutation(dupRes);
-          return dupRes;
         }
       }
 
@@ -1540,11 +1619,44 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         persisted: false,
       });
 
+      recordMutationJournalEntry({
+        mutationId,
+        actorUserId: actorId,
+        workspaceId: wsId,
+        operationType: opType,
+        targetEntityId: options?.targetEntityId,
+        payloadFingerprint: payloadFp,
+        resultRevision: nextRevision,
+        status: 'PENDING',
+        createdAt,
+        updatedAt: createdAt,
+      });
+
+      const runPersist = async (): Promise<StorageBackend> => {
+        const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: { request: <T>(name: string, fn: () => Promise<T>) => Promise<T> } }) : undefined;
+        if (nav?.locks?.request) {
+          return nav.locks.request(`nestra-db-write-${wsId}`, () => persistDemoState(nextState));
+        }
+        return persistDemoState(nextState);
+      };
+
       try {
-        const backend = await persistDemoState(nextState);
+        const backend = await runPersist();
         setStorageBackend(backend);
         if (backend === 'memory') {
-          // Storage unavailable — rollback? No, warn honestly that persistence is volatile
+          // Storage unavailable — honest warning that persistence is volatile (never claims durable!)
+          recordMutationJournalEntry({
+            mutationId,
+            actorUserId: actorId,
+            workspaceId: wsId,
+            operationType: opType,
+            targetEntityId: options?.targetEntityId,
+            payloadFingerprint: payloadFp,
+            resultRevision: nextRevision,
+            status: 'FAILED',
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
           dbRevisionRef.current = nextRevision;
           dbLatestRef.current = nextState;
           setDb(nextState);
@@ -1569,12 +1681,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           const first = processedMutationIdsRef.current.values().next().value;
           if (first) processedMutationIdsRef.current.delete(first);
         }
-        recordMutationJournalEntry({
+        const journalWrite = recordMutationJournalEntry({
           mutationId,
-          actorUserId: currentUserId || 'anon',
-          workspaceId: activeWorkspaceId || 'default',
-          operationType: 'COMMIT_DURABLE',
-          payloadFingerprint: computePayloadFingerprint(nextState),
+          actorUserId: actorId,
+          workspaceId: wsId,
+          operationType: opType,
+          targetEntityId: options?.targetEntityId,
+          payloadFingerprint: payloadFp,
           resultRevision: nextRevision,
           status: 'PERSISTED',
           createdAt,
@@ -1583,6 +1696,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dbLatestRef.current = nextState;
         setDb(nextState);
         if (toastMessage) showToast(toastMessage);
+        const warnings =
+          journalWrite.storage === 'SESSION_ONLY'
+            ? ['Cảnh báo phục hồi: dữ liệu nghiệp vụ đã lưu nhưng Mutation Journal chỉ nằm trên RAM (cần flush lại khi storage rảnh).']
+            : undefined;
         const persistedRes: MutationResult = {
           ...baseMeta,
           ok: true,
@@ -1590,10 +1707,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           revision: nextRevision,
           resultRevision: nextRevision,
           persisted: true,
+          ...(warnings ? { warnings } : {}),
         };
         setLastMutation(persistedRes);
         return persistedRes;
       } catch {
+        // Record FAILED so retries proceed cleanly (never replayed as success!)
+        recordMutationJournalEntry({
+          mutationId,
+          actorUserId: actorId,
+          workspaceId: wsId,
+          operationType: opType,
+          targetEntityId: options?.targetEntityId,
+          payloadFingerprint: payloadFp,
+          resultRevision: prevRevision,
+          status: 'FAILED',
+          createdAt,
+          updatedAt: new Date().toISOString(),
+        });
         // Safe rollback: NEVER overwrite a newer revision committed concurrently!
         if (dbRevisionRef.current === prevRevision) {
           dbLatestRef.current = prevSnapshot;

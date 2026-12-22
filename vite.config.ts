@@ -81,8 +81,11 @@ export default defineConfig(() => {
             if (id.includes('/lucide-react/')) {
               return 'vendor-icons';
             }
+            if (id.includes('/maplibre-gl/')) {
+              return 'vendor-maplibre';
+            }
             if (id.includes('/leaflet/')) {
-              return 'vendor-map';
+              return 'vendor-leaflet';
             }
             if (id.includes('/firebase/') || id.includes('/@firebase/')) {
               return 'vendor-firebase';

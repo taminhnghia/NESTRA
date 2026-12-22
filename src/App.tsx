@@ -787,7 +787,7 @@ function NestraShell() {
   const showMarketplaceFeed = route.name === 'home' || route.name === 'search' || route.name === 'compare';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F7FA] pb-16 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[#F7F6F2] pb-16 md:pb-0">
       <OfflineIndicator />
 
       <Header
@@ -807,7 +807,7 @@ function NestraShell() {
         onOpenDemoCenter={() => setDemoCenterOpen(true)}
       />
 
-      <div className="bg-[#102A43] text-[#E5F8F2] text-center text-[11px] font-medium px-3 py-1">
+      <div className="bg-[#123D35] text-[#E4EEE9] text-center text-[11px] font-medium px-3 py-1">
         {lang === 'en'
           ? 'Beta preview – Sample illustration data (no real transactions)'
           : 'Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)'}
@@ -817,14 +817,14 @@ function NestraShell() {
         <div key={loadState === 'READY' ? route.path : loadState} className="nestra-route-enter">
         {loadState === 'ERROR' ? (
           <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-4">
-            <h2 className="text-lg font-bold text-[#102A43]">
+            <h2 className="text-lg font-bold text-[#123D35]">
               {lang === 'en' ? 'Unable to load local demo data' : 'Không thể tải dữ liệu thử nghiệm'}
             </h2>
             <p className="text-sm text-slate-600">{loadError}</p>
             <button
               type="button"
               onClick={retryBootstrap}
-              className="px-5 py-2.5 rounded-xl bg-[#00A982] text-white text-sm font-semibold hover:bg-[#007F64] active:scale-95 transition cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-[#20A47B] text-white text-sm font-semibold hover:bg-[#167F5E] active:scale-95 transition cursor-pointer"
             >
               {lang === 'en' ? 'Try again' : 'Thử tải lại'}
             </button>
@@ -1236,7 +1236,7 @@ function NestraShell() {
             <section ref={listingsRef} id="danh-sach-phong" className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-10 pb-6 scroll-mt-16">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-5">
                 <div>
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#102A43] tracking-tight">
+                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#123D35] tracking-tight">
                     {myListingsOnly
                       ? t.feedMyListings
                       : searchFilter.provinceId
@@ -1245,7 +1245,7 @@ function NestraShell() {
                       ? t.feedSearchResults
                       : t.feedLatest}
                   </h2>
-                  <p className="mt-1 text-sm text-[#64748B] tabular-nums">
+                  <p className="mt-1 text-sm text-[#58666E] tabular-nums">
                     {t.feedSubtitle(searchOutput.totalCount, searchOutput.needsConfirmationItems.length)}
                   </p>
                 </div>
@@ -1254,9 +1254,9 @@ function NestraShell() {
                   <button
                     type="button"
                     onClick={() => navigatePath('/ban-do')}
-                    className="h-10 px-3.5 rounded-xl border border-[#E2E8F0] bg-white hover:border-[#00A982] text-sm font-medium text-[#102A43] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-10 px-3.5 rounded-xl border border-[#E2E0D8] bg-white hover:border-[#20A47B] text-sm font-medium text-[#123D35] inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <MapIcon className="w-4 h-4 text-[#00A982]" />
+                    <MapIcon className="w-4 h-4 text-[#20A47B]" />
                     {t.btnMap}
                   </button>
 
@@ -1265,8 +1265,8 @@ function NestraShell() {
                     onClick={() => setShowAdvancedFilters((p) => !p)}
                     className={`h-10 px-3.5 rounded-xl border text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer ${
                       showAdvancedFilters || hasActiveFilters
-                        ? 'border-[#00A982] bg-[#E5F8F2] text-[#007F64]'
-                        : 'border-[#E2E8F0] bg-white text-[#102A43]'
+                        ? 'border-[#20A47B] bg-[#E4EEE9] text-[#167F5E]'
+                        : 'border-[#E2E0D8] bg-white text-[#123D35]'
                     }`}
                   >
                     <SlidersHorizontal className="w-4 h-4" />
@@ -1277,7 +1277,7 @@ function NestraShell() {
                     value={searchFilter.sortBy || 'newest'}
                     onChange={(e) => applySearchAndScroll({ ...searchFilter, sortBy: e.target.value as SearchSortOption }, false)}
                     aria-label={lang === 'en' ? 'Sort results' : 'Sắp xếp kết quả'}
-                    className="h-10 px-3 rounded-xl border border-[#E2E8F0] bg-white text-sm font-medium text-[#102A43] cursor-pointer"
+                    className="h-10 px-3 rounded-xl border border-[#E2E0D8] bg-white text-sm font-medium text-[#123D35] cursor-pointer"
                   >
                     <option value="newest">{t.sortNewest}</option>
                     <option value="confirmed">{t.sortConfirmed}</option>
@@ -1290,7 +1290,7 @@ function NestraShell() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-4 flex-wrap pb-4 mb-6 border-b border-[#E2E8F0]">
+              <div className="flex items-center justify-between gap-4 flex-wrap pb-4 mb-6 border-b border-[#E2E0D8]">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   {CATEGORY_TABS.map((tab) => {
                     const active =
@@ -1308,7 +1308,7 @@ function NestraShell() {
                           )
                         }
                         className={`px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                          active ? 'bg-[#102A43] text-white' : 'bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#102A43]'
+                          active ? 'bg-[#123D35] text-white' : 'bg-white border border-[#E2E0D8] text-[#475569] hover:text-[#123D35]'
                         }`}
                       >
                         {t.categories[tab] || CATEGORY_LABELS[tab]}
@@ -1321,7 +1321,7 @@ function NestraShell() {
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="text-sm font-semibold text-[#FF6846] hover:underline inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="text-sm font-semibold text-[#D9644A] hover:underline inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     {t.clearFilters}
@@ -1330,14 +1330,14 @@ function NestraShell() {
               </div>
 
               {showAdvancedFilters && (
-                <div className="mb-8 p-5 bg-white border border-[#E2E8F0] rounded-2xl space-y-4 text-sm">
+                <div className="mb-8 p-5 bg-white border border-[#E2E0D8] rounded-2xl space-y-4 text-sm">
                   <div className="flex flex-wrap gap-4 items-center">
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={Boolean(searchFilter.verifiedOnly)}
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, verifiedOnly: e.target.checked || undefined }, false)}
-                        className="accent-[#00A982]"
+                        className="accent-[#20A47B]"
                       />
                       {t.filterVerified}
                     </label>
@@ -1346,7 +1346,7 @@ function NestraShell() {
                         type="checkbox"
                         checked={Boolean(searchFilter.availableOnly)}
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, availableOnly: e.target.checked || undefined }, false)}
-                        className="accent-[#00A982]"
+                        className="accent-[#20A47B]"
                       />
                       {t.filterAvailable}
                     </label>
@@ -1355,7 +1355,7 @@ function NestraShell() {
                         type="checkbox"
                         checked={Boolean(searchFilter.petAllowed)}
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, petAllowed: e.target.checked || undefined }, false)}
-                        className="accent-[#00A982]"
+                        className="accent-[#20A47B]"
                       />
                       {t.filterPet}
                     </label>
@@ -1364,13 +1364,13 @@ function NestraShell() {
                         type="checkbox"
                         checked={Boolean(searchFilter.onlyCompleteCostInfo)}
                         onChange={(e) => applySearchAndScroll({ ...searchFilter, onlyCompleteCostInfo: e.target.checked || undefined }, false)}
-                        className="accent-[#00A982]"
+                        className="accent-[#20A47B]"
                       />
                       {t.filterCompleteCost}
                     </label>
                   </div>
-                  <div className="pt-3 border-t border-[#E2E8F0]">
-                    <div className="text-xs font-medium text-[#64748B] mb-2">{t.filterAmenities}</div>
+                  <div className="pt-3 border-t border-[#E2E0D8]">
+                    <div className="text-xs font-medium text-[#58666E] mb-2">{t.filterAmenities}</div>
                     <div className="flex flex-wrap gap-2">
                       {QUICK_FILTER_AMENITIES.map((key) => {
                         const active = searchFilter.requiredAmenities?.includes(key);
@@ -1380,7 +1380,7 @@ function NestraShell() {
                             type="button"
                             onClick={() => toggleRequiredAmenity(key)}
                             className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
-                              active ? 'border-[#00A982] bg-[#E5F8F2] text-[#007F64]' : 'border-[#E2E8F0] bg-white text-[#475569]'
+                              active ? 'border-[#20A47B] bg-[#E4EEE9] text-[#167F5E]' : 'border-[#E2E0D8] bg-white text-[#475569]'
                             }`}
                           >
                             {getAmenityLabel(key, lang)}
@@ -1415,17 +1415,17 @@ function NestraShell() {
                   })}
                 </div>
               ) : (
-                <div className="py-16 px-6 bg-white border border-[#E2E8F0] rounded-2xl text-center">
-                  <h3 className="font-display text-lg font-semibold text-[#102A43]">
+                <div className="py-16 px-6 bg-white border border-[#E2E0D8] rounded-2xl text-center">
+                  <h3 className="font-display text-lg font-semibold text-[#123D35]">
                     {t.emptyTitle}
                   </h3>
-                  <p className="mt-2 text-sm text-[#64748B] max-w-md mx-auto">
+                  <p className="mt-2 text-sm text-[#58666E] max-w-md mx-auto">
                     {t.emptyDesc}
                   </p>
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="mt-6 h-10 px-5 rounded-xl bg-[#00A982] text-white text-sm font-semibold cursor-pointer"
+                    className="mt-6 h-10 px-5 rounded-xl bg-[#20A47B] text-white text-sm font-semibold cursor-pointer"
                   >
                     {t.emptyBtn}
                   </button>
@@ -1506,7 +1506,7 @@ function NestraShell() {
       </main>
 
       {/* Footer */}
-      <footer className="bg-[#102A43] text-white/80 mt-8">
+      <footer className="bg-[#123D35] text-white/80 mt-8">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           <div className="space-y-3">
             <BrandLogo variant="dark" label={brandName} />
@@ -1546,13 +1546,13 @@ function NestraShell() {
           <div>
             <h3 className="text-sm font-semibold text-white mb-3">{t.footerSupport}</h3>
             <ul className="space-y-2.5 text-sm">
-              <li className="flex items-center gap-2 tabular-nums"><Phone className="w-4 h-4 text-[#00A982] shrink-0" /><span>{db.brandSettings.hotline}</span></li>
-              <li className="flex items-center gap-2"><Mail className="w-4 h-4 text-[#00A982] shrink-0" /><span>{db.brandSettings.supportEmail}</span></li>
+              <li className="flex items-center gap-2 tabular-nums"><Phone className="w-4 h-4 text-[#20A47B] shrink-0" /><span>{db.brandSettings.hotline}</span></li>
+              <li className="flex items-center gap-2"><Mail className="w-4 h-4 text-[#20A47B] shrink-0" /><span>{db.brandSettings.supportEmail}</span></li>
               <li><button type="button" onClick={() => navigatePath('/huong-dan')} className="hover:text-white cursor-pointer">{t.footerGuideCenter}</button></li>
               <li><button type="button" onClick={() => navigatePath('/nhom-tim-nha')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Group Search & Split' : 'Nhóm tìm nhà & Chia tiền'}</button></li>
               <li><button type="button" onClick={() => navigatePath('/quyet-dinh-thue')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Decision Center' : 'Trung tâm quyết định'}</button></li>
               <li><button type="button" onClick={() => navigatePath('/ho-tro')} className="hover:text-white cursor-pointer">{lang === 'en' ? 'Support & Beta Feedback' : 'Hỗ trợ & Phản hồi Beta'}</button></li>
-              <li><button type="button" onClick={() => setPostModalOpen(true)} className="text-sm font-semibold text-[#FF6846] hover:text-white cursor-pointer">{t.footerFreePost}</button></li>
+              <li><button type="button" onClick={() => setPostModalOpen(true)} className="text-sm font-semibold text-[#D5B47C] hover:text-white cursor-pointer">{t.footerFreePost}</button></li>
             </ul>
           </div>
         </div>
@@ -1569,14 +1569,14 @@ function NestraShell() {
 
       {/* Floating Compare Bar */}
       {db.compareListingIds.length > 0 && (
-        <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-40 bg-[#102A43] text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-4 text-sm">
+        <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-40 bg-[#123D35] text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-4 text-sm">
           <span className="tabular-nums whitespace-nowrap">
             {t.compareLabel(db.compareListingIds.length)}
           </span>
           <button
             type="button"
             onClick={openCompareRoute}
-            className="h-8 px-3.5 rounded-lg bg-[#00A982] hover:bg-[#007F64] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="h-8 px-3.5 rounded-lg bg-[#20A47B] hover:bg-[#167F5E] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             {t.compareView}
           </button>
@@ -1632,7 +1632,7 @@ function NestraShell() {
       {swUpdateWorker && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl bg-[#102A43] text-white shadow-xl border border-white/10 p-4 space-y-2.5 text-xs"
+          className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl bg-[#123D35] text-white shadow-xl border border-white/10 p-4 space-y-2.5 text-xs"
         >
           <p className="font-semibold">
             {lang === 'en'
@@ -1656,7 +1656,7 @@ function NestraShell() {
               type="button"
               disabled={swUpdating}
               onClick={handleApplySwUpdate}
-              className="rounded-lg bg-[#00A982] hover:bg-[#007F64] disabled:opacity-60 px-3 py-1.5 font-semibold cursor-pointer"
+              className="rounded-lg bg-[#20A47B] hover:bg-[#167F5E] disabled:opacity-60 px-3 py-1.5 font-semibold cursor-pointer"
             >
               {swUpdating
                 ? lang === 'en' ? 'Updating...' : 'Đang cập nhật...'

@@ -21,7 +21,9 @@
 | Real payment / commercial activation | `DISABLED` | Requires explicit owner approval after legal/provider review. |
 | GitHub Actions CI run | `CI_RESULT_UNVERIFIED` | Sandbox has no `.git` directory or GitHub API access. |
 | Chromium Playwright E2E | `BROWSER_E2E=BLOCKED` | No Chromium binary available in sandbox. |
-| Unit & security regression tests | `UPDATED_BELOW` | Run `bun run test:unit` (covers Mega Prompt 14 tests `#284`–`#290`). |
+| Design System 2.0, Motion System & Hero/Search (Mega 15) | `SOURCE_IMPLEMENTED` | Forest Green `#123D35`, Emerald `#20A47B`, Champagne `#D5B47C`, Warm Ivory `#F7F6F2`, 10 motion primitives, 2-slide architectural hero, keyboard autocomplete, removable chips, 4-card Lifestyle Showcase. See `UI_UX_AUDIT_REPORT.md`. |
+| Smart Map 2.0 & P0 Gray Basemap Fix (Mega 15A) | `SOURCE_IMPLEMENTED` | OpenFreeMap + MapLibre GL JS primary (`vendor-maplibre`) + Leaflet OSM fallback (`vendor-leaflet`, no `{s}`), GeoJSON clustering, `ResizeObserver`, Nominatim non-autocomplete, CSP headers. Visual tile screenshot: `BROWSER_E2E=BLOCKED`. See `NESTRA_MAP_ARCHITECTURE.md`. |
+| Unit & security regression tests | `UPDATED_BELOW` | Run `bun run test:unit` (covers Mega 14 `#284`–`#290` and Mega 15/15A `#291`–`#296`). |
 
 ## 2. Immediate Owner Actions (Do NOT Share Secrets)
 1. Add `APP_BASE_URL=https://nestra.asia` and `SUPABASE_SECRET_KEY` to Vercel Production environment variables.

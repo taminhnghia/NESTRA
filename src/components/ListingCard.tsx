@@ -65,10 +65,10 @@ export function ListingCard({
       onClick={() => onSelect(listing)}
       onMouseEnter={() => onHover?.(listing.id)}
       onMouseLeave={() => onHover?.(null)}
-      className="group bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden flex flex-col cursor-pointer transition-all duration-300 ease-out hover:-translate-y-1 hover:border-[#00A982]/50 hover:shadow-xl hover:shadow-[#102A43]/10 active:scale-[0.99] focus-within:ring-2 focus-within:ring-[#00A982]"
+      className="group bg-white rounded-2xl border border-[#E2E0D8] overflow-hidden flex flex-col cursor-pointer transition-all duration-300 ease-out hover:-translate-y-1 hover:border-[#20A47B]/60 hover:shadow-xl hover:shadow-[#123D35]/10 active:scale-[0.99] focus-within:ring-2 focus-within:ring-[#20A47B]"
     >
       {/* 01. Photo gallery with swipe/cycle & badges */}
-      <div className="relative aspect-[4/3] w-full bg-[#EDF2F7] overflow-hidden shrink-0">
+      <div className="relative aspect-[4/3] w-full bg-[#ECE9E0] overflow-hidden shrink-0">
         {!imgFailed && currentImg ? (
           <>
             {!imgLoaded && (
@@ -91,8 +91,8 @@ export function ListingCard({
             />
           </>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-[#E5F8F2] text-[#102A43] px-4 text-center">
-            <Home className="w-8 h-8 mb-2 text-[#007F64]/70" aria-hidden="true" />
+          <div className="w-full h-full flex flex-col items-center justify-center bg-[#E4EEE9] text-[#123D35] px-4 text-center">
+            <Home className="w-8 h-8 mb-2 text-[#167F5E]/70" aria-hidden="true" />
             <span className="text-xs font-medium">{getLocalizedDistrict(listing.district, lang)}</span>
           </div>
         )}
@@ -100,13 +100,13 @@ export function ListingCard({
         {/* Top-left badges: Verification & Video */}
         <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
           {listing.verified && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#102A43]/90 text-white text-[11px] font-semibold">
-              <ShieldCheck className="w-3 h-3 text-[#00A982]" />
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#123D35]/92 text-white text-[11px] font-semibold">
+              <ShieldCheck className="w-3 h-3 text-[#D5B47C]" />
               {t.cardVerified}
             </span>
           )}
           {listing.hasVideoReview && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FF6846] text-white text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D9644A] text-white text-[11px] font-semibold">
               <Play className="w-3 h-3 fill-white" />
               {listing.videoDuration || (lang === 'en' ? 'Video' : 'Video ngắn')}
             </span>
@@ -124,7 +124,7 @@ export function ListingCard({
               }}
               aria-label={isCompared ? t.cardRemoveCompare : t.cardAddCompare}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
-                isCompared ? 'bg-[#00A982] text-white' : 'bg-white/95 hover:bg-white text-[#102A43]'
+                isCompared ? 'bg-[#20A47B] text-white' : 'bg-white/95 hover:bg-white text-[#123D35]'
               }`}
             >
               <Scale className="w-3.5 h-3.5" />
@@ -145,7 +145,7 @@ export function ListingCard({
           >
             <Heart
               className={`w-4 h-4 transition-colors ${heartPop ? 'nestra-heart-pop' : ''} ${
-                isSaved ? 'fill-[#FF6846] text-[#FF6846]' : 'text-[#102A43]'
+                isSaved ? 'fill-[#D9644A] text-[#D9644A]' : 'text-[#123D35]'
               }`}
             />
           </button>
@@ -167,7 +167,7 @@ export function ListingCard({
           </div>
           <div className="flex items-center gap-1.5">
             {aiMatchScore !== undefined && (
-              <span className="px-1.5 py-0.5 rounded bg-[#00A982] font-bold tabular-nums">
+              <span className="px-1.5 py-0.5 rounded bg-[#20A47B] font-bold tabular-nums">
                 {t.cardMatchScore(aiMatchScore)}
               </span>
             )}
@@ -189,13 +189,13 @@ export function ListingCard({
       <div className="p-4 flex flex-col flex-1 gap-2">
         {/* 08 & 09. Base rent + True estimated monthly cost */}
         <div className="flex items-baseline justify-between gap-2">
-          <div className="text-[17px] font-extrabold text-[#102A43] tabular-nums">
+          <div className="text-[17px] font-extrabold text-[#123D35] tabular-nums">
             {lang === 'en'
               ? `${new Intl.NumberFormat('en-US').format(listing.price)} VND/mo`
               : formatPricePerMonth(listing.price)}
           </div>
           {trueCost && (
-            <div className="text-[11px] text-[#64748B] text-right tabular-nums whitespace-nowrap">
+            <div className="text-[11px] text-[#58666E] text-right tabular-nums whitespace-nowrap">
               {trueCost.hasIncompleteInfo ? (
                 <span className="text-amber-700 font-medium">{t.cardIncompleteFees}</span>
               ) : (
@@ -212,7 +212,7 @@ export function ListingCard({
         </div>
 
         {/* 10. Title */}
-        <h3 className="text-[14.5px] leading-snug font-semibold text-[#0F172A] group-hover:text-[#007F64] transition-colors line-clamp-2 min-h-[2.5em]">
+        <h3 className="text-[14.5px] leading-snug font-semibold text-[#202C33] group-hover:text-[#167F5E] transition-colors line-clamp-2 min-h-[2.5em]">
           <button
             type="button"
             onClick={(e) => {
@@ -226,34 +226,34 @@ export function ListingCard({
         </h3>
 
         {/* 11. Address & 15. Distance (real Haversine only) */}
-        <div className="flex items-center gap-1 text-xs text-[#64748B] truncate">
-          <MapPin className="w-3.5 h-3.5 text-[#00A982] shrink-0" />
+        <div className="flex items-center gap-1 text-xs text-[#58666E] truncate">
+          <MapPin className="w-3.5 h-3.5 text-[#20A47B] shrink-0" />
           <span className="truncate">
             {getLocalizedDistrict(listing.district, lang)}, {getCityLabel(listing.city, lang, true)}
           </span>
-          {distText && <span className="text-[#007F64] font-medium shrink-0">· {distText}</span>}
+          {distText && <span className="text-[#167F5E] font-medium shrink-0">· {distText}</span>}
         </div>
 
-        {/* 12, 13, 14. Area, occupants & top amenities */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[#475569] tabular-nums">
+        {/* 12, 13, 14. Area, occupants & top amenities (unboxed dot-separated metadata) */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[#58666E] tabular-nums">
           <span>{getCategoryLabel(listing.category, lang)}</span>
           <span aria-hidden="true">·</span>
           <span>{listing.area} m²</span>
           <span aria-hidden="true">·</span>
           <span>{t.cardMaxOccupants(listing.maxOccupants)}</span>
           {listing.amenities.slice(0, 2).map((a) => (
-            <span key={a} className="text-[#64748B]">
+            <span key={a} className="text-[#58666E]">
               · {getAmenityLabel(a, lang)}
             </span>
           ))}
         </div>
 
         {/* 16, 17, 19. Verified review (if real), confirmation time & Book button */}
-        <div className="mt-auto pt-2.5 border-t border-[#F1F5F9] flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-[#64748B] min-w-0 truncate">
+        <div className="mt-auto pt-2.5 border-t border-[#ECE9E0] flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-[#58666E] min-w-0 truncate">
             {reviewAverage !== undefined && reviewCount ? (
-              <span className="inline-flex items-center gap-0.5 font-semibold text-[#102A43] tabular-nums shrink-0">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+              <span className="inline-flex items-center gap-0.5 font-semibold text-[#123D35] tabular-nums shrink-0">
+                <Star className="w-3.5 h-3.5 fill-[#D5B47C] text-[#D5B47C]" />
                 {reviewAverage.toFixed(1)} ({reviewCount})
               </span>
             ) : null}
@@ -266,7 +266,7 @@ export function ListingCard({
                 e.stopPropagation();
                 onBook(listing);
               }}
-              className="h-7 px-2.5 rounded-lg bg-[#E5F8F2] hover:bg-[#00A982] text-[#007F64] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+              className="h-7 px-2.5 rounded-lg bg-[#E4EEE9] hover:bg-[#123D35] text-[#123D35] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
             >
               <Calendar className="w-3 h-3" />
               {t.cardBookViewing}

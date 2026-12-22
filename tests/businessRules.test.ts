@@ -6419,6 +6419,175 @@ await test('290. [Mega 14 Batch 18 Reports & Policy Gate] All 7 release reports 
   assert.ok(envEx.includes('COMMERCIAL_ENABLED=false'));
 });
 
+await test('291. [Mega 15 Design System 2.0] Semantic palette tokens, headline, and version 3.1.0-beta.1 preserved', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync('src/index.css', 'utf8');
+  for (const hex of ['#123D35', '#20A47B', '#D5B47C', '#F7F6F2', '#202C33', '#E4EEE9']) {
+    assert.ok(css.includes(hex), `Missing Design System 2.0 token in src/index.css: ${hex}`);
+  }
+  const { BRAND } = await import('../src/config/brand');
+  assert.equal(BRAND.version, '3.1.0-beta.1');
+  assert.equal(BRAND.marketingHeadline, 'Tìm đúng nơi ở. Sống đúng chất riêng.');
+  assert.equal(BRAND.colors.forestGreen, '#123D35');
+  assert.equal(BRAND.colors.emerald2, '#20A47B');
+  assert.equal(BRAND.colors.champagne, '#D5B47C');
+  assert.equal(BRAND.colors.warmIvory, '#F7F6F2');
+  assert.equal(BRAND.colors.charcoal, '#202C33');
+  assert.equal(BRAND.colors.softSage, '#E4EEE9');
+});
+
+await test('292. [Mega 15 Motion System 2.0] All 10 motion primitives and legacy exports exist', async () => {
+  const motion = await import('../src/components/MotionPrimitives');
+  const expectedExports = [
+    'FadeIn',
+    'SlideIn',
+    'StaggerList',
+    'AnimatedPresence',
+    'PageTransition',
+    'AnimatedNumber',
+    'PressFeedback',
+    'SuccessFeedback',
+    'SkeletonReveal',
+    'BottomSheetTransition',
+    'RevealOnScroll',
+    'ListingGridSkeleton',
+    'RouteLoadingSkeleton',
+  ];
+  for (const name of expectedExports) {
+    assert.equal(typeof (motion as Record<string, unknown>)[name], 'function', `Missing MotionPrimitive: ${name}`);
+  }
+});
+
+await test('293. [Mega 15A Map Config] OpenFreeMap styles, fallback resolution, coordinate checks, GeoJSON clustering & radius polygon', async () => {
+  const {
+    OPENFREEMAP_STYLES,
+    MAP_CONFIG,
+    isValidCoordinatePair,
+    resolveActiveMapProvider,
+    buildListingsGeoJson,
+    buildRadiusGeoJsonCircle,
+    buildExternalDirectionsUrl,
+  } = await import('../src/config/mapConfig');
+  assert.equal(OPENFREEMAP_STYLES.standard.styleUrl, 'https://tiles.openfreemap.org/styles/liberty');
+  assert.equal(OPENFREEMAP_STYLES.minimal.styleUrl, 'https://tiles.openfreemap.org/styles/positron');
+  assert.equal(OPENFREEMAP_STYLES.bright.styleUrl, 'https://tiles.openfreemap.org/styles/bright');
+  assert.deepEqual([...MAP_CONFIG.allowedRadiusKm], [0.5, 1, 2, 3, 5, 10]);
+  assert.equal(isValidCoordinatePair(10.7769, 106.6951), true);
+  assert.equal(isValidCoordinatePair(0, 0), false);
+  assert.equal(isValidCoordinatePair(Number.NaN, 106.69), false);
+  assert.equal(isValidCoordinatePair(95, 106.69), false);
+  assert.equal(
+    resolveActiveMapProvider({
+      preferred: 'OPENFREEMAP_VECTOR',
+      webglSupported: false,
+      isOnline: true,
+      primaryFailed: false,
+      fallbackFailed: false,
+    }).provider,
+    'LEAFLET_OSM_RASTER'
+  );
+  assert.equal(
+    resolveActiveMapProvider({
+      preferred: 'OPENFREEMAP_VECTOR',
+      webglSupported: true,
+      isOnline: false,
+      primaryFailed: false,
+      fallbackFailed: false,
+    }).state,
+    'OFFLINE'
+  );
+  const fc = buildListingsGeoJson(
+    [
+      { id: 'valid-1', buildingId: 'b-1', roomId: 'r-1', price: 4_500_000, latitude: 10.77, longitude: 106.69, verified: true } as any,
+      { id: 'invalid-0', buildingId: 'b-2', roomId: 'r-2', price: 3_000_000, latitude: 0, longitude: 0, verified: false } as any,
+    ],
+    ['valid-1'],
+    'valid-1',
+    null,
+    (p) => `${p / 1_000_000}tr`
+  );
+  assert.equal(fc.features.length, 1);
+  assert.equal(fc.features[0].properties.isSaved, true);
+  assert.equal(fc.features[0].properties.priceLabel, '4.5tr');
+  const poly = buildRadiusGeoJsonCircle(10.77, 106.69, 2, 32);
+  assert.equal(poly.geometry.type, 'Polygon');
+  assert.equal(poly.geometry.coordinates[0].length, 33);
+  const url = buildExternalDirectionsUrl(10.7769, 106.6951, 'osm');
+  assert.ok(url.startsWith('https://www.openstreetmap.org/directions?to=10.776900,106.695100'));
+});
+
+await test('294. [Mega 15A Geocoding Policy & CSP] Nominatim disables autocomplete and vercel.json CSP allows map origins without wildcards', async () => {
+  const fs = await import('node:fs');
+  const { createManualPinResult, nominatimGeocodingAdapter, defaultRoutingAdapter } = await import(
+    '../src/services/geocodingAdapter'
+  );
+  assert.equal(nominatimGeocodingAdapter.supportsAutocomplete, false);
+  assert.equal(defaultRoutingAdapter.providesEstimatedTime, false);
+  const pin = createManualPinResult(10.7769123, 106.6951456);
+  assert.equal(pin.source, 'MANUAL_PIN');
+  assert.equal(pin.latitude, 10.776912);
+  assert.equal(pin.longitude, 106.695146);
+
+  const vercel = JSON.parse(fs.readFileSync('vercel.json', 'utf8')) as {
+    headers: Array<{ headers: Array<{ key: string; value: string }> }>;
+  };
+  const allHeaders = vercel.headers.flatMap((h) => h.headers);
+  const csp = allHeaders.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+  assert.ok(csp.includes('https://tiles.openfreemap.org'));
+  assert.ok(csp.includes('https://tile.openstreetmap.org'));
+  assert.ok(csp.includes('https://nominatim.openstreetmap.org'));
+  assert.ok(csp.includes("worker-src 'self' blob:"));
+  assert.equal(csp.includes(' * '), false);
+  assert.ok(allHeaders.some((h) => h.key === 'Referrer-Policy'));
+});
+
+await test('295. [Mega 15A Smart Map & Mini-Map Fix] ResizeObserver, NestraMapCanvas, compliant OSM URL (no {s}), and DEFAULT_MAP_PROVIDER export', async () => {
+  const fs = await import('node:fs');
+  const smartMapSrc = fs.readFileSync('src/components/maps/SmartMapPage.tsx', 'utf8');
+  assert.ok(smartMapSrc.includes('export const DEFAULT_MAP_PROVIDER'));
+  assert.ok(smartMapSrc.includes('NestraMapCanvas'));
+  const canvasSrc = fs.readFileSync('src/components/maps/NestraMapCanvas.tsx', 'utf8');
+  assert.ok(canvasSrc.includes('ResizeObserver'));
+  assert.ok(canvasSrc.includes('invalidateSize'));
+  assert.equal(canvasSrc.includes('{s}.tile.openstreetmap.org'), false);
+  const detailSrc = fs.readFileSync('src/components/PropertyDetailPage.tsx', 'utf8');
+  assert.ok(detailSrc.includes('ResizeObserver'));
+  assert.ok(detailSrc.includes('https://tile.openstreetmap.org/{z}/{x}/{y}.png'));
+  assert.equal(detailSrc.includes('{s}.tile.openstreetmap.org'), false);
+});
+
+await test('296. [Mega 15 & 15A Reports + Local Image Assets] All 6 new reports and 6 generated photos exist on disk', async () => {
+  const fs = await import('node:fs');
+  const requiredReports = [
+    'UI_UX_AUDIT_REPORT.md',
+    'NESTRA_MAP_ARCHITECTURE.md',
+    'MAP_ROOT_CAUSE_REPORT.md',
+    'MAP_PROVIDER_CONFIGURATION.md',
+    'MAP_ACCEPTANCE_TEST_REPORT.md',
+    'MAP_PERFORMANCE_REPORT.md',
+  ];
+  for (const file of requiredReports) {
+    assert.ok(fs.existsSync(file), `Missing required Mega 15/15A report: ${file}`);
+  }
+  const requiredImages = [
+    'src/assets/images/hero_arch_living_1_1797951381288.jpg',
+    'src/assets/images/hero_arch_living_2_1797951379082.jpg',
+    'src/assets/images/lifestyle_student_1797951381373.jpg',
+    'src/assets/images/lifestyle_professional_1797951382029.jpg',
+    'src/assets/images/lifestyle_family_1797951382308.jpg',
+    'src/assets/images/lifestyle_corporate_1797951383085.jpg',
+  ];
+  for (const img of requiredImages) {
+    assert.ok(fs.existsSync(img), `Missing generated image asset: ${img}`);
+  }
+  const heroSrc = fs.readFileSync('src/components/HeroSearch.tsx', 'utf8');
+  assert.ok(heroSrc.includes('hero_arch_living_1_1797951381288.jpg'));
+  assert.ok(heroSrc.includes('hero_arch_living_2_1797951379082.jpg'));
+  const homeSrc = fs.readFileSync('src/components/HomeSections.tsx', 'utf8');
+  assert.ok(homeSrc.includes('lifestyle_student_1797951381373.jpg'));
+  assert.ok(homeSrc.includes('lifestyle_corporate_1797951383085.jpg'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
 
 

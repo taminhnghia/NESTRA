@@ -128,8 +128,98 @@ export function HomeSections({
     );
   };
 
+  const lifestyleCards = useMemo(
+    () => [
+      {
+        key: 'student',
+        image: '/src/assets/images/lifestyle_student_1797951381373.jpg',
+        title: lang === 'en' ? 'Student Living' : 'Sinh viên & Học tập',
+        subtitle:
+          lang === 'en'
+            ? 'Affordable rooms near campuses and transit.'
+            : 'Phòng trọ minh bạch chi phí gần các cụm đại học.',
+        filter: { categoryIds: ['phong-tro'] } as SearchFilter,
+      },
+      {
+        key: 'professional',
+        image: '/src/assets/images/lifestyle_professional_1797951382029.jpg',
+        title: lang === 'en' ? 'Young Professionals' : 'Người đi làm trẻ',
+        subtitle:
+          lang === 'en'
+            ? 'Compact studios ready for focused work and rest.'
+            : 'Studio tiện nghi, yên tĩnh, thuận tiện đi làm.',
+        filter: { categoryIds: ['can-ho'] } as SearchFilter,
+      },
+      {
+        key: 'family',
+        image: '/src/assets/images/lifestyle_family_1797951382308.jpg',
+        title: lang === 'en' ? 'Family Homes' : 'Gia đình & Dài hạn',
+        subtitle:
+          lang === 'en'
+            ? 'Spacious houses with natural light and storage.'
+            : 'Nhà nguyên căn thoáng sáng, an tâm ở lâu dài.',
+        filter: { categoryIds: ['nha-nguyen-can'] } as SearchFilter,
+      },
+      {
+        key: 'corporate',
+        image: '/src/assets/images/lifestyle_corporate_1797951383085.jpg',
+        title: lang === 'en' ? 'Shared & Teams' : 'Ở ghép & Nhóm bạn',
+        subtitle:
+          lang === 'en'
+            ? 'Split rent clearly with verified shared living.'
+            : 'Chia sẻ chi phí rõ ràng trong không gian chung.',
+        filter: { categoryIds: ['o-ghep'] } as SearchFilter,
+      },
+    ],
+    [lang]
+  );
+
   return (
-    <div className="space-y-12 py-10">
+    <div className="space-y-14 py-12">
+      {/* Editorial Lifestyle Showcase (4 architectural photographs) */}
+      <RevealOnScroll>
+        <section className="space-y-5">
+          <div className="flex items-end justify-between gap-4 flex-wrap">
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#123D35]">
+                {lang === 'en' ? 'Explore by Lifestyle' : 'Khám phá theo phong cách sống'}
+              </h2>
+              <p className="text-sm text-[#58666E] mt-1">
+                {lang === 'en'
+                  ? 'Choose spaces designed around how you study, work, and live.'
+                  : 'Chọn không gian phù hợp với nhịp học tập, làm việc và sinh hoạt mỗi ngày.'}
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {lifestyleCards.map((card) => (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => onApplyFilter(card.filter)}
+                className="group relative aspect-[4/3] rounded-2xl overflow-hidden text-left bg-[#123D35] border border-[#E2E0D8] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20A47B]"
+              >
+                <img
+                  src={card.image}
+                  alt={card.title}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0B2A24]/90 via-[#0B2A24]/30 to-transparent p-4 flex flex-col justify-end">
+                  <div className="font-display text-base font-bold text-white flex items-center justify-between gap-2">
+                    <span>{card.title}</span>
+                    <ArrowRight className="w-4 h-4 text-[#D5B47C] transition-transform duration-200 group-hover:translate-x-1 shrink-0" />
+                  </div>
+                  <p className="text-xs text-white/85 mt-1 line-clamp-2">{card.subtitle}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      </RevealOnScroll>
+
       {sections
         .filter((s) => s.enabled)
         .sort((a, b) => a.order - b.order)
@@ -141,10 +231,10 @@ export function HomeSections({
                 return (
                 <section key={section.id} className="space-y-4">
                   <div>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                       {copy.title}
                     </h2>
-                    <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    <p className="text-sm text-[#58666E]">{copy.description}</p>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
                     {(['phong-tro', 'can-ho', 'nha-nguyen-can', 'o-ghep'] as const).map((cat) => {
@@ -154,15 +244,15 @@ export function HomeSections({
                           key={cat}
                           type="button"
                           onClick={() => onApplyFilter({ categoryIds: [cat] })}
-                          className="p-4 rounded-2xl bg-white border border-[#E2E8F0] hover:border-[#00A982] hover:shadow-md transition-all text-left cursor-pointer group"
+                          className="p-4 rounded-2xl bg-white border border-[#E2E0D8] hover:border-[#20A47B] hover:shadow-md transition-all text-left cursor-pointer group"
                         >
-                          <div className="w-10 h-10 rounded-xl bg-[#E5F8F2] text-[#007F64] flex items-center justify-center mb-3">
+                          <div className="w-10 h-10 rounded-xl bg-[#E4EEE9] text-[#123D35] flex items-center justify-center mb-3">
                             <Building2 className="w-5 h-5" />
                           </div>
-                          <div className="font-bold text-[#102A43] group-hover:text-[#007F64]">
+                          <div className="font-bold text-[#123D35] group-hover:text-[#167F5E]">
                             {getCategoryLabel(cat, lang)}
                           </div>
-                          <div className="text-xs text-[#64748B] tabular-nums mt-0.5">
+                          <div className="text-xs text-[#58666E] tabular-nums mt-0.5">
                             {lang === 'en'
                               ? `${count} active ${count === 1 ? 'listing' : 'listings'}`
                               : `${count} phòng đang mở`}
@@ -184,15 +274,15 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onApplyFilter({ recentlyConfirmed: true, availableOnly: true })}
-                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       {lang === 'en' ? 'View all' : 'Xem tất cả'} <ArrowRight className="w-3.5 h-3.5" />
                     </button>
@@ -211,16 +301,16 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                        <ShieldCheck className="w-6 h-6 text-[#00A982]" />
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                        <ShieldCheck className="w-6 h-6 text-[#20A47B]" />
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onApplyFilter({ verifiedOnly: true })}
-                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       {lang === 'en' ? 'Filter verified' : 'Lọc đã xác thực'}{' '}
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -237,11 +327,11 @@ export function HomeSections({
               return (
                 <section
                   key={section.id}
-                  className="bg-[#102A43] text-white rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
+                  className="bg-[#123D35] text-white rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
                 >
                   <div className="space-y-2 max-w-2xl">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5F8F2]">
-                      <MapIcon className="w-4 h-4 text-[#00A982]" />
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E4EEE9]">
+                      <MapIcon className="w-4 h-4 text-[#20A47B]" />
                       {lang === 'en' ? 'NESTRA Smart Maps' : 'Bản đồ thông minh NESTRA'}
                     </div>
                     <h2 className="font-display text-2xl sm:text-3xl font-bold">{copy.title}</h2>
@@ -250,7 +340,7 @@ export function HomeSections({
                   <button
                     type="button"
                     onClick={onOpenMap}
-                    className="h-12 px-6 rounded-xl bg-[#00A982] hover:bg-[#007F64] text-white font-semibold text-sm inline-flex items-center gap-2 shrink-0 cursor-pointer transition-colors"
+                    className="h-12 px-6 rounded-xl bg-[#20A47B] hover:bg-[#167F5E] text-white font-semibold text-sm inline-flex items-center gap-2 shrink-0 cursor-pointer transition-colors"
                   >
                     {lang === 'en' ? 'Open Smart Map' : 'Mở bản đồ thông minh'}{' '}
                     <ArrowRight className="w-4 h-4" />
@@ -262,10 +352,10 @@ export function HomeSections({
               return (
                 <section key={section.id} className="space-y-4">
                   <div>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                       {copy.title}
                     </h2>
-                    <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    <p className="text-sm text-[#58666E]">{copy.description}</p>
                   </div>
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                     {CITIES.slice(0, section.limit).map((city) => {
@@ -283,7 +373,7 @@ export function HomeSections({
                             alt={cityDisplay}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#102A43]/85 via-[#102A43]/25 to-transparent p-4 flex flex-col justify-end text-white">
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#123D35]/85 via-[#123D35]/25 to-transparent p-4 flex flex-col justify-end text-white">
                             <div className="font-display text-lg font-bold">{cityDisplay}</div>
                             <div className="text-xs text-white/80 tabular-nums">
                               {lang === 'en'
@@ -315,10 +405,10 @@ export function HomeSections({
               return (
                 <section key={section.id} className="space-y-4">
                   <div>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                       {copy.title}
                     </h2>
-                    <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    <p className="text-sm text-[#58666E]">{copy.description}</p>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {activeCols.map(({ col, count }) => {
@@ -328,9 +418,9 @@ export function HomeSections({
                           key={col.id}
                           type="button"
                           onClick={() => onOpenCollection(col.slug)}
-                          className="bg-white border border-[#E2E8F0] hover:border-[#00A982] rounded-2xl overflow-hidden text-left group cursor-pointer transition-all"
+                          className="bg-white border border-[#E2E0D8] hover:border-[#20A47B] rounded-2xl overflow-hidden text-left group cursor-pointer transition-all"
                         >
-                          <div className="aspect-[16/10] bg-[#EDF2F7] overflow-hidden">
+                          <div className="aspect-[16/10] bg-[#ECE9E0] overflow-hidden">
                             <img
                               src={col.image}
                               alt={colCopy.title}
@@ -338,10 +428,10 @@ export function HomeSections({
                             />
                           </div>
                           <div className="p-3.5">
-                            <div className="font-bold text-sm text-[#102A43] group-hover:text-[#007F64] line-clamp-1">
+                            <div className="font-bold text-sm text-[#123D35] group-hover:text-[#167F5E] line-clamp-1">
                               {colCopy.title}
                             </div>
-                            <div className="text-xs text-[#64748B] tabular-nums mt-0.5">
+                            <div className="text-xs text-[#58666E] tabular-nums mt-0.5">
                               {lang === 'en'
                                 ? `${count} matching ${count === 1 ? 'unit' : 'units'}`
                                 : `${count} phòng phù hợp`}
@@ -361,11 +451,11 @@ export function HomeSections({
               return (
                 <section key={section.id} className="space-y-4">
                   <div>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                      <GraduationCap className="w-6 h-6 text-[#00A982]" />
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                      <GraduationCap className="w-6 h-6 text-[#20A47B]" />
                       {copy.title}
                     </h2>
-                    <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    <p className="text-sm text-[#58666E]">{copy.description}</p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {unis.map((lm) => (
@@ -373,12 +463,12 @@ export function HomeSections({
                         key={lm.id}
                         type="button"
                         onClick={() => onOpenUniversity(lm)}
-                        className="p-3.5 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#00A982] text-left cursor-pointer transition-colors"
+                        className="p-3.5 rounded-xl bg-white border border-[#E2E0D8] hover:border-[#20A47B] text-left cursor-pointer transition-colors"
                       >
-                        <div className="text-sm font-semibold text-[#102A43] line-clamp-1">
+                        <div className="text-sm font-semibold text-[#123D35] line-clamp-1">
                           {getLocalizedLandmarkName(lm, lang)}
                         </div>
-                        <div className="text-[11px] text-[#64748B] mt-0.5">
+                        <div className="text-[11px] text-[#58666E] mt-0.5">
                           {lm.district ? `${getLocalizedDistrict(lm.district, lang)}, ` : ''}
                           {getCityLabel(lm.city, lang, true)}
                         </div>
@@ -394,8 +484,8 @@ export function HomeSections({
               if (list.length === 0) return null;
               return (
                 <section key={section.id} className="space-y-3">
-                  <h2 className="font-display text-xl font-bold text-[#102A43] flex items-center gap-2">
-                    <Factory className="w-5 h-5 text-[#00A982]" />
+                  <h2 className="font-display text-xl font-bold text-[#123D35] flex items-center gap-2">
+                    <Factory className="w-5 h-5 text-[#20A47B]" />
                     {copy.title}
                   </h2>
                   <div className="flex flex-wrap gap-2.5">
@@ -404,7 +494,7 @@ export function HomeSections({
                         key={lm.id}
                         type="button"
                         onClick={() => onOpenUniversity(lm)}
-                        className="px-4 py-2 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#00A982] text-xs font-semibold text-[#102A43] cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-white border border-[#E2E0D8] hover:border-[#20A47B] text-xs font-semibold text-[#123D35] cursor-pointer"
                       >
                         {getLocalizedLandmarkName(lm, lang)}
                       </button>
@@ -419,8 +509,8 @@ export function HomeSections({
               if (list.length === 0) return null;
               return (
                 <section key={section.id} className="space-y-3">
-                  <h2 className="font-display text-xl font-bold text-[#102A43] flex items-center gap-2">
-                    <TrainFront className="w-5 h-5 text-[#00A982]" />
+                  <h2 className="font-display text-xl font-bold text-[#123D35] flex items-center gap-2">
+                    <TrainFront className="w-5 h-5 text-[#20A47B]" />
                     {copy.title}
                   </h2>
                   <div className="flex flex-wrap gap-2.5">
@@ -429,7 +519,7 @@ export function HomeSections({
                         key={lm.id}
                         type="button"
                         onClick={() => onOpenUniversity(lm)}
-                        className="px-4 py-2 rounded-xl bg-[#E5F8F2] border border-[#00A982]/30 hover:bg-[#00A982] hover:text-white text-xs font-semibold text-[#007F64] transition-colors cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-[#E4EEE9] border border-[#20A47B]/30 hover:bg-[#20A47B] hover:text-white text-xs font-semibold text-[#167F5E] transition-colors cursor-pointer"
                       >
                         {getLocalizedLandmarkName(lm, lang)}
                       </button>
@@ -446,16 +536,16 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                        <Play className="w-5 h-5 text-[#FF6846] fill-[#FF6846]" />
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                        <Play className="w-5 h-5 text-[#D9644A] fill-[#D9644A]" />
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onApplyFilter({ videoOnly: true })}
-                      className="text-xs font-semibold text-[#007F64] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#167F5E] hover:underline cursor-pointer"
                     >
                       {lang === 'en' ? 'View all videos' : 'Xem tất cả video'}
                     </button>
@@ -474,16 +564,16 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     {onOpenRoommates && (
                       <button
                         type="button"
                         onClick={onOpenRoommates}
-                        className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         {lang === 'en' ? 'Find roommates' : 'Xem hồ sơ ở ghép'} <ArrowRight className="w-3.5 h-3.5" />
                       </button>
@@ -503,16 +593,16 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                        <PawPrint className="w-5 h-5 text-[#00A982]" />
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                        <PawPrint className="w-5 h-5 text-[#20A47B]" />
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onApplyFilter({ petAllowed: true })}
-                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       {lang === 'en' ? 'View all' : 'Xem tất cả'} <ArrowRight className="w-3.5 h-3.5" />
                     </button>
@@ -533,15 +623,15 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onApplyFilter({ categoryIds: ['can-ho'], requiredAmenities: ['full-noi-that'] })}
-                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       {lang === 'en' ? 'View all' : 'Xem tất cả'} <ArrowRight className="w-3.5 h-3.5" />
                     </button>
@@ -560,15 +650,15 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onApplyFilter({ sortBy: 'price-asc' })}
-                      className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       {lang === 'en' ? 'Sort lowest' : 'Giá thấp nhất'} <ArrowRight className="w-3.5 h-3.5" />
                     </button>
@@ -587,8 +677,8 @@ export function HomeSections({
               if (list.length === 0) return null;
               return (
                 <section key={section.id} className="space-y-3">
-                  <h2 className="font-display text-xl font-bold text-[#102A43] flex items-center gap-2">
-                    <Briefcase className="w-5 h-5 text-[#00A982]" />
+                  <h2 className="font-display text-xl font-bold text-[#123D35] flex items-center gap-2">
+                    <Briefcase className="w-5 h-5 text-[#20A47B]" />
                     {copy.title}
                   </h2>
                   <div className="flex flex-wrap gap-2.5">
@@ -597,7 +687,7 @@ export function HomeSections({
                         key={lm.id}
                         type="button"
                         onClick={() => onOpenUniversity(lm)}
-                        className="px-4 py-2 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#00A982] text-xs font-semibold text-[#102A43] cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-white border border-[#E2E0D8] hover:border-[#20A47B] text-xs font-semibold text-[#123D35] cursor-pointer"
                       >
                         {getLocalizedLandmarkName(lm, lang)}
                       </button>
@@ -614,17 +704,17 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                        <FileText className="w-5 h-5 text-[#00A982]" />
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                        <FileText className="w-5 h-5 text-[#20A47B]" />
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     {onOpenRentalRequests && (
                       <button
                         type="button"
                         onClick={onOpenRentalRequests}
-                        className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         {lang === 'en' ? 'View requests' : 'Xem tất cả nhu cầu'} <ArrowRight className="w-3.5 h-3.5" />
                       </button>
@@ -636,16 +726,16 @@ export function HomeSections({
                         key={req.id}
                         type="button"
                         onClick={() => onOpenRentalRequests?.()}
-                        className="bg-white border border-[#E2E8F0] hover:border-[#00A982] rounded-2xl p-4 text-left space-y-1.5 cursor-pointer"
+                        className="bg-white border border-[#E2E0D8] hover:border-[#20A47B] rounded-2xl p-4 text-left space-y-1.5 cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#007F64]">{getCityLabel(req.city, lang, true)}</span>
-                          <span className="text-[#64748B] tabular-nums">{req.occupants} {lang === 'en' ? 'people' : 'người'}</span>
+                          <span className="font-semibold text-[#167F5E]">{getCityLabel(req.city, lang, true)}</span>
+                          <span className="text-[#58666E] tabular-nums">{req.occupants} {lang === 'en' ? 'people' : 'người'}</span>
                         </div>
-                        <div className="font-bold text-sm text-[#102A43] tabular-nums">
+                        <div className="font-bold text-sm text-[#123D35] tabular-nums">
                           {formatCurrencyLocalized(req.budgetMin, lang)} – {formatCurrencyLocalized(req.budgetMax, lang)}
                         </div>
-                        <p className="text-xs text-[#64748B] line-clamp-2">{req.note || (req.district ? req.district : getCityLabel(req.city, lang))}</p>
+                        <p className="text-xs text-[#58666E] line-clamp-2">{req.note || (req.district ? req.district : getCityLabel(req.city, lang))}</p>
                       </button>
                     ))}
                   </div>
@@ -659,17 +749,17 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                        <Wrench className="w-5 h-5 text-[#00A982]" />
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                        <Wrench className="w-5 h-5 text-[#20A47B]" />
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     {onOpenLivingServices && (
                       <button
                         type="button"
                         onClick={onOpenLivingServices}
-                        className="text-xs font-semibold text-[#007F64] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        className="text-xs font-semibold text-[#167F5E] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         {lang === 'en' ? 'Browse services' : 'Xem tất cả dịch vụ'} <ArrowRight className="w-3.5 h-3.5" />
                       </button>
@@ -683,12 +773,12 @@ export function HomeSections({
                           key={c.key}
                           type="button"
                           onClick={() => onOpenLivingServices?.()}
-                          className="bg-white border border-[#E2E8F0] hover:border-[#00A982] rounded-xl p-3.5 text-left cursor-pointer"
+                          className="bg-white border border-[#E2E0D8] hover:border-[#20A47B] rounded-xl p-3.5 text-left cursor-pointer"
                         >
-                          <div className="text-sm font-semibold text-[#102A43] line-clamp-1">
+                          <div className="text-sm font-semibold text-[#123D35] line-clamp-1">
                             {lang === 'en' ? c.en : c.vi}
                           </div>
-                          <div className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+                          <div className="text-[11px] text-[#58666E] mt-1 tabular-nums">
                             {lang === 'en' ? `${count} demo partners` : `${count} đối tác mẫu`}
                           </div>
                         </button>
@@ -704,25 +794,25 @@ export function HomeSections({
               return (
                 <section key={section.id} className="space-y-4">
                   <div>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                      <TrendingUp className="w-5 h-5 text-[#00A982]" />
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                      <TrendingUp className="w-5 h-5 text-[#20A47B]" />
                       {copy.title}
                     </h2>
-                    <p className="text-sm text-[#64748B]">{copy.description}</p>
+                    <p className="text-sm text-[#58666E]">{copy.description}</p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     {cityPriceInsights.map((row) => (
                       <div
                         key={row.city}
-                        className="bg-white border border-[#E2E8F0] rounded-2xl p-4 space-y-1.5"
+                        className="bg-white border border-[#E2E0D8] rounded-2xl p-4 space-y-1.5"
                       >
-                        <div className="font-bold text-[#102A43]">
+                        <div className="font-bold text-[#123D35]">
                           {getCityLabel(row.city, lang)}
                         </div>
-                        <div className="text-lg font-extrabold text-[#007F64] tabular-nums">
+                        <div className="text-lg font-extrabold text-[#167F5E] tabular-nums">
                           {formatCurrencyLocalized(row.avg, lang)}
                         </div>
-                        <div className="text-[11px] text-[#64748B] tabular-nums">
+                        <div className="text-[11px] text-[#58666E] tabular-nums">
                           {lang === 'en'
                             ? `Avg. of ${row.count} units (${formatCurrencyLocalized(row.min, lang)} – ${formatCurrencyLocalized(row.max, lang)})`
                             : `Trung bình từ ${row.count} phòng (${formatCurrencyLocalized(row.min, lang)} – ${formatCurrencyLocalized(row.max, lang)})`}
@@ -737,10 +827,10 @@ export function HomeSections({
               return (
                 <section
                   key={section.id}
-                  className="bg-[#E5F8F2] border border-[#00A982]/25 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5"
+                  className="bg-[#E4EEE9] border border-[#20A47B]/25 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5"
                 >
                   <div className="space-y-1.5 max-w-2xl">
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                       {copy.title}
                     </h2>
                     <p className="text-sm text-[#334155]">{copy.description}</p>
@@ -748,7 +838,7 @@ export function HomeSections({
                   <button
                     type="button"
                     onClick={onOpenHost}
-                    className="h-11 px-6 rounded-xl bg-[#102A43] hover:bg-[#007F64] text-white font-semibold text-sm shrink-0 cursor-pointer transition-colors"
+                    className="h-11 px-6 rounded-xl bg-[#123D35] hover:bg-[#167F5E] text-white font-semibold text-sm shrink-0 cursor-pointer transition-colors"
                   >
                     {lang === 'en' ? 'Open Host Portal' : 'Mở cổng chủ nhà'}
                   </button>
@@ -760,16 +850,16 @@ export function HomeSections({
                 <section key={section.id} className="space-y-4">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43] flex items-center gap-2">
-                        <BookOpen className="w-5 h-5 text-[#00A982]" />
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35] flex items-center gap-2">
+                        <BookOpen className="w-5 h-5 text-[#20A47B]" />
                         {copy.title}
                       </h2>
-                      <p className="text-sm text-[#64748B]">{copy.description}</p>
+                      <p className="text-sm text-[#58666E]">{copy.description}</p>
                     </div>
                     <button
                       type="button"
                       onClick={onOpenGuide}
-                      className="text-xs font-semibold text-[#007F64] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#167F5E] hover:underline cursor-pointer"
                     >
                       {lang === 'en' ? 'View guides' : 'Xem cẩm nang'}
                     </button>
@@ -782,13 +872,13 @@ export function HomeSections({
                           key={g.id}
                           type="button"
                           onClick={onOpenGuide}
-                          className="bg-white border border-[#E2E8F0] hover:border-[#00A982] rounded-2xl p-5 text-left space-y-2 cursor-pointer"
+                          className="bg-white border border-[#E2E0D8] hover:border-[#20A47B] rounded-2xl p-5 text-left space-y-2 cursor-pointer"
                         >
-                          <div className="text-[11px] font-semibold text-[#007F64]">
+                          <div className="text-[11px] font-semibold text-[#167F5E]">
                             {g.category} · {g.readTime}
                           </div>
-                          <div className="font-bold text-[#102A43] line-clamp-2">{g.title}</div>
-                          <p className="text-xs text-[#64748B] line-clamp-2">{g.excerpt}</p>
+                          <div className="font-bold text-[#123D35] line-clamp-2">{g.title}</div>
+                          <p className="text-xs text-[#58666E] line-clamp-2">{g.excerpt}</p>
                         </button>
                       );
                     })}
@@ -799,18 +889,18 @@ export function HomeSections({
             case 'faq':
               return (
                 <section key={section.id} className="space-y-4">
-                  <h2 className="font-display text-xl sm:text-2xl font-bold text-[#102A43]">
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-[#123D35]">
                     {copy.title}
                   </h2>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     {faqs.map((f) => (
                       <details
                         key={f.q}
-                        className="bg-white border border-[#E2E8F0] rounded-2xl p-4 group"
+                        className="bg-white border border-[#E2E0D8] rounded-2xl p-4 group"
                       >
-                        <summary className="font-semibold text-sm text-[#102A43] cursor-pointer list-none flex items-center justify-between gap-2">
+                        <summary className="font-semibold text-sm text-[#123D35] cursor-pointer list-none flex items-center justify-between gap-2">
                           <span>{f.q}</span>
-                          <span className="text-[#00A982] text-lg leading-none transition-transform duration-200 group-open:rotate-45">+</span>
+                          <span className="text-[#20A47B] text-lg leading-none transition-transform duration-200 group-open:rotate-45">+</span>
                         </summary>
                         <p className="mt-2.5 text-xs text-[#475569] leading-relaxed nestra-scale-in">{f.a}</p>
                       </details>

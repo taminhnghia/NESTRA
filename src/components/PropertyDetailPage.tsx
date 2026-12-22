@@ -169,9 +169,10 @@ export function PropertyDetailPage({
       zoom: 14,
       scrollWheelZoom: false,
     });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 18,
+      crossOrigin: true,
     }).addTo(map);
     const pin = L.divIcon({
       className: 'nestra-price-marker',
@@ -181,7 +182,14 @@ export function PropertyDetailPage({
     });
     L.marker([listing.latitude, listing.longitude], { icon: pin }).addTo(map);
     leafletRef.current = map;
+
+    window.requestAnimationFrame(() => map.invalidateSize());
+    window.setTimeout(() => map.invalidateSize(), 250);
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(miniMapRef.current);
+
     return () => {
+      ro.disconnect();
       map.remove();
       leafletRef.current = null;
     };

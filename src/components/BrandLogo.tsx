@@ -29,25 +29,25 @@ export function BrandMark({
         width="64"
         height="64"
         rx="16"
-        fill={inverted ? '#FFFFFF' : '#102A43'}
+        fill={inverted ? '#FFFFFF' : '#123D35'}
       />
       <path
         d="M12.5 30.5L32 14.5L51.5 30.5"
-        stroke={inverted ? '#102A43' : '#FFFFFF'}
+        stroke={inverted ? '#123D35' : '#FFFFFF'}
         strokeWidth="3.8"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
         d="M17.5 26.8V47M46.5 26.8V47"
-        stroke={inverted ? '#102A43' : '#FFFFFF'}
+        stroke={inverted ? '#123D35' : '#FFFFFF'}
         strokeWidth="3.8"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
         d="M25 47V30L39 47V30"
-        stroke="#00A982"
+        stroke="#20A47B"
         strokeWidth="3.8"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -72,7 +72,7 @@ export function BrandLogo({
       {showText && (
         <span
           className={`font-display ${textSize} font-extrabold tracking-[0.09em] leading-none ${
-            isDark ? 'text-white' : 'text-[#102A43]'
+            isDark ? 'text-white' : 'text-[#123D35]'
           }`}
         >
           {label}

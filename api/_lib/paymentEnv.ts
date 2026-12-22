@@ -4,6 +4,22 @@
  * Never returns or logs raw secrets, keys, checksums, or tokens.
  */
 
+export const ALLOWED_PAYMENT_MODES = ['DISABLED', 'TEST', 'LIVE'] as const;
+export type AllowedPaymentMode = (typeof ALLOWED_PAYMENT_MODES)[number];
+
+export const APPROVED_APP_BASE_ORIGINS = [
+  'https://nestra.asia',
+  'https://nestra-jet-eight.vercel.app',
+] as const;
+
+export type PaymentReadinessStatus =
+  | 'DISABLED'
+  | 'NOT_CONFIGURED'
+  | 'CONFIG_PRESENT'
+  | 'WEBHOOK_VERIFIED'
+  | 'TRANSACTION_TESTED'
+  | 'LIVE_APPROVED';
+
 export interface PayosEnvConfig {
   enabled: boolean;
   configured: boolean;
@@ -12,10 +28,12 @@ export interface PayosEnvConfig {
   apiKey: string;
   checksumKey: string;
   appBaseUrl: string;
+  appBaseUrlApproved: boolean;
   missingVars: string[];
   realPaymentEnabled: boolean;
   commercialEnabled: boolean;
-  paymentMode: string;
+  paymentMode: AllowedPaymentMode;
+  paymentModeValid: boolean;
 }
 
 export interface ServerSupabaseEnv {
@@ -25,16 +43,40 @@ export interface ServerSupabaseEnv {
   missingVars: string[];
 }
 
+export function isApprovedAppBaseUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+    if (parsed.pathname !== '/' && parsed.pathname !== '') return false;
+    return (APPROVED_APP_BASE_ORIGINS as readonly string[]).includes(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
 export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEnvConfig {
   const realPaymentEnabled = env.REAL_PAYMENT_ENABLED === 'true';
   const commercialEnabled = env.COMMERCIAL_ENABLED === 'true';
-  const paymentMode = (env.PAYMENT_MODE || 'DISABLED').trim().toUpperCase();
-  const enabled = realPaymentEnabled && commercialEnabled && paymentMode !== 'DISABLED';
+  const rawPaymentMode = (env.PAYMENT_MODE || 'DISABLED').trim().toUpperCase();
+  const paymentModeValid = (ALLOWED_PAYMENT_MODES as readonly string[]).includes(rawPaymentMode);
+  // Unknown payment modes are strictly rejected and treated as DISABLED
+  const paymentMode: AllowedPaymentMode = paymentModeValid
+    ? (rawPaymentMode as AllowedPaymentMode)
+    : 'DISABLED';
+
+  const enabled =
+    realPaymentEnabled &&
+    commercialEnabled &&
+    paymentModeValid &&
+    (paymentMode === 'TEST' || paymentMode === 'LIVE');
 
   const clientId = (env.PAYOS_CLIENT_ID || '').trim();
   const apiKey = (env.PAYOS_API_KEY || '').trim();
   const checksumKey = (env.PAYOS_CHECKSUM_KEY || '').trim();
   const appBaseUrl = (env.APP_BASE_URL || '').trim().replace(/\/+$/, '');
+  const appBaseUrlApproved = Boolean(appBaseUrl && isApprovedAppBaseUrl(appBaseUrl));
 
   const missingVars: string[] = [];
   if (!clientId) missingVars.push('PAYOS_CLIENT_ID');
@@ -50,10 +92,12 @@ export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEn
     apiKey,
     checksumKey,
     appBaseUrl,
+    appBaseUrlApproved,
     missingVars,
     realPaymentEnabled,
     commercialEnabled,
     paymentMode,
+    paymentModeValid,
   };
 }
 
@@ -76,7 +120,11 @@ export function getServerPaymentHealthSnapshot(env: NodeJS.ProcessEnv = process.
   officialDomain: string;
   fallbackDomain: string;
   payosConfigStatus: 'NOT_CONFIGURED' | 'CONFIG_PRESENT';
-  paymentActivationStatus: 'DISABLED' | 'CONNECTED';
+  paymentActivationStatus: 'DISABLED' | 'CONFIG_PRESENT';
+  paymentReadinessStatus: PaymentReadinessStatus;
+  paymentMode: AllowedPaymentMode;
+  paymentModeValid: boolean;
+  appBaseUrlApproved: boolean;
   webhookEndpoint: string;
   returnUrl: string;
   cancelUrl: string;
@@ -95,13 +143,27 @@ export function getServerPaymentHealthSnapshot(env: NodeJS.ProcessEnv = process.
   const cfg = getPayosEnvConfig(env);
   const officialDomain = 'https://nestra.asia';
   const fallbackDomain = 'https://nestra-jet-eight.vercel.app';
-  const webhookBase = cfg.appBaseUrl || officialDomain;
+  const webhookBase = cfg.appBaseUrlApproved ? cfg.appBaseUrl : officialDomain;
+
+  // Never report CONNECTED or LIVE_APPROVED solely because credentials exist
+  let paymentReadinessStatus: PaymentReadinessStatus = 'DISABLED';
+  if (!cfg.enabled) {
+    paymentReadinessStatus = 'DISABLED';
+  } else if (!cfg.configured || !cfg.appBaseUrlApproved) {
+    paymentReadinessStatus = 'NOT_CONFIGURED';
+  } else {
+    paymentReadinessStatus = 'CONFIG_PRESENT';
+  }
 
   return {
     officialDomain,
     fallbackDomain,
     payosConfigStatus: cfg.configured ? 'CONFIG_PRESENT' : 'NOT_CONFIGURED',
-    paymentActivationStatus: cfg.enabled && cfg.configured ? 'CONNECTED' : 'DISABLED',
+    paymentActivationStatus: paymentReadinessStatus === 'CONFIG_PRESENT' ? 'CONFIG_PRESENT' : 'DISABLED',
+    paymentReadinessStatus,
+    paymentMode: cfg.paymentMode,
+    paymentModeValid: cfg.paymentModeValid,
+    appBaseUrlApproved: cfg.appBaseUrlApproved,
     webhookEndpoint: `${webhookBase}/api/payment/webhook`,
     returnUrl: `${webhookBase}/payment/return`,
     cancelUrl: `${webhookBase}/payment/cancel`,

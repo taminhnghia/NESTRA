@@ -10,22 +10,72 @@ export interface PaymentOrderRecord {
   expiresAtIso?: string;
 }
 
+export const ALLOWED_WEBHOOK_PROCESSING_STATUSES = [
+  'SAMPLE_VERIFIED',
+  'PROCESSED',
+  'DUPLICATE',
+  'REJECTED_SIGNATURE',
+  'REJECTED_STATUS',
+  'AMOUNT_MISMATCH',
+  'ORDER_EXPIRED',
+  'ORDER_CANCELLED',
+  'ORDER_NOT_FOUND',
+] as const;
+
+export type WebhookProcessingStatus = (typeof ALLOWED_WEBHOOK_PROCESSING_STATUSES)[number];
+
 export interface WebhookProcessResult {
   httpStatus: number;
-  processingStatus:
-    | 'SAMPLE_VERIFIED'
-    | 'PROCESSED'
-    | 'DUPLICATE'
-    | 'REJECTED_SIGNATURE'
-    | 'REJECTED_STATUS'
-    | 'AMOUNT_MISMATCH'
-    | 'ORDER_EXPIRED'
-    | 'ORDER_CANCELLED'
-    | 'ORDER_NOT_FOUND';
+  processingStatus: WebhookProcessingStatus;
   duplicate: boolean;
   reconciliationStatus?: 'MATCHED' | 'MISMATCH' | 'MANUAL_REVIEW';
   nextOrderStatus?: PaymentOrderStatus;
   message: string;
+}
+
+export function validateWebhookRpcResult(
+  raw: unknown
+):
+  | {
+      ok: true;
+      value: {
+        httpStatus: number;
+        processingStatus: WebhookProcessingStatus;
+        duplicate: boolean;
+        message: string;
+      };
+    }
+  | { ok: false; reason: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, reason: 'RPC response is not a JSON object.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.httpStatus !== 'number' ||
+    !Number.isInteger(obj.httpStatus) ||
+    obj.httpStatus < 200 ||
+    obj.httpStatus > 599
+  ) {
+    return { ok: false, reason: 'RPC response has invalid httpStatus.' };
+  }
+  if (
+    typeof obj.processingStatus !== 'string' ||
+    !(ALLOWED_WEBHOOK_PROCESSING_STATUSES as readonly string[]).includes(obj.processingStatus)
+  ) {
+    return { ok: false, reason: 'RPC response has unknown processingStatus.' };
+  }
+  if (typeof obj.duplicate !== 'boolean') {
+    return { ok: false, reason: 'RPC response missing boolean duplicate flag.' };
+  }
+  return {
+    ok: true,
+    value: {
+      httpStatus: obj.httpStatus,
+      processingStatus: obj.processingStatus as WebhookProcessingStatus,
+      duplicate: obj.duplicate,
+      message: typeof obj.message === 'string' && obj.message.trim() ? obj.message : 'Webhook processed.',
+    },
+  };
 }
 
 /**
@@ -212,21 +262,30 @@ export function evaluatePayosWebhookEvent(input: {
     };
   }
 
-  const envelopeCode = input.payload?.code ? String(input.payload.code) : '00';
-  const dataCode = data?.code ? String(data.code) : '00';
-  if (input.payload?.success === false || envelopeCode !== '00' || dataCode !== '00') {
+  // Never default missing envelope code or success flag to success
+  const envelopeCode = typeof input.payload?.code === 'string' ? input.payload.code.trim() : '';
+  const hasExplicitDataCode = data?.code !== undefined && data?.code !== null;
+  const dataCode = hasExplicitDataCode
+    ? typeof data?.code === 'string'
+      ? data.code.trim()
+      : 'INVALID'
+    : '00';
+  const isSuccessTrue = input.payload?.success === true;
+
+  if (!isSuccessTrue || envelopeCode !== '00' || dataCode !== '00') {
     return {
       httpStatus: 422,
       processingStatus: 'REJECTED_STATUS',
       duplicate: false,
       reconciliationStatus: 'MANUAL_REVIEW',
       nextOrderStatus: 'FAILED',
-      message: `Payment status not successful (code=${envelopeCode}, dataCode=${dataCode}).`,
+      message: `Payment status not explicitly successful (code=${envelopeCode || 'MISSING'}, dataCode=${dataCode}, success=${String(input.payload?.success)}).`,
     };
   }
 
-  const receivedAmount = Number(data!.amount);
-  const currency = String(data!.currency || 'VND').toUpperCase();
+  const receivedAmount =
+    data!.amount === undefined || data!.amount === null ? Number.NaN : Number(data!.amount);
+  const currency = typeof data!.currency === 'string' ? data!.currency.trim().toUpperCase() : '';
   if (!Number.isInteger(receivedAmount) || receivedAmount !== input.existingOrder.amountVnd || currency !== 'VND') {
     return {
       httpStatus: 409,
@@ -234,7 +293,7 @@ export function evaluatePayosWebhookEvent(input: {
       duplicate: false,
       reconciliationStatus: 'MISMATCH',
       nextOrderStatus: 'AMOUNT_MISMATCH',
-      message: `Amount/currency mismatch: expected ${input.existingOrder.amountVnd} VND, got ${receivedAmount} ${currency}.`,
+      message: `Amount/currency mismatch: expected ${input.existingOrder.amountVnd} VND, got ${receivedAmount} ${currency || 'MISSING'}.`,
     };
   }
 

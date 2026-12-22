@@ -53,9 +53,11 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       });
       return;
     }
-    if (!cfg.configured) {
+    if (!cfg.configured || !cfg.appBaseUrlApproved) {
       res.status(503).json({
-        error: 'Cổng thanh toán payOS chưa đủ cấu hình biến môi trường server.',
+        error: !cfg.configured
+          ? 'Cổng thanh toán payOS chưa đủ cấu hình biến môi trường server.'
+          : 'APP_BASE_URL chưa thuộc danh sách origin HTTPS được phê duyệt.',
         code: 'PAYMENT_NOT_CONFIGURED',
         requestId,
       });

@@ -110,6 +110,7 @@ export function AdminPortalPage() {
     serverSupabaseStatus: string;
     payosConfigStatus: string;
     paymentActivationStatus: string;
+    paymentReadinessStatus?: string;
     webhookEndpoint: string;
     webhookVerified: boolean;
     paymentTested: boolean;
@@ -158,6 +159,7 @@ export function AdminPortalPage() {
         serverSupabaseStatus: 'ERROR',
         payosConfigStatus: 'ERROR',
         paymentActivationStatus: 'DISABLED',
+        paymentReadinessStatus: 'DISABLED',
         webhookEndpoint: 'https://nestra.asia/api/payment/webhook',
         webhookVerified: false,
         paymentTested: false,
@@ -302,8 +304,8 @@ export function AdminPortalPage() {
             { label: tr('Xác thực (Auth)', 'Auth Mode'), value: runtime.authMode, tone: runtime.authMode === 'SUPABASE_AUTH' || runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
             { label: tr('Cơ sở dữ liệu', 'Database'), value: runtime.databaseStatus, tone: runtime.databaseStatus === 'POSTGRESQL_CONFIGURED' ? 'connected' : runtime.databaseStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
             { label: tr('Lưu trữ tệp', 'File Storage'), value: runtime.storageStatus, tone: runtime.storageStatus === 'CLOUD_OBJECT_STORAGE' ? 'connected' : runtime.storageStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
-            { label: tr('Thanh toán (payOS)', 'Payment Activation'), value: payosHealth?.paymentActivationStatus || 'DISABLED', tone: payosHealth?.paymentActivationStatus === 'CONNECTED' ? 'connected' : 'off' },
-            { label: tr('Xác minh Webhook payOS', 'Webhook Verification'), value: payosHealth?.webhookVerified ? 'INTEGRATION_VERIFIED' : 'PENDING_DEPLOYMENT', tone: payosHealth?.webhookVerified ? 'connected' : 'demo' },
+            { label: tr('Thanh toán (payOS)', 'Payment Readiness'), value: payosHealth?.paymentReadinessStatus || payosHealth?.paymentActivationStatus || 'DISABLED', tone: payosHealth?.paymentReadinessStatus === 'LIVE_APPROVED' ? 'connected' : payosHealth?.paymentReadinessStatus === 'CONFIG_PRESENT' ? 'demo' : 'off' },
+            { label: tr('Xác minh Webhook payOS', 'Webhook Verification'), value: payosHealth?.webhookVerified ? 'WEBHOOK_VERIFIED' : 'PENDING_DEPLOYMENT', tone: payosHealth?.webhookVerified ? 'connected' : 'demo' },
             { label: tr('Thương mại hóa', 'Commercial Status'), value: 'DISABLED', tone: 'off' },
             { label: tr('Thông báo', 'Notifications'), value: runtime.notificationsMode, tone: 'demo' },
             { label: tr('Trợ lý AI', 'AI Mode'), value: runtime.aiMode, tone: runtime.aiMode === 'SERVER_GEMINI_PROXY' ? 'connected' : 'demo' },
@@ -383,7 +385,7 @@ export function AdminPortalPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
                     <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Server SB: {payosHealth.serverSupabaseStatus}</div>
                     <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">payOS Cfg: {payosHealth.payosConfigStatus}</div>
-                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Activation: {payosHealth.paymentActivationStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Readiness: {payosHealth.paymentReadinessStatus || payosHealth.paymentActivationStatus}</div>
                     <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Webhook: {payosHealth.webhookVerified ? 'VERIFIED' : 'PENDING'}</div>
                   </div>
                   <div className="text-[11px] font-mono text-[#475569] break-all">

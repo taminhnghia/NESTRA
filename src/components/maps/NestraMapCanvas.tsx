@@ -116,8 +116,12 @@ export function NestraMapCanvas({
       emitState('MAP_UNAVAILABLE', initial.state);
       setErrorMessage(
         initial.state === 'OFFLINE'
-          ? 'Thiết bị đang ngoại tuyến. Bạn vẫn có thể duyệt danh sách phòng đã tải.'
-          : 'Không thể khởi tạo nền bản đồ trực tuyến.'
+          ? lang === 'en'
+            ? 'You are currently offline. You can still browse loaded listings.'
+            : 'Bản đồ tạm thời chưa tải được. Bạn vẫn có thể tìm kiếm nơi ở.'
+          : lang === 'en'
+          ? 'The map is temporarily unavailable. You can still search for homes.'
+          : 'Bản đồ tạm thời chưa tải được. Bạn vẫn có thể tìm kiếm nơi ở.'
       );
       return;
     }
@@ -175,7 +179,7 @@ export function NestraMapCanvas({
         styleTimeoutId = window.setTimeout(() => {
           if (cancelled || !maplibreRef.current) return;
           if (!map.isStyleLoaded()) {
-            triggerPrimaryFallback('Hết thời gian tải nền bản đồ vector OpenFreeMap.');
+            triggerPrimaryFallback();
           }
         }, MAP_CONFIG.retry.timeoutMs);
 
@@ -208,7 +212,7 @@ export function NestraMapCanvas({
           // Ignore minor glyph/sprite warnings if map style already loaded cleanly
           if (map.isStyleLoaded()) return;
           styleErrorHandled = true;
-          triggerPrimaryFallback('Không thể tải style OpenFreeMap vector.');
+          triggerPrimaryFallback();
         });
 
         resizeObserver = new ResizeObserver(() => {
@@ -219,12 +223,12 @@ export function NestraMapCanvas({
         resizeObserver.observe(containerRef.current);
       } catch {
         if (!cancelled) {
-          triggerPrimaryFallback('Không thể khởi tạo MapLibre GL JS trên trình duyệt này.');
+          triggerPrimaryFallback();
         }
       }
     };
 
-    const triggerPrimaryFallback = (reason: string) => {
+    const triggerPrimaryFallback = () => {
       if (styleTimeoutId !== null) window.clearTimeout(styleTimeoutId);
       if (retryCountRef.current < MAP_CONFIG.retry.maxRetries) {
         retryCountRef.current += 1;
@@ -234,11 +238,7 @@ export function NestraMapCanvas({
         }, 600);
         return;
       }
-      setErrorMessage(
-        lang === 'en'
-          ? `OpenFreeMap unavailable (${reason}). Switched to OpenStreetMap fallback.`
-          : `Nền vector tạm gián đoạn (${reason}). Đã chuyển sang nền dự phòng OpenStreetMap.`
-      );
+      setErrorMessage(null);
       emitState('LEAFLET_OSM_RASTER', 'DEGRADED');
     };
 
@@ -279,8 +279,8 @@ export function NestraMapCanvas({
             emitState('MAP_UNAVAILABLE', 'PROVIDER_ERROR');
             setErrorMessage(
               lang === 'en'
-                ? 'Both OpenFreeMap and OpenStreetMap tile providers are unreachable. List search remains fully available.'
-                : 'Cả OpenFreeMap và nền dự phòng OpenStreetMap đều chưa tải được. Bạn vẫn có thể tìm và xem phòng ở danh sách bên cạnh.'
+                ? 'The map is temporarily unavailable. You can still search for homes.'
+                : 'Bản đồ tạm thời chưa tải được. Bạn vẫn có thể tìm kiếm nơi ở.'
             );
           }
         });
@@ -317,7 +317,11 @@ export function NestraMapCanvas({
       } catch {
         if (!cancelled) {
           emitState('MAP_UNAVAILABLE', 'PROVIDER_ERROR');
-          setErrorMessage('Không thể khởi tạo bản đồ dự phòng. Vui lòng dùng chế độ danh sách.');
+          setErrorMessage(
+            lang === 'en'
+              ? 'The map is temporarily unavailable. You can still search for homes.'
+              : 'Bản đồ tạm thời chưa tải được. Bạn vẫn có thể tìm kiếm nơi ở.'
+          );
         }
       }
     };
@@ -625,14 +629,14 @@ export function NestraMapCanvas({
           <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#20A47B]" />
           <span>
             {engineState === 'RETRYING'
-              ? lang === 'en' ? 'Retrying vector map...' : 'Đang thử tải lại bản đồ vector...'
-              : lang === 'en' ? 'Loading street map...' : 'Đang tải bản đồ đường phố...'}
+              ? lang === 'en' ? 'Retrying map...' : 'Đang thử tải lại bản đồ...'
+              : lang === 'en' ? 'Loading map...' : 'Đang tải bản đồ...'}
           </span>
         </div>
       )}
 
-      {/* Degraded Fallback Notice or Full Error Recovery */}
-      {errorMessage && (engineState === 'DEGRADED' || engineState === 'PROVIDER_ERROR' || engineState === 'OFFLINE') && (
+      {/* Full Error Recovery */}
+      {errorMessage && (engineState === 'PROVIDER_ERROR' || engineState === 'OFFLINE') && (
         <div className="absolute inset-x-4 bottom-20 sm:bottom-6 sm:left-4 sm:right-auto sm:max-w-md z-[440] rounded-2xl bg-white border border-amber-200 shadow-lg p-3.5 flex items-start gap-2.5 text-xs text-[#202C33]">
           {engineState === 'OFFLINE' ? (
             <WifiOff className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -647,7 +651,7 @@ export function NestraMapCanvas({
               className="inline-flex items-center gap-1 font-semibold text-[#123D35] hover:text-[#20A47B] cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" />
-              {lang === 'en' ? 'Retry OpenFreeMap' : 'Thử lại OpenFreeMap'}
+              {lang === 'en' ? 'Retry' : 'Thử lại'}
             </button>
           </div>
         </div>

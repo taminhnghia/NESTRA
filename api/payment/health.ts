@@ -54,7 +54,7 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       ...paymentHealth,
       webhookVerified: false,
       paymentTested: false,
-      paymentActivated: paymentHealth.paymentActivationStatus === 'CONNECTED',
+      paymentActivated: paymentHealth.paymentReadinessStatus === 'LIVE_APPROVED',
     });
   } catch (err) {
     const category = classifySafeErrorCategory(err);

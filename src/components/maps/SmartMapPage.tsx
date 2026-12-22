@@ -226,12 +226,10 @@ export default function SmartMapPage({
     [searchResult.completeItems, selectedId]
   );
 
-  const providerBadge =
-    mapStatus.provider === 'OPENFREEMAP_VECTOR'
-      ? 'OpenFreeMap Vector'
-      : mapStatus.provider === 'LEAFLET_OSM_RASTER'
-      ? 'OSM Fallback'
-      : tr('Bản đồ tạm dừng', 'Map unavailable');
+  const mapOverlayNotice =
+    mapStatus.state === 'PROVIDER_ERROR' || mapStatus.state === 'OFFLINE'
+      ? tr('Bạn vẫn có thể tìm kiếm nơi ở.', 'You can still search homes.')
+      : tr('Vị trí gần đúng · Khoảng cách đường chim bay', 'Approximate location · Straight-line distance');
 
   return (
     <div className={`bg-[#F7F6F2] flex flex-col ${fullscreen ? 'fixed inset-0 z-50' : 'min-h-[calc(100vh-4rem)]'}`}>
@@ -568,7 +566,7 @@ export default function SmartMapPage({
               )}
             </div>
             <div className="bg-white/90 border border-[#E4EEE9] rounded-lg px-2.5 py-1 text-[11px] text-[#5A6B70] w-fit">
-              {providerBadge} · {tr('Tọa độ mẫu gần đúng · Đường chim bay', 'Demo coordinates · Straight-line')}
+              {mapOverlayNotice}
             </div>
           </div>
 

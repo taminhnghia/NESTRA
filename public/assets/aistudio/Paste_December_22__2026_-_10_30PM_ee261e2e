@@ -1,0 +1,1343 @@
+# NESTRA – MEGA FULL PROMPT 17
+
+## PRODUCT EXCELLENCE, CONNECTED PLATFORM & COMMERCIAL READINESS
+
+Project: NESTRA Smart Rental & Living Ecosystem
+
+Repository:
+https://github.com/taminhnghia/NESTRA.git
+
+Official website:
+https://nestra.asia
+
+Fallback deployment:
+https://nestra-jet-eight.vercel.app
+
+Related ecosystem:
+https://github.com/taminhnghia/NESTRA-Pro.git
+
+Baseline reviewed commit:
+037643eeb0f4e52024d6f1d0f51f15130df91883
+
+Target development milestone:
+NESTRA V4.0 Release Candidate.
+
+Do not bump the public version until all applicable release gates are verified.
+
+---
+
+# I. MASTER DIRECTIVE
+
+Act as a multidisciplinary senior product development team consisting of:
+
+- Chief Technology Officer.
+- Product Architect.
+- Senior Full-stack Engineer.
+- UI/UX Design Director.
+- Supabase Architect.
+- Payment Integration Engineer.
+- GIS and Mapping Engineer.
+- Cybersecurity Engineer.
+- QA Automation Engineer.
+- DevOps Engineer.
+- Marketplace Product Manager.
+
+Your mission is to complete, consolidate, stabilize and elevate the existing NESTRA platform into a professional, scalable rental and living marketplace for Vietnam.
+
+Execute all 30 batches sequentially in one development program.
+
+Do not stop after creating a plan.
+
+Implement actual source code, business logic, database migrations, UI improvements, automated tests and documentation.
+
+If a batch requires unavailable external credentials or owner approval, document the blocker and continue independent batches.
+
+## NON-NEGOTIABLE RULES
+
+1. Inspect the latest repository before editing.
+2. Preserve all existing working features.
+3. Do not rewrite the application from scratch.
+4. Do not create duplicate modules.
+5. Do not replace the working map engine.
+6. Do not replace Supabase with Firebase or another database.
+7. Do not replace payOS with another payment provider.
+8. Preserve working Vercel deployments.
+9. Preserve nestra.asia as the official domain.
+10. Do not modify DNS without owner approval.
+11. Do not expose credentials.
+12. Do not introduce mandatory paid services.
+13. Do not delete or overwrite real user data.
+14. Do not automatically enable real payments.
+15. Do not modify the NESTRA Pro repository.
+16. Do not claim tests passed unless actually executed.
+17. Do not create fake reviews, verification badges or transaction statistics.
+18. Preserve existing routes and backward compatibility.
+19. Prioritize Vietnamese mobile-first experience.
+20. Deliver a functioning product, not just additional dashboards and documentation.
+
+---
+
+# PHASE A – PLATFORM STABILITY
+
+## BATCH 01. COMPLETE REPOSITORY AUDIT
+
+Audit the current repository and generate an implementation matrix covering:
+
+- Public frontend.
+- Authentication.
+- User profiles.
+- Search and filtering.
+- Smart map.
+- Property inventory.
+- Rental journey.
+- Viewing appointments.
+- Offers and applications.
+- Roommate matching.
+- Landlord portal.
+- Operator portal.
+- Broker portal.
+- Living marketplace.
+- Community.
+- Admin Center.
+- Supabase.
+- payOS.
+- NESTRA Pro integration.
+- Security.
+- Performance.
+- Vercel deployment.
+
+Classify every feature:
+
+- NOT_IMPLEMENTED.
+- PARTIAL.
+- UI_ONLY.
+- DEMO_FUNCTIONAL.
+- CONNECTED_FUNCTIONAL.
+- E2E_VERIFIED.
+- BLOCKED.
+
+Reuse and update existing feature matrices.
+
+Do not build a second implementation of an existing module.
+
+## BATCH 02. VERCEL RUNTIME STABILIZATION
+
+Preserve the current Node.js 22.x and Bun architecture.
+
+Review:
+
+- package.json.
+- bun.lock.
+- vite.config.ts.
+- vercel.json.
+- api directory.
+- ESM module resolution.
+- Dynamic SDK imports.
+- Serverless function cold starts.
+- SPA rewrites.
+- Static asset caching.
+- Environment variables.
+
+Preserve and test:
+
+GET /api/health
+
+GET /api/payment/health
+
+POST /api/payment/webhook
+
+POST /api/payment/create
+
+GET /api/payment/status
+
+POST /api/payment/cancel
+
+Requirements:
+
+- No FUNCTION_INVOCATION_FAILED.
+- No unexpected HTML responses from API routes.
+- Correct HTTP status codes.
+- Correct JSON response format.
+- No API requests rewritten to index.html.
+- No secret leakage.
+- No automatic production activation.
+
+Add regression tests for missing environment variables and unavailable upstream services.
+
+## BATCH 03. ENVIRONMENT & FEATURE FLAG GOVERNANCE
+
+Create a single authoritative configuration system using existing configuration modules.
+
+Support explicit operating modes:
+
+- DEMO_LOCAL.
+- CONNECTED_SUPABASE.
+
+Payment modes:
+
+- DISABLED.
+- TEST, only when supported by the configured provider.
+- LIVE.
+
+Reject unknown configuration values.
+
+Never interpret an unknown payment mode as enabled.
+
+Maintain independent feature flags for:
+
+- Database.
+- Authentication.
+- Storage.
+- Realtime chat.
+- Payment.
+- Commercial features.
+- NESTRA Pro integration.
+- Search engine indexing.
+
+Distinguish Vercel Production deployment from commercial production activation.
+
+Never automatically enable commercial features because NODE_ENV is production.
+
+## BATCH 04. SUPABASE COMPLETION
+
+Audit all existing SQL migrations, including migrations 001 through 014 and any newer migrations.
+
+Review:
+
+- Database schema.
+- Foreign keys.
+- Unique constraints.
+- Indexes.
+- RLS policies.
+- Storage policies.
+- RPC functions.
+- Realtime configuration.
+- Authentication.
+- User profile creation.
+- Organization memberships.
+- Workspace isolation.
+
+Use additive, versioned migrations.
+
+Never automatically execute destructive SQL.
+
+Do not rerun the fresh database initialization script against an existing database without verifying compatibility.
+
+Prepare a safe migration checklist.
+
+If live Supabase access is unavailable, mark migrations as PENDING_OWNER_EXECUTION or NOT_VERIFIED.
+
+## BATCH 05. AUTHENTICATION & ACCOUNT MANAGEMENT
+
+Complete existing Supabase Auth flows:
+
+- Email registration.
+- Email verification.
+- Login.
+- Logout.
+- Forgot password.
+- Reset password.
+- Session refresh.
+- Auth callback.
+- Google login when configured.
+- Account recovery.
+- Account deletion request.
+
+Support multiple authorized roles per user.
+
+Prevent users from assigning themselves privileged roles.
+
+Never silently fall back to demo authentication in connected mode.
+
+Ensure correct redirects for nestra.asia and approved deployment origins.
+
+## BATCH 06. SECURITY & DATA PRIVACY
+
+Implement or verify server-side authorization for every private operation.
+
+Cover:
+
+- User identity.
+- Organization.
+- Workspace.
+- Entity ownership.
+- Delegated permissions.
+- Role permissions.
+- Resource-level access.
+
+Prevent:
+
+- IDOR.
+- Unauthorized workspace access.
+- Privilege escalation.
+- Cross-user data leakage.
+- Malicious uploads.
+- Stored XSS.
+- Open redirects.
+- Sensitive data exposure.
+- Client-side payment manipulation.
+- Unauthorized RPC execution.
+
+Audit public and private Supabase storage buckets.
+
+Use signed URLs for private documents.
+
+Never expose Supabase secret keys or payOS credentials through VITE variables.
+
+Separate public health endpoints from authenticated administrative diagnostics.
+
+---
+
+# PHASE B – PREMIUM PRODUCT EXPERIENCE
+
+## BATCH 07. NESTRA DESIGN SYSTEM 2.1
+
+Preserve and refine the existing visual identity:
+
+- Forest Green: #123D35.
+- Emerald: #20A47B.
+- Champagne: #D5B47C.
+- Warm Ivory: #F7F6F2.
+
+Design direction:
+
+Premium, warm, architectural, modern, trustworthy and approachable.
+
+Create consistent:
+
+- Typography.
+- Buttons.
+- Inputs.
+- Cards.
+- Badges.
+- Modals.
+- Drawers.
+- Tables.
+- Navigation.
+- Empty states.
+- Skeleton loading.
+- Error states.
+- Notifications.
+- Mobile bottom navigation.
+
+Avoid excessive gradients, decorative clutter and unnecessary animations.
+
+Support reduced-motion preferences.
+
+Keep customer-facing pages free from technical implementation labels.
+
+## BATCH 08. HOMEPAGE & PUBLIC FRONTEND
+
+Refine the existing homepage without removing working functionality.
+
+Create a coherent customer journey through:
+
+- Hero search.
+- Property categories.
+- Recommended homes.
+- Featured listings.
+- Popular areas.
+- Student accommodation.
+- Worker accommodation.
+- Corporate housing.
+- Roommate matching.
+- Lifestyle services.
+- Verified hosts where verification is genuine.
+- Partner registration.
+- Help Center.
+
+Use existing local image assets.
+
+Avoid duplicate listings and repeated sections.
+
+Never show fabricated customer counts or fake trust indicators.
+
+All CTA buttons must perform meaningful actions.
+
+## BATCH 09. SMART SEARCH & RENTAL INTELLIGENCE
+
+Upgrade the existing search engine.
+
+Support natural Vietnamese queries such as:
+
+“Tìm căn hộ dưới 6 triệu, gần Quận 3, có chỗ để xe và cho nuôi mèo.”
+
+“Tìm phòng cho 2 sinh viên gần UEH, ngân sách 3 triệu mỗi người.”
+
+“Tìm 10 phòng cho nhân viên công ty gần khu công nghiệp.”
+
+Parse:
+
+- Location.
+- Budget.
+- Property type.
+- Occupancy.
+- Number of rooms.
+- Move-in date.
+- Lease duration.
+- Amenities.
+- Pet policy.
+- Parking.
+- Work and study destinations.
+
+Distinguish hard requirements from preferences.
+
+Do not silently relax hard requirements.
+
+Provide explainable matching scores.
+
+Avoid discrimination based on sensitive personal attributes.
+
+Preserve a functional local search engine without requiring paid AI services.
+
+## BATCH 10. SMART MAP 2.1 & TECHNICAL LABEL CLEANUP
+
+Preserve the currently working:
+
+- OpenFreeMap.
+- MapLibre GL JS.
+- Explicit bundled worker URL.
+- Leaflet.
+- OpenStreetMap fallback.
+- Existing CSP configuration where required.
+
+Do not replace the map architecture.
+
+Remove unnecessary customer-facing labels such as:
+
+- OpenFreeMap Vector.
+- Free map engine.
+- Map provider diagnostics.
+- Technical fallback messages during normal operation.
+
+Keep legally required attribution.
+
+Display approximate-coordinate warnings only when locations are actually approximate.
+
+Display straight-line distance clarification where applicable.
+
+Improve:
+
+- Price markers.
+- Marker clustering.
+- Selected property highlight.
+- Map and list synchronization.
+- Search within visible map area.
+- Radius search.
+- Full-screen mobile map.
+- Saved locations.
+- Multiple destinations.
+- Map loading skeletons.
+- Graceful fallback.
+
+When both map providers fail, show:
+
+“Bản đồ tạm thời chưa tải được. Bạn vẫn có thể tìm kiếm nơi ở.”
+
+Use a simple “Thử lại” button.
+
+Move technical provider information to Admin System Health.
+
+Do not present estimated travel times as live traffic data.
+
+## BATCH 11. PROPERTY DETAIL EXPERIENCE
+
+Upgrade property detail pages with:
+
+- Professional photo gallery.
+- Property overview.
+- Available rooms and units.
+- Room-level pricing.
+- Move-in availability.
+- Floor area.
+- Occupancy.
+- Furniture.
+- Amenities.
+- Utilities.
+- Pet policy.
+- Parking.
+- Rental conditions.
+- Host information.
+- Location.
+- Nearby facilities.
+- Total monthly cost.
+- Move-in cost.
+- Save and compare.
+- Contact host.
+- Schedule viewing.
+- Submit rental application.
+
+Support room-specific deep links.
+
+Never silently select the first available room when the user has selected a different room.
+
+Do not expose current resident information.
+
+## BATCH 12. TRUE COST & RENTAL DECISION LAB
+
+Complete the existing rental cost calculator.
+
+Separate:
+
+- Monthly rent.
+- Electricity.
+- Water.
+- Internet.
+- Parking.
+- Management fees.
+- Other recurring fees.
+- Refundable deposit.
+- Prepaid rent.
+- Non-refundable fees.
+- Optional services.
+
+Calculate:
+
+- Monthly recurring cost.
+- Initial move-in cash requirement.
+- 3-month cost.
+- 6-month cost.
+- 12-month cost.
+- Cost per occupant.
+- Shared expenses.
+
+Never double-count deposits or prepaid rent.
+
+Clearly distinguish estimates from confirmed prices.
+
+Allow comparison between multiple selected rooms.
+
+Support saved comparisons and decision notes.
+
+---
+
+# PHASE C – CUSTOMER RENTAL ECOSYSTEM
+
+## BATCH 13. NESTRA HOME – PERSONAL RENTAL CENTER
+
+Consolidate the existing personal dashboard.
+
+Support:
+
+- Saved homes.
+- Saved searches.
+- Comparisons.
+- Viewing appointments.
+- Conversations.
+- Offers.
+- Applications.
+- Rental journey.
+- Drafts.
+- Budget planning.
+- Move-in checklist.
+- Living services.
+- Notifications.
+
+Create a unified rental journey with stages:
+
+DISCOVER → SHORTLIST → COMPARE → CONTACT → VIEWING → NEGOTIATE → APPLY → PREPARE_MOVE_IN → MOVE_IN → LIVE → RENEW → MOVE_OUT.
+
+Allow multiple independent rental journeys.
+
+Never automatically create a legal contract from an accepted marketplace offer.
+
+## BATCH 14. ROOMMATE & GROUP RENTAL
+
+Complete the roommate and group rental experience.
+
+Support:
+
+- Personal roommate profile.
+- Lifestyle preferences.
+- Shared budget.
+- Group creation.
+- Invitations.
+- Shared property shortlist.
+- Voting.
+- Group viewing.
+- Group decisions.
+- Shared expenses.
+- Individual expenses.
+- Move-in planning.
+
+Expense allocation methods:
+
+- Equal split.
+- Per occupant.
+- Room size.
+- Custom amount.
+- Custom percentage.
+- Individual parking and service fees.
+
+Use integer VND calculations and deterministic rounding.
+
+Prevent removed group members from accessing private group information.
+
+## BATCH 15. VIEWING, CHAT & RENTAL APPLICATIONS
+
+Complete end-to-end workflows:
+
+1. Customer selects a specific room.
+2. Customer contacts the authorized host or broker.
+3. Customer requests a viewing appointment.
+4. Host confirms or proposes another time.
+5. Customer attends the viewing.
+6. Customer submits an offer or application.
+7. Host reviews the application.
+8. Both parties agree on preliminary terms.
+9. Customer prepares to move in.
+
+Support appointment cancellation and rescheduling.
+
+Prevent duplicate reservations and duplicate applications.
+
+Implement real-time chat only when connected and configured.
+
+Preserve local demo functionality separately.
+
+Include reporting and blocking controls.
+
+---
+
+# PHASE D – PROPERTY SUPPLY & PARTNER ECOSYSTEM
+
+## BATCH 16. NESTRA HOST – LANDLORD CENTER
+
+Complete the landlord portal.
+
+Support:
+
+- Individual property owners.
+- Multi-property owners.
+- Building owners.
+- Professional landlords.
+- Corporate property owners.
+
+Inventory hierarchy:
+
+Property → Building → Block → Floor → Unit → Room → Bed.
+
+Allow optional hierarchy levels.
+
+Support:
+
+- Create listing.
+- Draft listing.
+- Duplicate listing.
+- Bulk room creation.
+- CSV import preview.
+- Room-level pricing.
+- Availability calendar.
+- Media management.
+- Listing quality score.
+- Publish and unpublish.
+- Inquiry management.
+- Viewing appointments.
+- Applications.
+- Marketplace performance.
+
+Never publish an incomplete or unauthorized listing.
+
+## BATCH 17. NESTRA OPERATOR – MASTER TENANT & MULTI-OWNER MANAGEMENT
+
+Support professional operators who rent multiple properties from multiple legal owners and sublet them.
+
+Distinguish:
+
+- Legal owner.
+- Master tenant.
+- Authorized operator.
+- Property manager.
+- Listing publisher.
+- Authorized broker.
+
+Manage:
+
+- Multiple property owners.
+- Multiple buildings.
+- Multiple units.
+- Authorization records.
+- Subletting rights.
+- Authorization start and expiry dates.
+- Inventory allocation.
+- Public listing permissions.
+- Availability synchronization.
+
+Expired authorization must prevent new unauthorized publications.
+
+Do not automatically terminate existing tenant contracts.
+
+Keep advanced operational accounting and legal contract management in NESTRA Pro.
+
+## BATCH 18. NESTRA BROKER – BROKER NETWORK
+
+Complete the broker ecosystem.
+
+Support:
+
+- Independent brokers.
+- Brokerage companies.
+- Brokerage staff.
+- Referral partners.
+- Affiliates.
+
+Features:
+
+- Authorized property catalog.
+- Lead registration.
+- Lead attribution.
+- Viewing management.
+- Customer pipeline.
+- Referral links.
+- QR referral codes.
+- Commission policies.
+- Commission statements.
+- Reconciliation.
+- Dispute management.
+
+Commission methods:
+
+- Fixed amount.
+- Percentage.
+- Qualified rental commission.
+- Tiered commission.
+- Shared commission.
+
+Commission lifecycle:
+
+PENDING → QUALIFIED → APPROVED → PAYABLE → PAID.
+
+Also support REJECTED, REVERSED and DISPUTED.
+
+Prevent duplicate commissions.
+
+Never automatically transfer real money.
+
+## BATCH 19. PROPERTY DISTRIBUTION NETWORK
+
+Implement a canonical inventory model.
+
+A physical room must have one authoritative inventory identity even when advertised by multiple authorized brokers.
+
+Support:
+
+- Exclusive distribution.
+- Non-exclusive distribution.
+- Authorized listing publication.
+- Distribution grants.
+- Grant expiry.
+- Grant revocation.
+- Listing synchronization.
+- Attribution conflicts.
+- Duplicate detection.
+
+Prevent misleading availability and duplicate inventory counts.
+
+---
+
+# PHASE E – LIVING MARKETPLACE & COMMUNITY
+
+## BATCH 20. NESTRA LIVING MARKETPLACE
+
+Complete the living services and household marketplace.
+
+Categories include:
+
+- Moving services.
+- Cleaning.
+- Laundry.
+- Air conditioner cleaning.
+- Home repairs.
+- Electrical repairs.
+- Plumbing.
+- Internet installation.
+- Furniture.
+- Household appliances.
+- Household consumables.
+- Drinking water.
+- Personal care products.
+- Storage services.
+- Pet services.
+- Used furniture.
+- Home decoration.
+- Smart home devices.
+
+Support:
+
+- Physical products.
+- Individual services.
+- Service packages.
+- Recurring services.
+- Quotation requests.
+- Scheduled appointments.
+- Multi-service requests.
+
+Do not duplicate the same service in separate unrelated modules.
+
+## BATCH 21. SERVICE PROVIDER CENTER
+
+Allow one provider to offer multiple products and services.
+
+Complete:
+
+- Provider profile.
+- Storefront.
+- Product catalog.
+- Service catalog.
+- Service areas.
+- Operating hours.
+- Appointment duration.
+- Capacity.
+- Pricing.
+- Quotation management.
+- Booking calendar.
+- Order management.
+- Customer communication.
+- Eligible reviews.
+- Service performance.
+
+Support a customer booking multiple services with one provider.
+
+Support multi-provider requests when appropriate.
+
+Prevent double-booking.
+
+Never automatically confirm unavailable appointment slots.
+
+## BATCH 22. NESTRA COMMUNITY
+
+Consolidate existing community and roommate-related features.
+
+Support useful housing-related content:
+
+- Neighborhood discussions.
+- Rental experiences.
+- Moving advice.
+- Roommate posts.
+- Used household items.
+- Community recommendations.
+- Living guides.
+- Safety information.
+
+Implement:
+
+- Moderation.
+- Reporting.
+- Spam prevention.
+- Privacy controls.
+- User blocking.
+- Community guidelines.
+
+Do not turn NESTRA into an unrelated general-purpose social network.
+
+---
+
+# PHASE F – PAYMENT & COMMERCIAL INFRASTRUCTURE
+
+## BATCH 23. NESTRA PAY – PAYOS HARDENING
+
+Preserve the working payOS integration.
+
+Review:
+
+- paymentEnv.ts.
+- paymentCatalog.ts.
+- paymentLogger.ts.
+- payosClient.ts.
+- payosWebhook.ts.
+- supabasePaymentPersistence.ts.
+- All payment API handlers.
+- Existing payment SQL migrations.
+
+Required improvements:
+
+1. Validate payment modes against an explicit allowlist.
+2. Validate APP_BASE_URL as an approved HTTPS origin.
+3. Never enable live payments through unknown configuration values.
+4. Use authoritative server-side SKU prices.
+5. Validate order codes and integer VND amounts.
+6. Verify order ownership.
+7. Verify user and organization eligibility.
+8. Verify webhook signatures before business mutations.
+9. Validate required signed transaction fields.
+10. Do not default missing transaction success codes to success.
+11. Do not treat malformed RPC responses as successful processing.
+12. Implement strict RPC response validation.
+13. Preserve atomic webhook processing.
+14. Prevent duplicate orders and duplicate entitlement activation.
+15. Prevent replay attacks.
+16. Handle late payments safely.
+17. Handle cancellation and payment race conditions.
+18. Reconcile provider payment status with local records.
+19. Never trust payment return URL query parameters.
+20. Use safe structured logging without sensitive data.
+
+Separate payment readiness statuses:
+
+- DISABLED.
+- NOT_CONFIGURED.
+- CONFIG_PRESENT.
+- WEBHOOK_VERIFIED.
+- TRANSACTION_TESTED.
+- LIVE_APPROVED.
+
+Do not report CONNECTED solely because credentials exist.
+
+Preserve the signed payOS registration sample acknowledgment.
+
+Never create real orders or revenue from sample webhooks.
+
+Keep webhook handling available for reconciliation of previously created legitimate orders even when new payment creation is disabled.
+
+## BATCH 24. COMMERCIAL MANAGEMENT CENTER
+
+Prepare configurable commercial models:
+
+- Standard listing fees.
+- Featured listing fees.
+- Advertising placements.
+- Landlord subscriptions.
+- Broker subscriptions.
+- Operator subscriptions.
+- Living marketplace platform fees.
+- Partner service fees.
+- Referral commissions.
+- NESTRA Pro referral programs.
+
+Support:
+
+- Product and SKU catalog.
+- Pricing versions.
+- Plans.
+- Entitlements.
+- Orders.
+- Payment attempts.
+- Transactions.
+- Refund requests.
+- Billing history.
+- Reconciliation.
+- Revenue analytics.
+
+Existing price values must remain draft or configurable until owner approval.
+
+Clearly label sponsored listings.
+
+Sponsored listings must still respect user search requirements.
+
+Keep commercial activation disabled.
+
+Do not collect third-party rent, deposits, utility bills or building fees into NESTRA's default bank account.
+
+Do not implement escrow, automatic fund splitting or broker payouts without legal and payment-provider approval.
+
+---
+
+# PHASE G – NESTRA PRO & ADMINISTRATION
+
+## BATCH 25. NESTRA CONNECT – PRO INTEGRATION
+
+Preserve the architectural separation:
+
+NESTRA = Marketplace and customer acquisition.
+
+NESTRA Pro = Property management and operational ERP.
+
+Define versioned integration contracts.
+
+NESTRA Pro to NESTRA:
+
+- Public property information.
+- Building information.
+- Public room inventory.
+- Availability.
+- Public pricing.
+- Amenities.
+- Approved media.
+- Authorized operator information.
+
+NESTRA to NESTRA Pro:
+
+- Qualified rental leads.
+- Viewing appointments.
+- Rental applications.
+- Accepted preliminary offers.
+- Move-in requests.
+- Broker referrals.
+- Living service requests.
+
+Implement:
+
+- External IDs.
+- Organization mapping.
+- Event schemas.
+- Idempotency keys.
+- Correlation IDs.
+- Outbox.
+- Inbox.
+- Retry.
+- Dead-letter queue.
+- Conflict resolution.
+- Consent validation.
+- Audit trail.
+
+Separate MOCK_SUCCESS from actual SYNCED.
+
+Do not synchronize:
+
+- Biometric information.
+- Fingerprints.
+- Lock credentials.
+- Camera streams.
+- Private resident documents.
+- Unnecessary debt information.
+
+Do not implement automatic residential lockouts based on overdue payments.
+
+Do not modify NESTRA Pro source code in this batch.
+
+## BATCH 26. ADMIN CONTROL CENTER
+
+Consolidate administrative functions.
+
+Include:
+
+- Executive dashboard.
+- User management.
+- Organization management.
+- Role and permission management.
+- Listing moderation.
+- Host verification.
+- Broker verification.
+- Provider verification.
+- Reports and disputes.
+- Content management.
+- Master data.
+- Pricing configuration.
+- Commercial feature flags.
+- Payment reconciliation.
+- Integration management.
+- System health.
+- Audit logs.
+- Support tickets.
+- Feedback.
+- Release management.
+
+Display actual system status.
+
+Do not fabricate connected services, successful transactions or business statistics.
+
+Protect sensitive administrative functions with server-side authorization.
+
+---
+
+# PHASE H – GROWTH, PERFORMANCE & RELEASE
+
+## BATCH 27. SEO, CONTENT & CUSTOMER ACQUISITION
+
+Prepare production-quality SEO architecture for nestra.asia.
+
+Support:
+
+- Canonical URLs.
+- Metadata.
+- Open Graph.
+- Structured data.
+- Sitemap.
+- Robots configuration.
+- Public listing pages.
+- Property category pages.
+- Location landing pages.
+- Living service pages.
+- Rental guides.
+- FAQ.
+- Help Center.
+
+Only index genuine, public and eligible content after explicit activation.
+
+Never index:
+
+- Demo listings.
+- Private profiles.
+- User dashboards.
+- Administrative pages.
+- Private applications.
+- Private messages.
+
+Prepare customer acquisition funnels for tenants, hosts, brokers, operators and service providers.
+
+Use real analytics events, not fabricated conversion data.
+
+## BATCH 28. MOBILE, PWA & PERFORMANCE
+
+Optimize for:
+
+- 320px.
+- 360px.
+- 390px.
+- 430px.
+- 768px.
+- 1024px.
+- 1440px.
+- 1920px.
+
+Review:
+
+- Responsive navigation.
+- Mobile search.
+- Map interaction.
+- Photo galleries.
+- Forms.
+- Tables.
+- Dialogs.
+- Touch targets.
+- Keyboard accessibility.
+- Image loading.
+- Route-level code splitting.
+- Lazy map loading.
+- Bundle size.
+- Search performance.
+- Service worker updates.
+
+Do not cache private API responses.
+
+Do not reload the application during active form editing or payment processing.
+
+Preserve drafts across safe application updates.
+
+Performance targets:
+
+- LCP ≤ 2.5 seconds.
+- CLS ≤ 0.1.
+- INP ≤ 200 milliseconds.
+
+Measure actual results.
+
+Do not claim target achievement without measurement.
+
+## BATCH 29. FULL BUSINESS & SECURITY TESTING
+
+Run:
+
+- Clean dependency installation.
+- TypeScript checks.
+- Unit tests.
+- Business rule tests.
+- Security regression tests.
+- API tests.
+- Production build.
+- Playwright browser tests.
+- GitHub Actions verification.
+
+Test actual business workflows:
+
+1. Customer registration and login.
+2. Property search.
+3. Map loading.
+4. Room selection.
+5. Favorite and comparison.
+6. Contact host.
+7. Viewing appointment.
+8. Rental application.
+9. Landlord listing creation.
+10. Multiple room availability.
+11. Multi-owner operator authorization.
+12. Broker lead registration.
+13. Commission deduplication.
+14. Roommate group creation.
+15. Shared expense calculation.
+16. Living product order.
+17. Multi-service booking.
+18. Supabase RLS isolation.
+19. Cross-user access rejection.
+20. Draft persistence.
+21. Storage failure recovery.
+22. Duplicate transaction prevention.
+23. Webhook signature verification.
+24. Signed registration sample.
+25. Malformed webhook rejection.
+26. Payment amount mismatch.
+27. Payment cancellation race condition.
+28. NESTRA Pro mock synchronization.
+29. Mobile navigation.
+30. Vercel deep-link refresh.
+
+Test with missing external configuration.
+
+Use isolated test data.
+
+Do not create real payments during automated testing.
+
+Do not replace business workflow assertions with simple page-heading checks.
+
+If Chromium or live services are unavailable, report BLOCKED rather than PASS.
+
+## BATCH 30. FINAL RELEASE & VERCEL VERIFICATION
+
+Prepare a stable release candidate.
+
+Verify the deployment associated with the intended Git commit.
+
+Check:
+
+https://nestra.asia
+
+https://www.nestra.asia
+
+https://nestra-jet-eight.vercel.app
+
+https://nestra.asia/api/health
+
+https://nestra.asia/api/payment/health
+
+Verify webhook registration through the legitimate payOS dashboard when authorized.
+
+Do not send fabricated payment events to production.
+
+Verify:
+
+- Domain resolution.
+- HTTPS.
+- Correct deployment version.
+- API routing.
+- Homepage.
+- Authentication.
+- Search.
+- Map.
+- Mobile layout.
+- Private routes.
+- Error recovery.
+- Cache behavior.
+- Rollback readiness.
+
+Do not change DNS or promote an unverified deployment.
+
+Do not activate commercial features without explicit owner approval.
+
+---
+
+# FINAL DOCUMENTATION
+
+Update existing documentation and create missing documents only when necessary:
+
+- NESTRA_RELEASE_STATUS.md.
+- FEATURE_COMPLETION_MATRIX.md.
+- TEST_REPORT.md.
+- BROWSER_TEST_REPORT.md.
+- SECURITY_AUDIT_REPORT.md.
+- SUPABASE_MIGRATION_STATUS.md.
+- SUPABASE_RLS_TEST_REPORT.md.
+- PAYMENT_SECURITY_REPORT.md.
+- PAYOS_ACTIVATION_CHECKLIST.md.
+- NESTRA_MAP_ARCHITECTURE.md.
+- UI_UX_AUDIT_REPORT.md.
+- NESTRA_PRO_INTEGRATION_CONTRACT.md.
+- COMMERCIAL_ACTIVATION_CHECKLIST.md.
+- VERCEL_DEPLOYMENT_CHECKLIST.md.
+- PRODUCTION_ACTIVATION.md.
+- ROLLBACK_GUIDE.md.
+- KNOWN_ISSUES.md.
+- CHANGELOG.md.
+
+Create a consolidated owner checklist containing only actions that genuinely require the project owner.
+
+# FINAL ACCEPTANCE GATES
+
+## GATE A – STABLE WEB
+
+Required:
+
+- Clean install PASS.
+- TypeScript PASS.
+- Business tests PASS.
+- Production build PASS.
+- GitHub Actions SUCCESS.
+- Browser E2E verified.
+- Vercel deployment verified.
+- No unresolved P0 issues.
+- Working map preserved.
+
+## GATE B – CONNECTED PLATFORM
+
+Required:
+
+- Supabase migrations verified.
+- Authentication verified.
+- RLS verified.
+- Storage verified.
+- User isolation verified.
+- Real data persistence verified.
+- No demo fallback in connected mode.
+
+## GATE C – PAYMENT READY
+
+Required:
+
+- payOS configuration verified.
+- Webhook registration verified.
+- Signed webhook validation verified.
+- Atomic reconciliation verified.
+- Duplicate transaction prevention verified.
+- Authorized test transaction verified.
+- Payment and commercial approval documented.
+
+## GATE D – COMMERCIAL PRODUCTION
+
+Required:
+
+- All previous gates passed.
+- Owner approval.
+- Approved pricing.
+- Terms of service.
+- Privacy policy.
+- Refund policy.
+- Customer support process.
+- Monitoring.
+- Backup and recovery.
+- Incident response.
+- Legal and payment-provider review.
+
+Do not declare COMMERCIAL_PRODUCTION_READY unless all applicable gates pass.
+
+# FINAL IMPLEMENTATION REPORT
+
+Return one consolidated report containing:
+
+- Baseline commit.
+- Final commit, if available.
+- Current version.
+- Files modified.
+- Features completed.
+- Features preserved.
+- Bugs fixed.
+- Database migration status.
+- Authentication status.
+- RLS status.
+- Map status.
+- Payment status.
+- Webhook status.
+- NESTRA Pro integration status.
+- TypeScript result.
+- Unit test result.
+- Business test result.
+- Security test result.
+- Browser test result.
+- Build result.
+- GitHub Actions result.
+- Vercel verification result.
+- Performance measurements.
+- Outstanding blockers.
+- Owner actions.
+- Rollback instructions.
+- Release recommendation.
+
+Use honest statuses:
+
+PASS / FAIL / PARTIAL / BLOCKED / NOT_TESTED / NOT_CONFIGURED / DEMO_ONLY.
+
+Do not fabricate completion.
+
+Implement all 30 batches in sequence.
+
+Continue independent work when external configuration is unavailable.
+
+START IMPLEMENTATION NOW.

@@ -8,6 +8,7 @@ import {
   buildWebhookEventKey,
   isPayosSampleWebhookPayload,
   sanitizeWebhookPayloadForAudit,
+  validateWebhookRpcResult,
   verifyPayosWebhookSignature,
 } from '../_lib/payosWebhook.js';
 import { createServerSupabaseClientAsync } from '../_lib/supabasePaymentPersistence.js';
@@ -183,29 +184,53 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     }
 
     const reference = typeof data.reference === 'string' ? data.reference.trim() : '';
-    const eventKey = buildWebhookEventKey(orderCode, reference, signature);
+    const paymentLinkId = typeof data.paymentLinkId === 'string' ? data.paymentLinkId.trim() : '';
+    const currency = typeof data.currency === 'string' ? data.currency.trim().toUpperCase() : '';
+    const envelopeCode = typeof payload.code === 'string' ? payload.code.trim() : '';
+    const hasExplicitDataCode = data.code !== undefined && data.code !== null;
+    const dataCode = hasExplicitDataCode
+      ? typeof data.code === 'string'
+        ? data.code.trim()
+        : 'INVALID'
+      : '';
+    const explicitSuccess = typeof payload.success === 'boolean' ? payload.success : null;
+
     const receivedAmount = data.amount === undefined || data.amount === null ? null : Number(data.amount);
     const validIntegerAmount =
       receivedAmount !== null && Number.isInteger(receivedAmount) ? receivedAmount : null;
+
+    // Require explicit signed envelope status/currency/identifier fields — never default missing code/success to '00'/true
+    if (!envelopeCode || explicitSuccess === null || !currency || (!reference && !paymentLinkId)) {
+      logSafeServerEvent('warn', 'WEBHOOK_MISSING_SIGNED_FIELDS', requestId, { orderCode });
+      res.status(400).json({
+        ok: false,
+        status: 'MALFORMED_PAYLOAD',
+        requestId,
+        message: 'Verified webhook payload is missing required transaction fields.',
+      });
+      return;
+    }
+
+    const eventKey = buildWebhookEventKey(orderCode, reference || paymentLinkId, signature);
 
     // 8. Process verified payment event atomically via PostgreSQL RPC
     const { data: rpcResult, error: rpcErr } = await supabase.rpc('nestra_process_payos_webhook', {
       p_event_key: eventKey,
       p_order_code: orderCode,
-      p_reference: reference || null,
+      p_reference: reference || paymentLinkId || null,
       p_received_amount_vnd: validIntegerAmount,
-      p_currency: String(data.currency || 'VND'),
-      p_envelope_code: payload.code ? String(payload.code) : '00',
-      p_data_code: data.code ? String(data.code) : '00',
-      p_success: payload.success === undefined ? null : Boolean(payload.success),
+      p_currency: currency,
+      p_envelope_code: envelopeCode,
+      p_data_code: dataCode || (envelopeCode === '00' && explicitSuccess ? '00' : 'MISSING'),
+      p_success: explicitSuccess,
       p_minimized_payload: {
         ...minimizedPayload,
-        envelopeCode: payload.code ? String(payload.code) : '00',
-        success: payload.success !== false,
+        envelopeCode,
+        success: explicitSuccess,
       },
     });
 
-    if (rpcErr || !rpcResult || typeof rpcResult !== 'object') {
+    if (rpcErr) {
       logSafeServerEvent('error', 'WEBHOOK_DB_ERROR', requestId, { orderCode });
       res.status(500).json({
         ok: false,
@@ -216,20 +241,24 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       return;
     }
 
-    const parsed = rpcResult as {
-      httpStatus?: number;
-      processingStatus?: string;
-      duplicate?: boolean;
-      message?: string;
-    };
-    const httpStatus = typeof parsed.httpStatus === 'number' ? parsed.httpStatus : 200;
+    const validatedRpc = validateWebhookRpcResult(rpcResult);
+    if (!validatedRpc.ok) {
+      logSafeServerEvent('error', 'WEBHOOK_MALFORMED_RPC_RESPONSE', requestId, { orderCode });
+      res.status(500).json({
+        ok: false,
+        status: 'DATABASE_ERROR',
+        requestId,
+        message: 'Webhook reconciliation returned an unexpected response.',
+      });
+      return;
+    }
 
-    res.status(httpStatus).json({
-      ok: httpStatus < 400,
-      status: parsed.processingStatus || 'PROCESSED',
-      duplicate: Boolean(parsed.duplicate),
+    res.status(validatedRpc.value.httpStatus).json({
+      ok: validatedRpc.value.httpStatus < 400,
+      status: validatedRpc.value.processingStatus,
+      duplicate: validatedRpc.value.duplicate,
       requestId,
-      message: parsed.message || 'Webhook processed.',
+      message: validatedRpc.value.message,
     });
   } catch (err) {
     const category = classifySafeErrorCategory(err);

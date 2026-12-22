@@ -6713,6 +6713,153 @@ await test('299. [P0 Hotfix 16B] Webhook strict sample check, lazy SDK loading, 
   assert.ok(fs.existsSync('HOTFIX_16B_VERCEL_RUNTIME_REPORT.md'));
 });
 
+await test('300. [Mega 17 Batch 03/23] PAYMENT_MODE allowlist, approved HTTPS APP_BASE_URL, and honest paymentReadinessStatus', async () => {
+  const {
+    getPayosEnvConfig,
+    getServerPaymentHealthSnapshot,
+    isApprovedAppBaseUrl,
+  } = await import('../api/_lib/paymentEnv');
+
+  // Unknown PAYMENT_MODE must be strictly rejected and treated as DISABLED
+  const typoCfg = getPayosEnvConfig({
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'TYPO_LIVE',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://nestra.asia',
+  });
+  assert.equal(typoCfg.paymentModeValid, false);
+  assert.equal(typoCfg.paymentMode, 'DISABLED');
+  assert.equal(typoCfg.enabled, false);
+
+  // APP_BASE_URL must be approved HTTPS origin without credentials/path/query
+  assert.equal(isApprovedAppBaseUrl('https://nestra.asia'), true);
+  assert.equal(isApprovedAppBaseUrl('https://nestra-jet-eight.vercel.app'), true);
+  assert.equal(isApprovedAppBaseUrl('http://nestra.asia'), false);
+  assert.equal(isApprovedAppBaseUrl('https://evil.example.com'), false);
+  assert.equal(isApprovedAppBaseUrl('https://nestra.asia/subpath'), false);
+  assert.equal(isApprovedAppBaseUrl('https://nestra.asia?next=1'), false);
+  assert.equal(isApprovedAppBaseUrl('https://user:pass@nestra.asia'), false);
+
+  // Even when enabled+configured with valid origin, readiness NEVER reports CONNECTED or LIVE_APPROVED solely from env keys
+  const snap = getServerPaymentHealthSnapshot({
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'TEST',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://nestra.asia',
+  });
+  assert.equal(snap.paymentReadinessStatus, 'CONFIG_PRESENT');
+  assert.notEqual(snap.paymentActivationStatus, 'CONNECTED');
+
+  // Unapproved origin drops readiness to NOT_CONFIGURED and falls back webhook URL to official domain
+  const badOriginSnap = getServerPaymentHealthSnapshot({
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'TEST',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://evil.example.com',
+  });
+  assert.equal(badOriginSnap.appBaseUrlApproved, false);
+  assert.equal(badOriginSnap.paymentReadinessStatus, 'NOT_CONFIGURED');
+  assert.equal(badOriginSnap.webhookEndpoint, 'https://nestra.asia/api/payment/webhook');
+});
+
+await test('301. [Mega 17 Batch 23] Webhook rejects missing code/success/currency and strictly validates RPC responses', async () => {
+  const fs = await import('node:fs');
+  const {
+    computePayosWebhookSignature,
+    evaluatePayosWebhookEvent,
+    validateWebhookRpcResult,
+  } = await import('../api/_lib/payosWebhook');
+
+  const checksumKey = 'mega17-test-checksum-only';
+  const order = { orderCode: 3001, amountVnd: 79000, currency: 'VND' as const, status: 'PENDING' as const, userId: 'u1' };
+
+  const missingCodeData = { orderCode: 3001, amount: 79000, currency: 'VND', reference: 'REF-NOCODE' };
+  const noCodeRes = evaluatePayosWebhookEvent({
+    payload: { success: true, data: missingCodeData, signature: computePayosWebhookSignature(missingCodeData, checksumKey) },
+    checksumKey,
+    existingOrder: order,
+    processedEventKeys: new Set(),
+  });
+  assert.equal(noCodeRes.httpStatus, 422);
+  assert.equal(noCodeRes.processingStatus, 'REJECTED_STATUS');
+
+  const noSuccessRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', data: missingCodeData, signature: computePayosWebhookSignature(missingCodeData, checksumKey) },
+    checksumKey,
+    existingOrder: order,
+    processedEventKeys: new Set(),
+  });
+  assert.equal(noSuccessRes.httpStatus, 422);
+  assert.equal(noSuccessRes.processingStatus, 'REJECTED_STATUS');
+
+  const missingCurrencyData = { orderCode: 3001, amount: 79000, reference: 'REF-NOCUR' };
+  const noCurrencyRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: missingCurrencyData, signature: computePayosWebhookSignature(missingCurrencyData, checksumKey) },
+    checksumKey,
+    existingOrder: order,
+    processedEventKeys: new Set(),
+  });
+  assert.equal(noCurrencyRes.httpStatus, 409);
+  assert.equal(noCurrencyRes.processingStatus, 'AMOUNT_MISMATCH');
+
+  assert.equal(validateWebhookRpcResult(null).ok, false);
+  assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'UNKNOWN', duplicate: false }).ok, false);
+  assert.equal(validateWebhookRpcResult({ httpStatus: 999, processingStatus: 'PROCESSED', duplicate: false }).ok, false);
+  assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'PROCESSED' }).ok, false);
+  assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'PROCESSED', duplicate: false, message: 'OK' }).ok, true);
+
+  const webhookSrc = fs.readFileSync('api/payment/webhook.ts', 'utf8');
+  assert.ok(webhookSrc.includes('validateWebhookRpcResult('));
+  assert.equal(webhookSrc.includes("payload.code ? String(payload.code) : '00'"), false);
+  assert.equal(webhookSrc.includes('payload.success !== false'), false);
+});
+
+await test('302. [Mega 17 Batch 10] Smart Map 2.1 removes customer-facing technical labels and keeps worker fix', async () => {
+  const fs = await import('node:fs');
+  const smartMapSrc = fs.readFileSync('src/components/maps/SmartMapPage.tsx', 'utf8');
+  const canvasSrc = fs.readFileSync('src/components/maps/NestraMapCanvas.tsx', 'utf8');
+
+  assert.equal(smartMapSrc.includes('OpenFreeMap Vector'), false);
+  assert.equal(smartMapSrc.includes('OSM Fallback'), false);
+  assert.ok(smartMapSrc.includes('export const DEFAULT_MAP_PROVIDER'));
+
+  assert.ok(canvasSrc.includes('setWorkerUrl'));
+  assert.ok(canvasSrc.includes('ResizeObserver'));
+  assert.ok(canvasSrc.includes('Bản đồ tạm thời chưa tải được. Bạn vẫn có thể tìm kiếm nơi ở.'));
+  assert.equal(canvasSrc.includes('Thử lại OpenFreeMap'), false);
+  assert.equal(canvasSrc.includes('Cả OpenFreeMap và nền dự phòng OpenStreetMap'), false);
+});
+
+await test('303. [Mega 17 Governance & Docs] Release/audit docs exist and beta/commercial flags stay safe', async () => {
+  const fs = await import('node:fs');
+  const docs = [
+    'NESTRA_RELEASE_STATUS.md',
+    'SECURITY_AUDIT_REPORT.md',
+    'SUPABASE_MIGRATION_STATUS.md',
+    'SUPABASE_RLS_TEST_REPORT.md',
+    'PAYOS_ACTIVATION_CHECKLIST.md',
+    'VERCEL_DEPLOYMENT_CHECKLIST.md',
+  ];
+  for (const file of docs) {
+    assert.ok(fs.existsSync(file), `Missing Mega 17 doc: ${file}`);
+  }
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string; engines?: { node?: string } };
+  assert.equal(pkg.version, '3.1.0-beta.1');
+  assert.equal(pkg.engines?.node, '22.x');
+  const envEx = fs.readFileSync('.env.example', 'utf8');
+  assert.ok(envEx.includes('REAL_PAYMENT_ENABLED=false'));
+  assert.ok(envEx.includes('COMMERCIAL_ENABLED=false'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
 
 

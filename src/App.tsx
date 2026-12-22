@@ -83,6 +83,7 @@ const BuildingProfilePage = lazy(() => import('./components/BuildingProfilePage'
 const LandlordProfilePage = lazy(() => import('./components/LandlordProfilePage').then((m) => ({ default: m.LandlordProfilePage })));
 const PostListingModal = lazy(() => import('./components/PostListingModal').then((m) => ({ default: m.PostListingModal })));
 const PaymentCenterPage = lazy(() => import('./components/PaymentCenterPage'));
+const AuthCallbackPage = lazy(() => import('./components/AuthCallbackPage'));
 
 const RouteFallback = () => <RouteLoadingSkeleton />;
 
@@ -1194,6 +1195,13 @@ function NestraShell() {
                   : 'checkout'
               }
               query={route.query}
+              onNavigate={navigatePath}
+            />
+          </Suspense>
+        ) : route.name === 'auth_callback' || route.name === 'auth_reset_password' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <AuthCallbackPage
+              mode={route.name === 'auth_reset_password' ? 'reset' : 'callback'}
               onNavigate={navigatePath}
             />
           </Suspense>

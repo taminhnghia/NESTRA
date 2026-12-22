@@ -35,11 +35,22 @@ export function sanitizeRequestedRegistrationRole(role: string | undefined): Sel
   return 'seeker';
 }
 
-export function getAuthRedirectUrl(path: string = '/'): string {
-  const base =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://nestra-jet-eight.vercel.app';
+export const OFFICIAL_CANONICAL_DOMAIN = 'https://nestra.asia';
+export const FALLBACK_VERCEL_DOMAIN = 'https://nestra-jet-eight.vercel.app';
+
+export function isAllowedAuthOrigin(origin: string): boolean {
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (!normalized) return false;
+  if (normalized === OFFICIAL_CANONICAL_DOMAIN || normalized === FALLBACK_VERCEL_DOMAIN) return true;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) return true;
+  return false;
+}
+
+export function getAuthRedirectUrl(path: string = '/', originOverride?: string): string {
+  const rawOrigin =
+    originOverride ||
+    (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '');
+  const base = isAllowedAuthOrigin(rawOrigin) ? rawOrigin.replace(/\/+$/, '') : OFFICIAL_CANONICAL_DOMAIN;
   const safePath = path.startsWith('/') ? path : `/${path}`;
   return `${base}${safePath}`;
 }

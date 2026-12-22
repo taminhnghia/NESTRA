@@ -1,8 +1,15 @@
-import { evaluatePayosWebhookEvent, getPayosEnvConfig, type PaymentOrderRecord } from '../_lib/payosService';
+import {
+  buildWebhookEventKey,
+  getPayosEnvConfig,
+  isPayosSampleWebhookPayload,
+  sanitizeWebhookPayloadForAudit,
+  verifyPayosWebhookSignature,
+} from '../_lib/payosService';
 import { createServerSupabaseClient } from '../_lib/supabaseServer';
 
 interface ApiReq {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
   body?: { code?: string; desc?: string; success?: boolean; data?: Record<string, unknown>; signature?: string };
 }
 
@@ -11,6 +18,21 @@ interface ApiRes {
   json(payload: unknown): void;
 }
 
+function getHeader(req: ApiReq, name: string): string | undefined {
+  const headers = req.headers || {};
+  const val = headers[name.toLowerCase()] ?? headers[name];
+  return Array.isArray(val) ? val[0] : val;
+}
+
+/**
+ * P0 Hardened payOS Webhook Handler:
+ * 1) Verifies HMAC-SHA256 signature FIRST before ANY lookup or idempotency reservation.
+ * 2) Logs invalid signatures ONLY to payment_webhook_security_logs (cannot squat event_key).
+ * 3) Handles sample payloads (orderCode 123 / VQRIO123) safely with ZERO DB order/revenue mutations.
+ * 4) Executes verified deliveries via atomic PostgreSQL RPC `nestra_process_payos_webhook`.
+ * 5) Stores strictly minimized payload fields (strips counter-account numbers/names).
+ * 6) Checks EVERY Supabase error and returns HTTP 500 on failure (never fakes 200 OK).
+ */
 export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method Not Allowed. Use POST.' });
@@ -26,113 +48,114 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  const payload = req.body || {};
-  const orderCode = Number(payload.data?.orderCode);
   const supabase = createServerSupabaseClient();
   if (!supabase) {
     res.status(503).json({ error: 'Server Supabase chưa sẵn sàng để đối soát webhook.' });
     return;
   }
 
-  let existingOrder: PaymentOrderRecord | null = null;
-  let dbOrderId: string | null = null;
-  if (Number.isFinite(orderCode) && orderCode > 0 && orderCode !== 123) {
-    const { data: orderRow } = await supabase
-      .from('payment_orders')
-      .select('id, order_code, amount_vnd, currency, status, user_id, expires_at')
-      .eq('order_code', orderCode)
-      .maybeSingle();
-    if (orderRow) {
-      dbOrderId = orderRow.id;
-      existingOrder = {
-        orderCode: Number(orderRow.order_code),
-        amountVnd: Number(orderRow.amount_vnd),
-        currency: 'VND',
-        status: orderRow.status as PaymentOrderRecord['status'],
-        userId: orderRow.user_id,
-        expiresAtIso: orderRow.expires_at || undefined,
-      };
+  const payload = req.body || {};
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : undefined;
+  const signature = typeof payload.signature === 'string' ? payload.signature : undefined;
+  const orderCode = Number(data?.orderCode);
+  const minimizedPayload = sanitizeWebhookPayloadForAudit(data);
+
+  // STEP 1: Verify HMAC-SHA256 FIRST before touching payment_webhook_events or payment_orders!
+  if (!verifyPayosWebhookSignature(data, signature, cfg.checksumKey)) {
+    const sourceHint = (getHeader(req, 'x-forwarded-for') || '').split(',')[0].trim().slice(0, 64) || null;
+    const { error: secLogErr } = await supabase.from('payment_webhook_security_logs').insert({
+      provider: 'PAYOS',
+      order_code: Number.isFinite(orderCode) && orderCode > 0 ? orderCode : null,
+      reason: data ? 'INVALID_SIGNATURE' : 'MALFORMED_PAYLOAD',
+      signature_prefix: signature ? signature.trim().toLowerCase().slice(0, 12) : null,
+      source_hint: sourceHint,
+      minimized_payload: minimizedPayload,
+    });
+
+    if (secLogErr) {
+      // Do not leak DB details to caller; still reject unauthorized webhook with 401
+      res.status(401).json({
+        ok: false,
+        status: 'REJECTED_SIGNATURE',
+        duplicate: false,
+        message: 'Invalid payOS webhook signature.',
+      });
+      return;
     }
+
+    res.status(401).json({
+      ok: false,
+      status: 'REJECTED_SIGNATURE',
+      duplicate: false,
+      message: 'Invalid payOS webhook signature.',
+    });
+    return;
   }
 
-  const reference = String(payload.data?.reference || '');
-  const eventKey = `payos:${orderCode || 0}:${reference || payload.signature || 'none'}`;
-  const { data: dupRow } = await supabase
-    .from('payment_webhook_events')
-    .select('id')
-    .eq('event_key', eventKey)
-    .maybeSingle();
+  // STEP 2: Safely acknowledge payOS verification sample payload without creating fake orders/revenue
+  if (isPayosSampleWebhookPayload(data!)) {
+    res.status(200).json({
+      ok: true,
+      status: 'SAMPLE_VERIFIED',
+      duplicate: false,
+      message: 'Sample payOS webhook verified safely (no real order mutated).',
+    });
+    return;
+  }
 
-  const processedKeys = new Set<string>(dupRow ? [eventKey] : []);
-  const result = evaluatePayosWebhookEvent({
-    payload,
-    checksumKey: cfg.checksumKey,
-    existingOrder,
-    processedEventKeys: processedKeys,
+  if (!Number.isInteger(orderCode) || orderCode <= 0) {
+    res.status(400).json({
+      ok: false,
+      status: 'MALFORMED_PAYLOAD',
+      message: 'Invalid orderCode in verified webhook payload.',
+    });
+    return;
+  }
+
+  const reference = typeof data?.reference === 'string' ? data.reference.trim() : '';
+  const eventKey = buildWebhookEventKey(orderCode, reference, signature);
+  const receivedAmount = data?.amount === undefined || data?.amount === null ? null : Number(data.amount);
+  const validIntegerAmount =
+    receivedAmount !== null && Number.isInteger(receivedAmount) ? receivedAmount : null;
+
+  // STEP 3: Execute atomic transactional RPC in PostgreSQL
+  const { data: rpcResult, error: rpcErr } = await supabase.rpc('nestra_process_payos_webhook', {
+    p_event_key: eventKey,
+    p_order_code: orderCode,
+    p_reference: reference || null,
+    p_received_amount_vnd: validIntegerAmount,
+    p_currency: String(data?.currency || 'VND'),
+    p_envelope_code: payload.code ? String(payload.code) : '00',
+    p_data_code: data?.code ? String(data.code) : '00',
+    p_success: payload.success === undefined ? null : Boolean(payload.success),
+    p_minimized_payload: {
+      ...minimizedPayload,
+      envelopeCode: payload.code ? String(payload.code) : '00',
+      success: payload.success !== false,
+    },
   });
 
-  // Always audit webhook events (non-blocking if duplicate key conflict)
-  await supabase.from('payment_webhook_events').upsert(
-    {
-      provider: 'PAYOS',
-      event_key: eventKey,
-      order_code: Number.isFinite(orderCode) ? orderCode : null,
-      signature_valid: result.processingStatus !== 'REJECTED_SIGNATURE',
-      is_sample: result.processingStatus === 'SAMPLE_VERIFIED',
-      processing_status: result.processingStatus,
-      payload_json: payload,
-    },
-    { onConflict: 'event_key', ignoreDuplicates: true }
-  );
-
-  if (dbOrderId) {
-    await supabase.from('payment_audit_logs').insert({
-      payment_order_id: dbOrderId,
-      actor_user_id: null,
-      action: `WEBHOOK_${result.processingStatus}`,
-      summary: result.message,
+  if (rpcErr || !rpcResult || typeof rpcResult !== 'object') {
+    res.status(500).json({
+      ok: false,
+      status: 'DATABASE_ERROR',
+      message: 'Failed to commit verified webhook transactionally.',
     });
+    return;
   }
 
-  if (dbOrderId && result.nextOrderStatus && !result.duplicate) {
-    await supabase
-      .from('payment_orders')
-      .update({
-        status: result.nextOrderStatus,
-        paid_at: result.nextOrderStatus === 'PAID_VERIFIED' ? new Date().toISOString() : null,
-      })
-      .eq('id', dbOrderId);
+  const parsed = rpcResult as {
+    httpStatus?: number;
+    processingStatus?: string;
+    duplicate?: boolean;
+    message?: string;
+  };
+  const httpStatus = typeof parsed.httpStatus === 'number' ? parsed.httpStatus : 200;
 
-    if (result.reconciliationStatus) {
-      await supabase.from('payment_reconciliations').insert({
-        payment_order_id: dbOrderId,
-        expected_amount_vnd: existingOrder!.amountVnd,
-        received_amount_vnd: Number(payload.data?.amount || 0),
-        status: result.reconciliationStatus,
-        note: result.message,
-      });
-    }
-
-    if (result.nextOrderStatus === 'PAID_VERIFIED') {
-      await supabase.from('payment_transactions').upsert(
-        {
-          payment_order_id: dbOrderId,
-          order_code: orderCode,
-          provider_reference: reference || eventKey,
-          amount_vnd: existingOrder!.amountVnd,
-          direction: 'CHARGE',
-          verified_by_webhook: true,
-          raw_code: String(payload.code || '00'),
-        },
-        { onConflict: 'provider_reference,direction', ignoreDuplicates: true }
-      );
-    }
-  }
-
-  res.status(result.httpStatus).json({
-    ok: result.httpStatus < 400,
-    status: result.processingStatus,
-    duplicate: result.duplicate,
-    message: result.message,
+  res.status(httpStatus).json({
+    ok: httpStatus < 400,
+    status: parsed.processingStatus || 'PROCESSED',
+    duplicate: Boolean(parsed.duplicate),
+    message: parsed.message || 'Webhook processed.',
   });
 }

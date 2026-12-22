@@ -62,6 +62,10 @@ export const NON_INDEXABLE_PREFIXES = [
   '/thong-bao',
   '/de-nghi-gia',
   '/doi-tac/dashboard',
+  '/auth',
+  '/thanh-toan',
+  '/payment',
+  '/lich-su-thanh-toan',
 ];
 
 export function isPublicIndexablePath(path: string): boolean {

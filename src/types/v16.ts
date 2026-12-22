@@ -8,7 +8,7 @@ export type DataMode = 'DEMO_LOCAL' | 'CONNECTED';
 export interface SystemRuntimeStatus {
   appVersion: string;
   dataMode: DataMode;
-  authMode: 'DEMO_SWITCHER' | 'FIREBASE_JWT';
+  authMode: 'DEMO_SWITCHER' | 'FIREBASE_JWT' | 'SUPABASE_AUTH';
   databaseStatus: 'LOCAL_STORAGE_IDB' | 'POSTGRESQL_CONFIGURED' | 'NOT_CONFIGURED';
   storageStatus: 'BROWSER_LOCAL' | 'CLOUD_OBJECT_STORAGE' | 'NOT_CONFIGURED';
   notificationsMode: 'IN_APP_DEMO_ONLY' | 'MULTI_CHANNEL_CONNECTED';

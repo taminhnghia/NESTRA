@@ -46,6 +46,8 @@ export type RouteName =
   | 'payment_return'
   | 'payment_cancel'
   | 'payment_history'
+  | 'auth_callback'
+  | 'auth_reset_password'
   | 'not_found';
 
 export interface ParsedRoute {
@@ -138,6 +140,8 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/payment/return') return { name: 'payment_return', query, path: clean };
   if (clean === '/payment/cancel') return { name: 'payment_cancel', query, path: clean };
   if (clean === '/lich-su-thanh-toan') return { name: 'payment_history', query, path: clean };
+  if (clean === '/auth/callback') return { name: 'auth_callback', query, path: clean };
+  if (clean === '/auth/reset-password') return { name: 'auth_reset_password', query, path: clean };
 
   // V1.3 Owner Portal routes
   if (clean === '/owner' || clean === '/owner/dashboard') {

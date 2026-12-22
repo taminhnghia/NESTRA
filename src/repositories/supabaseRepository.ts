@@ -295,6 +295,216 @@ export class SupabaseRepository {
     if (error) throw new Error(`Không thể tạo tin đăng: ${error.message}`);
     return data as { id: string; status: string };
   }
+
+  async getMyProfile(): Promise<Record<string, unknown> | null> {
+    const supabase = requireSupabaseClient();
+    const { data: userRes, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !userRes.user) throw new Error('Vui lòng đăng nhập để xem hồ sơ cá nhân.');
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, full_name, phone, avatar_url, active_role, created_at, updated_at')
+      .eq('id', userRes.user.id)
+      .maybeSingle();
+    if (error) throw new Error(`Không thể tải hồ sơ: ${error.message}`);
+    return (data as Record<string, unknown> | null) ?? null;
+  }
+
+  async listMyOrganizations(): Promise<Record<string, unknown>[]> {
+    const supabase = requireSupabaseClient();
+    const { data, error } = await supabase
+      .from('organizations')
+      .select('id, name, slug, org_type, owner_user_id, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Không thể tải tổ chức: ${error.message}`);
+    return (data ?? []) as Record<string, unknown>[];
+  }
+
+  async listMyWorkspaces(organizationId?: string): Promise<Record<string, unknown>[]> {
+    const supabase = requireSupabaseClient();
+    let req = supabase
+      .from('workspaces')
+      .select('id, organization_id, name, workspace_type, created_at')
+      .order('created_at', { ascending: false });
+    if (organizationId) req = req.eq('organization_id', organizationId);
+    const { data, error } = await req;
+    if (error) throw new Error(`Không thể tải workspace: ${error.message}`);
+    return (data ?? []) as Record<string, unknown>[];
+  }
+
+  async listMyNotifications(limit: number = 30): Promise<Record<string, unknown>[]> {
+    const supabase = requireSupabaseClient();
+    const { data: userRes, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !userRes.user) throw new Error('Vui lòng đăng nhập để xem thông báo.');
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id, recipient_user_id, type, title, body, is_read, action_url, created_at')
+      .eq('recipient_user_id', userRes.user.id)
+      .order('created_at', { ascending: false })
+      .limit(Math.max(1, Math.min(100, limit)));
+    if (error) throw new Error(`Không thể tải thông báo: ${error.message}`);
+    return (data ?? []) as Record<string, unknown>[];
+  }
+
+  async markNotificationRead(notificationId: string): Promise<{ id: string; is_read: boolean }> {
+    const supabase = requireSupabaseClient();
+    const { data: userRes, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !userRes.user) throw new Error('Vui lòng đăng nhập.');
+    const { data, error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', notificationId)
+      .eq('recipient_user_id', userRes.user.id)
+      .select('id, is_read')
+      .single();
+    if (error) throw new Error(`Không thể đánh dấu đã đọc: ${error.message}`);
+    return data as { id: string; is_read: boolean };
+  }
+
+  async getCompareSet(): Promise<Record<string, unknown>[]> {
+    const supabase = requireSupabaseClient();
+    const { data: userRes, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !userRes.user) throw new Error('Vui lòng đăng nhập để xem danh sách so sánh.');
+    const { data, error } = await supabase
+      .from('compare_sets')
+      .select('id, listing_ids, updated_at')
+      .eq('user_id', userRes.user.id)
+      .order('updated_at', { ascending: false });
+    if (error) throw new Error(`Không thể tải danh sách so sánh: ${error.message}`);
+    return (data ?? []) as Record<string, unknown>[];
+  }
+
+  async listMyRentalGroups(): Promise<Record<string, unknown>[]> {
+    const supabase = requireSupabaseClient();
+    const { data, error } = await supabase
+      .from('rental_groups')
+      .select('id, name, city, district, target_budget_vnd, status, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Không thể tải nhóm tìm nhà: ${error.message}`);
+    return (data ?? []) as Record<string, unknown>[];
+  }
+
+  async listBrokerLeads(): Promise<Record<string, unknown>[]> {
+    const supabase = requireSupabaseClient();
+    const { data, error } = await supabase
+      .from('broker_leads')
+      .select('id, organization_id, broker_user_id, listing_id, status, source, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Không thể tải danh sách lead môi giới: ${error.message}`);
+    return (data ?? []) as Record<string, unknown>[];
+  }
+
+  async listOperatorAuthorizations(): Promise<Record<string, unknown>[]> {
+    const supabase = requireSupabaseClient();
+    const { data, error } = await supabase
+      .from('operator_authorizations')
+      .select('id, organization_id, property_id, status, valid_from, valid_to, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Không thể tải ủy quyền vận hành: ${error.message}`);
+    return (data ?? []) as Record<string, unknown>[];
+  }
+
+  async createServiceRequest(input: {
+    category: string;
+    title: string;
+    city: string;
+    district: string;
+    description?: string;
+    preferredDate?: string;
+  }): Promise<{ id: string; status: string }> {
+    const supabase = requireSupabaseClient();
+    const { data: userRes, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !userRes.user) throw new Error('Vui lòng đăng nhập để gửi yêu cầu dịch vụ.');
+    const { data, error } = await supabase
+      .from('service_requests')
+      .insert({
+        requester_user_id: userRes.user.id,
+        category: input.category.trim(),
+        title: input.title.trim(),
+        city: input.city.trim(),
+        district: input.district.trim(),
+        description: input.description?.trim() ?? '',
+        preferred_date: input.preferredDate || null,
+        status: 'OPEN',
+      })
+      .select('id, status')
+      .single();
+    if (error) throw new Error(`Không thể tạo yêu cầu dịch vụ: ${error.message}`);
+    return data as { id: string; status: string };
+  }
+}
+
+export type ConnectedCapabilityStatus = 'LOCAL_ONLY' | 'CONNECTED_IMPLEMENTED' | 'CONNECTED_VERIFIED';
+
+export interface ConnectedCapabilityEntry {
+  domain: string;
+  status: ConnectedCapabilityStatus;
+  notes: string;
+}
+
+/**
+ * Honest capability matrix distinguishing what is implemented in code vs live-verified on Supabase.
+ * No domain is marked CONNECTED_VERIFIED until executed against the real Supabase database.
+ */
+export const CONNECTED_CAPABILITY_MATRIX: readonly ConnectedCapabilityEntry[] = Object.freeze([
+  { domain: 'profiles', status: 'CONNECTED_IMPLEMENTED', notes: 'getMyProfile() + self-update RLS' },
+  { domain: 'organizations_workspaces', status: 'CONNECTED_IMPLEMENTED', notes: 'listMyOrganizations/Workspaces() + member RLS' },
+  { domain: 'properties_buildings_rooms', status: 'CONNECTED_IMPLEMENTED', notes: 'SQL schema + org-isolated RLS' },
+  { domain: 'listings', status: 'CONNECTED_IMPLEMENTED', notes: 'listPublishedListings, getListingDetail, createHostListing' },
+  { domain: 'favorites_compare', status: 'CONNECTED_IMPLEMENTED', notes: 'toggleFavorite, getCompareSet' },
+  { domain: 'appointments', status: 'CONNECTED_IMPLEMENTED', notes: 'Transactional RPC create/transition with revision check' },
+  { domain: 'conversations_messages', status: 'CONNECTED_IMPLEMENTED', notes: 'sendChatMessage idempotent + scoped Realtime subscription' },
+  { domain: 'offers_applications', status: 'CONNECTED_IMPLEMENTED', notes: 'submitRentalOffer RPC + party-scoped RLS' },
+  { domain: 'rental_groups', status: 'CONNECTED_IMPLEMENTED', notes: 'listMyRentalGroups()' },
+  { domain: 'broker_leads', status: 'CONNECTED_IMPLEMENTED', notes: 'listBrokerLeads() + anti-self-approve commission RPC' },
+  { domain: 'operator_authorizations', status: 'CONNECTED_IMPLEMENTED', notes: 'listOperatorAuthorizations()' },
+  { domain: 'living_services', status: 'CONNECTED_IMPLEMENTED', notes: 'createServiceRequest() + public catalog read' },
+  { domain: 'notifications', status: 'CONNECTED_IMPLEMENTED', notes: 'listMyNotifications, markNotificationRead' },
+  { domain: 'storage_private_docs', status: 'CONNECTED_IMPLEMENTED', notes: 'MIME/size/prefix checks + signed URLs only' },
+  { domain: 'payments_payos', status: 'CONNECTED_IMPLEMENTED', notes: 'P0 atomic webhook RPC; live activation DISABLED' },
+  { domain: 'ai_match_and_tour_planner', status: 'LOCAL_ONLY', notes: 'Deterministic client-side rule engine & ICS export' },
+]);
+
+export interface DemoMigrationPreviewResult {
+  dryRunOnly: true;
+  autoUploadPermitted: false;
+  summary: {
+    listingsReady: number;
+    propertiesReady: number;
+    demoUsersBlocked: number;
+    demoPaymentsBlocked: number;
+  };
+  warnings: string[];
+}
+
+/**
+ * Pure read-only dry-run preview helper for optional DEMO_LOCAL -> Supabase inspection.
+ * Strictly blocks automatic upload of fake demo users, payment orders, or revenue records.
+ */
+export function previewDemoToSupabaseMigration(input: {
+  listingsCount: number;
+  propertiesCount: number;
+  demoUsersCount: number;
+  demoPaymentsCount: number;
+}): DemoMigrationPreviewResult {
+  const warnings: string[] = [];
+  if (input.demoUsersCount > 0) {
+    warnings.push(`Blocked ${input.demoUsersCount} demo user account(s): real users must register via Supabase Auth.`);
+  }
+  if (input.demoPaymentsCount > 0) {
+    warnings.push(`Blocked ${input.demoPaymentsCount} demo payment record(s): never migrate synthetic revenue into production.`);
+  }
+  warnings.push('Dry-run preview only. Explicit owner confirmation required before any database import.');
+  return {
+    dryRunOnly: true,
+    autoUploadPermitted: false,
+    summary: {
+      listingsReady: Math.max(0, Math.floor(input.listingsCount)),
+      propertiesReady: Math.max(0, Math.floor(input.propertiesCount)),
+      demoUsersBlocked: Math.max(0, Math.floor(input.demoUsersCount)),
+      demoPaymentsBlocked: Math.max(0, Math.floor(input.demoPaymentsCount)),
+    },
+    warnings,
+  };
 }
 
 export const supabaseRepository = new SupabaseRepository();

@@ -14,7 +14,8 @@ export const BRAND = {
     'Khám phá phòng trọ, căn hộ mini, studio, nhà nguyên căn, ở ghép và dịch vụ đời sống minh bạch chi phí tại TP. HCM, Hà Nội, Đà Nẵng, Cần Thơ, Hải Phòng và Huế.',
   supportEmail: 'demo-support@nestra.local',
   hotline: 'Liên hệ hỗ trợ trong app (Beta)',
-  websiteUrl: 'https://nestra-jet-eight.vercel.app',
+  websiteUrl: 'https://nestra.asia',
+  fallbackWebsiteUrl: 'https://nestra-jet-eight.vercel.app',
   copyright: '© 2026 NESTRA. Nền tảng tìm thuê và quản lý nhà ở thông minh.',
   footerSummary:
     'Nền tảng tìm thuê và quản lý nhà ở thông minh, kết nối trực tiếp người thuê với chủ nhà minh bạch và xác thực thực tế tại Việt Nam.',

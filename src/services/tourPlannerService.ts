@@ -111,7 +111,7 @@ export function generateTourPlanIcs(plan: TourPlan, listings: MarketplaceListing
     const dtEnd = new Date(startMs + stop.durationMinutes * 60_000).toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
 
     lines.push('BEGIN:VEVENT');
-    lines.push(`UID:${stop.listingId}-${stop.scheduledDate}@nestra.vn`);
+    lines.push(`UID:${stop.listingId}-${stop.scheduledDate}@nestra.asia`);
     lines.push(`DTSTART:${dtStart}`);
     lines.push(`DTEND:${dtEnd}`);
     lines.push(`SUMMARY:${escapeIcsText(`Xem phòng #${stop.order}: ${l?.title || stop.listingId}`)}`);

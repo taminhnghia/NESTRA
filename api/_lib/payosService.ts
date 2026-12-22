@@ -153,9 +153,13 @@ export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEn
 }
 
 export function getServerPaymentHealthSnapshot(env: NodeJS.ProcessEnv = process.env): {
+  officialDomain: string;
+  fallbackDomain: string;
   payosConfigStatus: 'NOT_CONFIGURED' | 'CONFIG_PRESENT';
   paymentActivationStatus: 'DISABLED' | 'CONNECTED';
   webhookEndpoint: string;
+  returnUrl: string;
+  cancelUrl: string;
   missingVars: string[];
   flags: {
     REAL_DATABASE_ENABLED: boolean;
@@ -169,11 +173,17 @@ export function getServerPaymentHealthSnapshot(env: NodeJS.ProcessEnv = process.
   thirdPartyRentCollectionEnabled: false;
 } {
   const cfg = getPayosEnvConfig(env);
-  const webhookBase = cfg.appBaseUrl || 'https://nestra-jet-eight.vercel.app';
+  const officialDomain = 'https://nestra.asia';
+  const fallbackDomain = 'https://nestra-jet-eight.vercel.app';
+  const webhookBase = cfg.appBaseUrl || officialDomain;
   return {
+    officialDomain,
+    fallbackDomain,
     payosConfigStatus: cfg.configured ? 'CONFIG_PRESENT' : 'NOT_CONFIGURED',
     paymentActivationStatus: cfg.enabled && cfg.configured ? 'CONNECTED' : 'DISABLED',
     webhookEndpoint: `${webhookBase}/api/payment/webhook`,
+    returnUrl: `${webhookBase}/payment/return`,
+    cancelUrl: `${webhookBase}/payment/cancel`,
     missingVars: cfg.missingVars,
     flags: {
       REAL_DATABASE_ENABLED: env.REAL_DATABASE_ENABLED === 'true',
@@ -260,6 +270,43 @@ export function isPayosSampleWebhookPayload(data: Record<string, unknown>): bool
   const orderCode = Number(data.orderCode);
   const description = String(data.description || '').toUpperCase();
   return orderCode === 123 || description === 'VQRIO123';
+}
+
+/**
+ * Strips unnecessary/sensitive banking counter-account fields before storing webhook audit JSON.
+ * Keeps strictly the minimal reconciliation fields required for ledger audit.
+ */
+export function sanitizeWebhookPayloadForAudit(
+  data: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  if (!data || typeof data !== 'object') return {};
+  const allowedKeys = [
+    'orderCode',
+    'amount',
+    'currency',
+    'code',
+    'desc',
+    'reference',
+    'transactionDateTime',
+    'paymentLinkId',
+  ] as const;
+  const minimized: Record<string, unknown> = {};
+  for (const key of allowedKeys) {
+    if (key in data && data[key] !== undefined) {
+      minimized[key] = data[key];
+    }
+  }
+  return minimized;
+}
+
+export function buildWebhookEventKey(
+  orderCode: number,
+  reference: string | undefined,
+  signature: string | undefined
+): string {
+  const ref = (reference || '').trim();
+  const sig = (signature || '').trim().toLowerCase().slice(0, 32);
+  return `payos:${Number.isFinite(orderCode) ? orderCode : 0}:${ref || sig || 'none'}`;
 }
 
 export interface PaymentOrderRecord {

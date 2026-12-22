@@ -45,6 +45,6 @@ export const DEFAULT_SEO_CONFIG: SeoConfig = {
   siteTitleTemplate: '%s | NESTRA',
   defaultDescription:
     'Khám phá phòng trọ, căn hộ mini, studio và nhà nguyên căn minh bạch chi phí thực tế trên NESTRA.',
-  canonicalBaseUrl: 'https://nestra.vn',
-  allowIndexing: true,
+  canonicalBaseUrl: 'https://nestra.asia',
+  allowIndexing: false,
 };

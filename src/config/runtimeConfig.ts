@@ -132,7 +132,7 @@ export function getClientRuntimeStatus(storageBackend: string = 'indexeddb'): Sy
     dataMode: op.DATA_MODE,
     authMode:
       op.AUTH_MODE === 'SUPABASE'
-        ? 'FIREBASE_JWT'
+        ? 'SUPABASE_AUTH'
         : op.AUTH_MODE === 'FIREBASE'
         ? 'FIREBASE_JWT'
         : 'DEMO_SWITCHER',

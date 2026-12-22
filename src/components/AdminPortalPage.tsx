@@ -141,7 +141,7 @@ export function AdminPortalPage() {
           serverSupabaseStatus: 'NOT_CONFIGURED',
           payosConfigStatus: 'ERROR',
           paymentActivationStatus: 'DISABLED',
-          webhookEndpoint: 'https://nestra-jet-eight.vercel.app/api/payment/webhook',
+          webhookEndpoint: 'https://nestra.asia/api/payment/webhook',
           webhookVerified: false,
           paymentTested: false,
           paymentActivated: false,
@@ -158,7 +158,7 @@ export function AdminPortalPage() {
         serverSupabaseStatus: 'ERROR',
         payosConfigStatus: 'ERROR',
         paymentActivationStatus: 'DISABLED',
-        webhookEndpoint: 'https://nestra-jet-eight.vercel.app/api/payment/webhook',
+        webhookEndpoint: 'https://nestra.asia/api/payment/webhook',
         webhookVerified: false,
         paymentTested: false,
         paymentActivated: false,
@@ -292,16 +292,23 @@ export function AdminPortalPage() {
         {/* SYSTEM TAB */}
         {tab === 'system' && (() => {
           const runtime = getClientRuntimeStatus(storageBackend);
+          const buildMeta = getPublicBuildMetadata();
           const rows: { label: string; value: string; tone: 'demo' | 'connected' | 'off' }[] = [
-            { label: tr('Phiên bản ứng dụng', 'App Version'), value: `v${runtime.appVersion}`, tone: 'connected' },
+            { label: tr('Tên miền chính thức', 'Official Domain'), value: 'https://nestra.asia', tone: 'connected' },
+            { label: tr('Triển khai dự phòng', 'Fallback Deployment'), value: 'https://nestra-jet-eight.vercel.app', tone: 'demo' },
+            { label: tr('Phiên bản & Commit', 'App Version & Commit'), value: `v${runtime.appVersion} (${buildMeta.commitSha})`, tone: 'connected' },
+            { label: tr('Phiên bản SQL Migration', 'SQL Migration Target'), value: '014_payment_security_p0 (PENDING_OWNER_EXECUTION)', tone: 'demo' },
             { label: tr('Chế độ dữ liệu', 'Data Mode'), value: runtime.dataMode, tone: runtime.dataMode === 'CONNECTED' ? 'connected' : 'demo' },
-            { label: tr('Xác thực (Auth)', 'Auth Mode'), value: runtime.authMode, tone: runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
+            { label: tr('Xác thực (Auth)', 'Auth Mode'), value: runtime.authMode, tone: runtime.authMode === 'SUPABASE_AUTH' || runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
             { label: tr('Cơ sở dữ liệu', 'Database'), value: runtime.databaseStatus, tone: runtime.databaseStatus === 'POSTGRESQL_CONFIGURED' ? 'connected' : runtime.databaseStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
             { label: tr('Lưu trữ tệp', 'File Storage'), value: runtime.storageStatus, tone: runtime.storageStatus === 'CLOUD_OBJECT_STORAGE' ? 'connected' : runtime.storageStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
+            { label: tr('Thanh toán (payOS)', 'Payment Activation'), value: payosHealth?.paymentActivationStatus || 'DISABLED', tone: payosHealth?.paymentActivationStatus === 'CONNECTED' ? 'connected' : 'off' },
+            { label: tr('Xác minh Webhook payOS', 'Webhook Verification'), value: payosHealth?.webhookVerified ? 'INTEGRATION_VERIFIED' : 'PENDING_DEPLOYMENT', tone: payosHealth?.webhookVerified ? 'connected' : 'demo' },
+            { label: tr('Thương mại hóa', 'Commercial Status'), value: 'DISABLED', tone: 'off' },
             { label: tr('Thông báo', 'Notifications'), value: runtime.notificationsMode, tone: 'demo' },
             { label: tr('Trợ lý AI', 'AI Mode'), value: runtime.aiMode, tone: runtime.aiMode === 'SERVER_GEMINI_PROXY' ? 'connected' : 'demo' },
             { label: tr('Bản đồ & Định tuyến', 'Maps Mode'), value: runtime.mapsMode, tone: 'demo' },
-            { label: 'NESTRA Pro Sync', value: runtime.nestraProSyncStatus, tone: 'off' },
+            { label: 'NESTRA Pro Sync', value: `MOCK (${runtime.nestraProSyncStatus})`, tone: 'off' },
           ];
           return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

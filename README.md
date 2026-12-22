@@ -4,31 +4,33 @@
 
 NESTRA is a bilingual (VI/EN) Smart Rental Marketplace & Living Ecosystem built with React, TypeScript, Vite, and Tailwind CSS. Currently running in **Vercel Beta Stabilization Mode** (`APP_ENV=BETA`, `DATA_MODE=DEMO_LOCAL`, `COMMERCIAL_MODE=DISABLED`) with zero paid API keys or external database credentials required.
 
+- **Official Domain**: `https://nestra.asia`
+- **Fallback Deployment**: `https://nestra-jet-eight.vercel.app`
+
 ## Quick Commands
 ```bash
 npm run dev       # Local development server (port 3000)
 npm run lint      # TypeScript check (tsc --noEmit) — 0 errors
-npm test          # 220 automated business rule tests
+npm test          # Automated unit & security regression tests
 npm run test:e2e  # Playwright E2E Flows A–F (requires Chromium binary)
-npm run build     # Production build -> dist/ (entry 408.39 kB, gzip 107.07 kB)
+npm run build     # Production build -> dist/
 ```
 
-## Key Release Docs (`3.1.0-beta.1` / `V3.2 RC`)
-- `V32_RELEASE_CHECKLIST.md` — honest release gate & status flags
-- `CI_FAILURE_ANALYSIS.md` — root cause of CI failure & fix steps
-- `FEATURE_COMPLETION_MATRIX.md` — honest feature audit matrix
-- `DATA_PRIVACY_TEST_REPORT.md` — recursive allowlist & privacy verification
-- `CONNECTED_BETA_SETUP.md` — `DEMO_LOCAL` vs `CONNECTED_BETA` contract
-- `RENTAL_JOURNEY_MATRIX.md` — Universal Rental Journey & mutation audit
-- `NESTRA_PRO_INTEGRATION_CONTRACT.md` — Bridge 2.0 (`v3.2.0` `MOCK_SUCCESS`)
-- `TEST_REPORT.md` & `BROWSER_TEST_REPORT.md` — unit (`220/220`) & E2E status (`BLOCKED`)
-- `CHANGELOG.md` — release history
+## Key Docs (`3.1.0-beta.1` / Mega Prompt 14)
+- `DOMAIN_ACTIVATION_REPORT.md` — official domain `https://nestra.asia` & fallback notes
+- `SUPABASE_SETUP.md` & `SUPABASE_MIGRATION_CHECKLIST.md` — migrations `001`→`014` & `NESTRA_MASTER_INIT.sql`
+- `SUPABASE_SECURITY_AUDIT.md` — RLS & privilege-escalation audit
+- `PAYOS_SETUP.md` — payOS webhook & Vercel Serverless setup
+- `PAYMENT_SECURITY_REPORT.md` & `PAYMENT_WEBHOOK_TEST_REPORT.md` — P0 atomic webhook hardening
+- `CONNECTED_BETA_ACCEPTANCE.md` — 5-account multi-user acceptance plan
+- `NESTRA_RELEASE_STATUS.md` — honest release gate & blockers
+- `PRODUCTION_ACTIVATION.md` — progressive activation matrix
 
 ## Operating Policy (Beta)
 - `APP_ENV = BETA`
-- `DATA_MODE = DEMO_LOCAL`
-- `AUTH_MODE = DEMO` (cold start = Guest/Seeker `usr-seeker-1`)
-- `PAYMENT_MODE = SANDBOX`
+- `DATA_MODE = DEMO_LOCAL` (default; explicit `CONNECTED_SUPABASE` required to connect)
+- `AUTH_MODE = DEMO` (`SUPABASE_AUTH` when connected)
+- `PAYMENT_MODE = DISABLED` (`REAL_PAYMENT_ENABLED=false`)
 - `AI_MODE = LOCAL`
 - `MAP_MODE = LEAFLET`
 - `COMMERCIAL_MODE = DISABLED`

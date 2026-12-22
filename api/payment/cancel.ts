@@ -52,12 +52,16 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  const { data: order } = await supabase
+  const { data: order, error: lookupErr } = await supabase
     .from('payment_orders')
     .select('id, user_id, status')
     .eq('order_code', orderCode)
     .maybeSingle();
 
+  if (lookupErr) {
+    res.status(500).json({ error: 'Không thể truy vấn đơn thanh toán.' });
+    return;
+  }
   if (!order) {
     res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
     return;
@@ -72,10 +76,28 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   }
 
   await payos.paymentRequests.cancel(orderCode, reason);
-  await supabase
+  const { error: updateErr } = await supabase
     .from('payment_orders')
     .update({ status: 'CANCELLED', cancelled_at: new Date().toISOString() })
-    .eq('id', order.id);
+    .eq('id', order.id)
+    .neq('status', 'PAID_VERIFIED');
+
+  if (updateErr) {
+    res.status(500).json({ error: 'Đã gửi hủy tới payOS nhưng cập nhật trạng thái database thất bại.' });
+    return;
+  }
+
+  const { error: auditErr } = await supabase.from('payment_audit_logs').insert({
+    payment_order_id: order.id,
+    actor_user_id: auth.user.id,
+    action: 'ORDER_CANCELLED',
+    summary: `Cancelled payOS order ${orderCode}: ${reason}`,
+  });
+
+  if (auditErr) {
+    res.status(500).json({ error: 'Đã hủy đơn nhưng ghi nhật ký kiểm toán thất bại.' });
+    return;
+  }
 
   res.status(200).json({ orderCode, status: 'CANCELLED' });
 }

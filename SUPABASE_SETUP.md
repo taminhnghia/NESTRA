@@ -1,8 +1,10 @@
 # NESTRA — Supabase Connected Beta Setup Guide
 
-- **Vercel Deployment**: `https://nestra-jet-eight.vercel.app/`
+- **Official Domain (Canonical)**: `https://nestra.asia`
+- **Fallback Deployment**: `https://nestra-jet-eight.vercel.app`
 - **Supabase Project URL**: `https://djnytcfxjipjdgwetksc.supabase.co`
 - **Database Migration Execution Status**: **`PENDING_OWNER_EXECUTION`** (chưa chạy trên Supabase thật từ môi trường sandbox)
+- **Latest Migration**: `014_payment_security_p0.sql` (cộng script gộp `supabase/NESTRA_MASTER_INIT.sql` cho DB trống)
 - **Payment Status**: **`DISABLED`** (`payOS` đã chuẩn bị adapter & Vercel Functions, chưa kích hoạt thanh toán thật)
 
 ---
@@ -23,7 +25,7 @@
 |---|---|
 | `SUPABASE_SECRET_KEY` | Secret / service role key dùng riêng trong `/api/*` |
 | `DATABASE_URL` | Connection string PostgreSQL (tùy chọn cho tác vụ CLI/migration) |
-| `APP_BASE_URL` | `https://nestra-jet-eight.vercel.app` |
+| `APP_BASE_URL` | `https://nestra.asia` (fallback: `https://nestra-jet-eight.vercel.app`) |
 | `PAYOS_CLIENT_ID` | *(Tương lai)* payOS Client ID |
 | `PAYOS_API_KEY` | *(Tương lai)* payOS API Key |
 | `PAYOS_CHECKSUM_KEY` | *(Tương lai)* payOS Checksum Key để xác minh webhook HMAC-SHA256 |
@@ -50,6 +52,9 @@ Mở **Supabase Dashboard → SQL Editor → New Query** và chạy tuần tự 
 11. `011_rls_policies.sql` — Bật RLS toàn bộ bảng exposed và thiết lập chính sách `auth.uid()` cô lập dữ liệu.
 12. `012_database_functions.sql` — RPC giao dịch (`nestra_create_appointment`, `nestra_transition_appointment`, `nestra_submit_rental_offer`, `nestra_approve_commission`).
 13. `013_demo_seed_optional.sql` — *(Tùy chọn)* Danh mục tiện ích, nhóm dịch vụ & gói tham chiếu ở trạng thái `active = false`. **Không tạo tài khoản giả.**
+14. `014_payment_security_p0.sql` — Bảng `payment_webhook_security_logs` tách riêng cho chữ ký không hợp lệ, RPC nguyên tử `nestra_process_payos_webhook` (`SECURITY DEFINER SET search_path = public`, khóa `FOR UPDATE`, không ghi đè `PAID_VERIFIED`, `REVOKE ALL` khỏi `anon`/`authenticated`).
+
+> **DB trống hoàn toàn**: Có thể dùng script gộp `supabase/NESTRA_MASTER_INIT.sql`. **DB đã chạy một phần**: chỉ chạy file migration còn thiếu theo thứ tự (tuyệt đối không chạy `DROP TABLE` / `TRUNCATE`).
 
 ---
 
@@ -79,11 +84,13 @@ Sau khi xác minh xong, vào **Admin → System → "Kiểm tra kết nối Supa
 ## 4. Cấu hình Supabase Auth
 
 1. Vào **Authentication → URL Configuration**:
-   - **Site URL**: `https://nestra-jet-eight.vercel.app/`
+   - **Site URL**: `https://nestra.asia`
    - **Redirect URLs**:
-     - `https://nestra-jet-eight.vercel.app/**`
-     - `https://nestra-jet-eight.vercel.app/auth/callback`
-     - `https://nestra-jet-eight.vercel.app/auth/reset-password`
+     - `https://nestra.asia/auth/callback`
+     - `https://nestra.asia/auth/reset-password`
+     - `https://nestra.asia/**`
+     - `https://nestra-jet-eight.vercel.app/auth/callback` (fallback deployment)
+     - `https://nestra-jet-eight.vercel.app/auth/reset-password` (fallback deployment)
 2. **Email Provider**:
    - Mặc định Supabase giới hạn số lượng email/giờ trên dịch vụ tích hợp (phù hợp kiểm thử nội bộ giới hạn). Khi mở rộng production cần cấu hình Custom SMTP (Resend/SES).
 3. **Google OAuth (tùy chọn, không bắt buộc khi khởi chạy Beta)**:

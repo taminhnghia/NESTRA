@@ -87,12 +87,17 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   }
 
   // Idempotency lookup
-  const { data: existing } = await supabase
+  const { data: existing, error: lookupErr } = await supabase
     .from('payment_orders')
     .select('id, order_code, amount_vnd, status, checkout_url, qr_code, expires_at')
     .eq('idempotency_key', idempotencyKey)
     .eq('user_id', auth.user.id)
     .maybeSingle();
+
+  if (lookupErr) {
+    res.status(500).json({ error: 'Không thể kiểm tra khóa idempotency trên database.' });
+    return;
+  }
 
   if (existing) {
     res.status(200).json({
@@ -143,12 +148,17 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  await supabase.from('payment_audit_logs').insert({
+  const { error: auditErr } = await supabase.from('payment_audit_logs').insert({
     payment_order_id: inserted.id,
     actor_user_id: auth.user.id,
     action: 'ORDER_CREATED',
     summary: `Created payOS order ${orderCode} (${sku.skuCode}, ${sku.amountVnd} VND).`,
   });
+
+  if (auditErr) {
+    res.status(500).json({ error: 'Đã tạo đơn nhưng ghi nhật ký kiểm toán thất bại.' });
+    return;
+  }
 
   res.status(201).json({
     orderCode,

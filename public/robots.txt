@@ -1,4 +1,7 @@
 User-agent: *
 Disallow: /
 
-# NESTRA Vercel Beta (DEMO_LOCAL) — Search indexing is disabled until Commercial Production activation.
+# NESTRA Beta (DEMO_LOCAL / CONNECTED_BETA) — Search indexing is disabled until Commercial Production activation.
+# Official Domain: https://nestra.asia
+# Fallback Deployment: https://nestra-jet-eight.vercel.app
+# Sitemap: https://nestra.asia/sitemap.xml

@@ -1,29 +1,31 @@
-# NESTRA Release Status Summary (Prompt 11 + Vercel-First Architecture Audit)
+# NESTRA — Release Status & Honest Gate Report (Mega Prompt 14)
 
-- **Baseline Commit Referenced**: `4c8ea0e8f2fbb2a205c352c69990068a081b5010`
-- **CI Run #6 (`51062789405` / Job `157663512380`) Root Cause**: `BROWSER_E2E` ran on a separate runner without downloading `nestra-beta-dist` into `dist/`, causing `vite preview --port 4173 --host 127.0.0.1` to time out after 60s (**FIXED** in `.github/workflows/ci.yml`).
-- **CI Run #7 (`51065837867`) Status**: `CI_RESULT_UNVERIFIED` (no GitHub API access from sandbox).
-- **Actual Package Version**: **`3.1.0-beta.1`** (intentionally kept; NOT promoted to `3.2.0` until CI `BROWSER_E2E`, Chromium Business E2E, and Vercel live gates pass).
-- **Operating Policy**: `APP_ENV=BETA`, `DATA_MODE=DEMO_LOCAL`, `AUTH_MODE=DEMO`, `STORAGE_MODE=LOCAL`, `CHAT_MODE=LOCAL`, `PAYMENT_MODE=SANDBOX`, `AI_MODE=LOCAL`, `MAP_MODE=LEAFLET`, `NOTIFICATION_MODE=IN_APP`, `NESTRA_PRO_MODE=MOCK`, `IOT_MODE=DISABLED`, `CAMERA_MODE=DISABLED`, `COMMERCIAL_MODE=DISABLED`, `ALLOW_INDEXING=false`.
+- **Version**: `3.1.0-beta.1` (NOT bumped — release gate not yet met)
+- **Official Domain**: `https://nestra.asia`
+- **Fallback Deployment**: `https://nestra-jet-eight.vercel.app`
+- **Commercial Mode**: **`DISABLED`** (`COMMERCIAL_MODE=DISABLED`, `REAL_PAYMENT_ENABLED=false`, `PAYMENT_MODE=DISABLED`)
+- **Data Mode Default**: **`DEMO_LOCAL`** (no auto-switch to `CONNECTED_SUPABASE` when API keys are present)
+- **Auth Mode (Connected)**: **`SUPABASE_AUTH`** (bug fixed from `'FIREBASE_JWT'` display)
+- **NESTRA Pro Integration**: **`MOCK`** (no biometrics, cameras, lock codes, or auto-lock on debt; NESTRA Pro repository untouched)
 
-## Final Acceptance Summary (Honest Statuses)
+## 1. Honest Milestone Status
+| Area | Status | Notes |
+|---|---|---|
+| Official domain configuration (`https://nestra.asia`) | `SOURCE_IMPLEMENTED` | Updated `brand.ts`, `index.html`, `robots.txt`, `seo.ts`, Auth redirects, payOS URLs, Admin Center, docs. |
+| Live domain probe (`https://nestra.asia`) | `LIVE_DOMAIN_NOT_TESTED` | No live external network probe access in sandbox. |
+| Supabase SQL migrations (`001`→`014` + `NESTRA_MASTER_INIT.sql`) | `PENDING_OWNER_EXECUTION` | Audited statically: 0 `DROP TABLE`, 0 `TRUNCATE TABLE`, all `SECURITY DEFINER` set `search_path = public`. |
+| Auth callback & reset routes (`/auth/callback`, `/auth/reset-password`) | `SOURCE_IMPLEMENTED` | PKCE exchange & password reset form with zero demo fallback. |
+| Connected repository & capability matrix | `SOURCE_IMPLEMENTED` | Expanded methods; dry-run migration preview blocks demo users & demo payments. |
+| P0 Payment webhook hardening (`014` + `api/payment/*`) | `SOURCE_IMPLEMENTED` | HMAC verified first, `payment_webhook_security_logs`, atomic `nestra_process_payos_webhook`, minimized payload, strict DB error handling (`500`). |
+| payOS live webhook verification | `PENDING_DEPLOYMENT` | Requires deploy + `APP_BASE_URL=https://nestra.asia` + `SUPABASE_SECRET_KEY`. |
+| Real payment / commercial activation | `DISABLED` | Requires explicit owner approval after legal/provider review. |
+| GitHub Actions CI run | `CI_RESULT_UNVERIFIED` | Sandbox has no `.git` directory or GitHub API access. |
+| Chromium Playwright E2E | `BROWSER_E2E=BLOCKED` | No Chromium binary available in sandbox. |
+| Unit & security regression tests | `UPDATED_BELOW` | Run `bun run test:unit` (covers Mega Prompt 14 tests `#284`–`#290`). |
 
-| # | Item | Status | Evidence / Notes |
-|---|---|---|---|
-| 01 | Baseline / Final commit | **PARTIAL** | Baseline `4c8ea0e`; no `.git` inside sandbox for final commit hash |
-| 02 | Actual package version | **PASS** | `3.1.0-beta.1` (`package.json`, `brand.ts`; `dist/sw.js` build-stamped) |
-| 03 | CI artifact transfer fix (BATCH 01) | **PASS** | `BROWSER_E2E` now runs `actions/download-artifact@v4` (`nestra-beta-dist` → `dist/`) and verifies `index.html`, `assets/`, `sw.js` (stamped), `manifest.webmanifest`; zero `continue-on-error` |
-| 04 | Playwright preview reliability (BATCH 02–03) | **PASS** | `--host 127.0.0.1 --port 4173 --strictPort`, `stdout`/`stderr: 'pipe'`, `test-results/results.json`, `set -o pipefail` log capture, `E2E_BASE_URL` bypass preserved |
-| 05 | Shared DB lock & updater transaction (BATCH 04) | **PASS** | `SHARED_DB_LOCK_NAME` (`nestra-shared-demo-db-write`) shared across `commitDbStateDurable`, debounced auto-persist, `importBackupJson`, `resetDemoData`; atomic single-tx IndexedDB state+revision (`savePersistedStateWithRevision`); lock-scoped `runDbTransaction` updater |
-| 06 | Unambiguous MutationResult semantics (BATCH 05) | **PASS** | Explicit `SESSION_ONLY` status separating `businessAccepted` vs `durablePersisted`; never claims durable save on RAM fallback |
-| 07 | Vercel-First Adapters & Control Center | **PASS** | 11 pluggable adapter contracts (`futureAdapters.ts`), 13 server-enforced activation flags (all `false`), 14-group read-only Integrations panel in `AdminPortalPage`, zero secrets |
-| 08 | Payment Gateway architecture | **PASS** | `payOS`/`VNPay`/`MoMo` candidate contract strictly requires server-side webhook verification; zero frontend `PAID` confirmation; zero escrow/auto-split |
-| 09 | Security regression (BATCH 08) | **PASS** | Tests `#245`, `#252–#254`, `#264` verify denied actions never mutate DB state, zero self-approval/self-grant, strict role org scopes |
-| 10 | Unit tests actual result | **PASS** | **268 / 268** passed (`bun run test:unit`) |
-| 11 | TypeScript & production build | **PASS** | `tsc --noEmit` (0 errors) & `vite build` PASS (`dist/sw.js` stamped, no `cache.addAll()`) |
-| 12 | Browser E2E actual result | **BLOCKED** | `NO_CHROMIUM_BIN` / `BROWSER_E2E=BLOCKED` locally; pending GitHub Actions run after artifact fix |
-| 13 | GitHub Actions Run #7 (`51065837867`) | **NOT_TESTED** | `CI_RESULT_UNVERIFIED` / `CI_LOG_ACCESS_BLOCKED` |
-| 14 | Vercel live acceptance & deployed commit | **NOT_TESTED** | `VERCEL_LIVE_NOT_TESTED` / `DEPLOYED_COMMIT_UNVERIFIED`; `vercel.json` & `robots.txt` verified locally |
-| 15 | Commercial activation status | **PASS** | `COMMERCIAL_NOT_ACTIVATED` (all 10 commercial flags + 13 activation flags `false`) |
-| 16 | Stable Beta eligibility | **PARTIAL** | `SOURCE_IMPLEMENTED`, `UNIT_TESTS_VERIFIED`, `LOCAL_BUILD_VERIFIED`; awaiting CI `BROWSER_E2E` & live Vercel verification |
-| 17 | Rollback procedure | **PASS** | Promote previous Vercel deployment / revert commit; `dist/sw.js` build-stamp handles cache rollover |
+## 2. Immediate Owner Actions (Do NOT Share Secrets)
+1. Add `APP_BASE_URL=https://nestra.asia` and `SUPABASE_SECRET_KEY` to Vercel Production environment variables.
+2. Execute `supabase/NESTRA_MASTER_INIT.sql` (fresh DB) or missing migrations up to `014_payment_security_p0.sql` (existing DB) in Supabase SQL Editor.
+3. Configure Supabase Auth Site URL (`https://nestra.asia`) and Redirect URLs (`/auth/callback`, `/auth/reset-password` for both official & fallback origins).
+4. After deploying, verify `GET https://nestra.asia/api/payment/health` returns JSON, then register `https://nestra.asia/api/payment/webhook` on payOS Dashboard.
+5. Keep `REAL_PAYMENT_ENABLED=false` and `COMMERCIAL_ENABLED=false` until formal acceptance sign-off.

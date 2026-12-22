@@ -6274,13 +6274,149 @@ await test('282. [Mega 13 Payment Routing & Audit SQL] Payment routes parse clea
   assert.ok(sql011.includes('payment_reconciliations_admin_read'));
 });
 
-await test('283. [Mega 13 Docs & Deferred Funds Policy] PAYOS_SETUP.md documents milestones, webhook URL, and disabled activation', async () => {
+await test('283. [Mega 13/14 Docs & Deferred Funds Policy] PAYOS_SETUP.md documents milestones, official webhook URL, fallback, and disabled activation', async () => {
   const fs = await import('node:fs');
   const guide = fs.readFileSync('PAYOS_SETUP.md', 'utf8');
-  assert.ok(guide.includes('https://nestra-jet-eight.vercel.app/api/payment/webhook'));
+  assert.ok(guide.includes('https://nestra.asia/api/payment/webhook'));
+  assert.ok(guide.includes('https://nestra-jet-eight.vercel.app'));
   assert.ok(guide.includes('SOURCE_IMPLEMENTED'));
   assert.ok(guide.includes('PAYMENT_ACTIVATED'));
   assert.ok(guide.includes('THIRD_PARTY_FUNDS_DEFERRED'));
+});
+
+await test('284. [Mega 14 Official Domain & SEO] https://nestra.asia is canonical with fallback preserved and Beta noindex intact', async () => {
+  const fs = await import('node:fs');
+  const { BRAND } = await import('../src/config/brand');
+  const { NON_INDEXABLE_PREFIXES, isPublicIndexablePath } = await import('../src/utils/seo');
+  assert.equal(BRAND.websiteUrl, 'https://nestra.asia');
+  assert.equal(BRAND.fallbackWebsiteUrl, 'https://nestra-jet-eight.vercel.app');
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.ok(html.includes('https://nestra.asia'));
+  assert.ok(html.includes('<meta name="robots" content="noindex, nofollow" />'));
+  assert.ok(NON_INDEXABLE_PREFIXES.includes('/auth'));
+  assert.ok(NON_INDEXABLE_PREFIXES.includes('/payment'));
+  assert.equal(isPublicIndexablePath('/auth/callback'), false);
+  assert.equal(isPublicIndexablePath('/thanh-toan'), false);
+  assert.equal(isPublicIndexablePath('/payment/return'), false);
+});
+
+await test('285. [Mega 14 SUPABASE_AUTH Fix & Capability Matrix] Fixes legacy FIREBASE_JWT display and blocks demo migration upload', async () => {
+  const fs = await import('node:fs');
+  const runtimeSrc = fs.readFileSync('src/config/runtimeConfig.ts', 'utf8');
+  const adminSrc = fs.readFileSync('src/components/AdminPortalPage.tsx', 'utf8');
+  assert.ok(runtimeSrc.includes("op.AUTH_MODE === 'SUPABASE'") && runtimeSrc.includes("'SUPABASE_AUTH'"));
+  assert.ok(adminSrc.includes("runtime.authMode === 'SUPABASE_AUTH'"));
+  assert.ok(adminSrc.includes('https://nestra.asia/api/payment/webhook'));
+  const { CONNECTED_CAPABILITY_MATRIX, previewDemoToSupabaseMigration } = await import('../src/repositories/supabaseRepository');
+  assert.ok(CONNECTED_CAPABILITY_MATRIX.length >= 15);
+  assert.equal(CONNECTED_CAPABILITY_MATRIX.some((c) => c.status === 'CONNECTED_VERIFIED'), false);
+  const preview = previewDemoToSupabaseMigration({
+    listingsCount: 12,
+    propertiesCount: 4,
+    demoUsersCount: 6,
+    demoPaymentsCount: 9,
+  });
+  assert.equal(preview.dryRunOnly, true);
+  assert.equal(preview.autoUploadPermitted, false);
+  assert.equal(preview.summary.demoUsersBlocked, 6);
+  assert.equal(preview.summary.demoPaymentsBlocked, 9);
+});
+
+await test('286. [Mega 14 SQL Migration 014 & Master Init] Atomic RPC, security logs, REVOKE ALL, and zero destructive SQL', async () => {
+  const fs = await import('node:fs');
+  const sql014 = fs.readFileSync('supabase/migrations/014_payment_security_p0.sql', 'utf8');
+  const masterSql = fs.readFileSync('supabase/NESTRA_MASTER_INIT.sql', 'utf8');
+  assert.ok(sql014.includes('CREATE TABLE IF NOT EXISTS public.payment_webhook_security_logs'));
+  assert.ok(sql014.includes('CREATE OR REPLACE FUNCTION public.nestra_process_payos_webhook'));
+  assert.ok(sql014.includes('FOR UPDATE'));
+  assert.ok(sql014.includes("AND status <> 'PAID_VERIFIED'"));
+  assert.ok(sql014.includes('FROM PUBLIC, anon, authenticated'));
+  assert.ok(sql014.includes('TO service_role'));
+  const executableSql = masterSql
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+  assert.equal(/\bDROP\s+TABLE\b/i.test(executableSql), false);
+  assert.equal(/\bTRUNCATE\s+TABLE\b/i.test(executableSql), false);
+  assert.ok(masterSql.includes('BEGIN 001_core_identity.sql'));
+  assert.ok(masterSql.includes('BEGIN 014_payment_security_p0.sql'));
+  assert.equal(masterSql.includes('BEGIN 013_demo_seed_optional.sql'), false);
+});
+
+await test('287. [Mega 14 P0 Webhook Hardening] Strips counter-account data, verifies HMAC before DB lookup/events, and guards PAID_VERIFIED', async () => {
+  const fs = await import('node:fs');
+  const { sanitizeWebhookPayloadForAudit, getServerPaymentHealthSnapshot } = await import('../api/_lib/payosService');
+  const sanitized = sanitizeWebhookPayloadForAudit({
+    orderCode: 999001,
+    amount: 79000,
+    currency: 'VND',
+    code: '00',
+    reference: 'REF-123',
+    counterAccountNumber: '123456789012',
+    counterAccountName: 'SENSITIVE PERSON',
+    counterAccountBankName: 'SENSITIVE BANK',
+    accountNumber: '9876543210',
+  });
+  assert.equal(sanitized.orderCode, 999001);
+  assert.equal('counterAccountNumber' in sanitized, false);
+  assert.equal('counterAccountName' in sanitized, false);
+  assert.equal('counterAccountBankName' in sanitized, false);
+  assert.equal('accountNumber' in sanitized, false);
+
+  const health = getServerPaymentHealthSnapshot({});
+  assert.equal(health.officialDomain, 'https://nestra.asia');
+  assert.equal(health.webhookEndpoint, 'https://nestra.asia/api/payment/webhook');
+
+  const webhookSrc = fs.readFileSync('api/payment/webhook.ts', 'utf8');
+  const verifyIdx = webhookSrc.indexOf('verifyPayosWebhookSignature(');
+  const rpcIdx = webhookSrc.indexOf("rpc('nestra_process_payos_webhook'");
+  assert.ok(verifyIdx > 0 && rpcIdx > verifyIdx);
+  assert.ok(webhookSrc.includes("from('payment_webhook_security_logs')"));
+  assert.equal(webhookSrc.includes("from('payment_webhook_events')"), false);
+  assert.ok(webhookSrc.includes('res.status(500)'));
+});
+
+await test('288. [Mega 14 Auth Callback & Origin Allowlist] /auth/callback and /auth/reset-password routes and allowlist work strictly', async () => {
+  assert.equal(parsePathname('/auth/callback', '?code=abc').name, 'auth_callback');
+  assert.equal(parsePathname('/auth/reset-password').name, 'auth_reset_password');
+  const { getAuthRedirectUrl, isAllowedAuthOrigin } = await import('../src/services/supabaseService');
+  assert.equal(isAllowedAuthOrigin('https://nestra.asia'), true);
+  assert.equal(isAllowedAuthOrigin('https://nestra-jet-eight.vercel.app'), true);
+  assert.equal(isAllowedAuthOrigin('https://evil.example.com'), false);
+  assert.equal(getAuthRedirectUrl('/auth/callback', 'https://evil.example.com'), 'https://nestra.asia/auth/callback');
+  assert.equal(getAuthRedirectUrl('/auth/callback', 'https://nestra-jet-eight.vercel.app'), 'https://nestra-jet-eight.vercel.app/auth/callback');
+});
+
+await test('289. [Mega 14 NESTRA Pro Safety] Bridge remains MOCK and forbids biometrics/lock codes/auto-lock on debt', async () => {
+  const fs = await import('node:fs');
+  const statusDoc = fs.readFileSync('NESTRA_RELEASE_STATUS.md', 'utf8');
+  assert.ok(statusDoc.includes('`MOCK`'));
+  assert.ok(statusDoc.includes('auto-lock on debt'));
+});
+
+await test('290. [Mega 14 Batch 18 Reports & Policy Gate] All 7 release reports exist, version remains 3.1.0-beta.1, commercial disabled', async () => {
+  const fs = await import('node:fs');
+  const requiredReports = [
+    'DOMAIN_ACTIVATION_REPORT.md',
+    'SUPABASE_MIGRATION_CHECKLIST.md',
+    'SUPABASE_SECURITY_AUDIT.md',
+    'CONNECTED_BETA_ACCEPTANCE.md',
+    'PAYMENT_SECURITY_REPORT.md',
+    'PAYMENT_WEBHOOK_TEST_REPORT.md',
+    'NESTRA_RELEASE_STATUS.md',
+  ];
+  for (const file of requiredReports) {
+    assert.ok(fs.existsSync(file), `Missing required report: ${file}`);
+  }
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string };
+  assert.equal(pkg.version, '3.1.0-beta.1');
+  const envEx = fs.readFileSync('.env.example', 'utf8');
+  assert.ok(envEx.includes('APP_BASE_URL=https://nestra.asia'));
+  assert.ok(envEx.includes('VITE_DATA_MODE=DEMO_LOCAL'));
+  assert.ok(envEx.includes('VITE_COMMERCIAL_MODE=DISABLED'));
+  assert.ok(envEx.includes('PAYMENT_MODE=DISABLED'));
+  assert.ok(envEx.includes('REAL_PAYMENT_ENABLED=false'));
+  assert.ok(envEx.includes('COMMERCIAL_ENABLED=false'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

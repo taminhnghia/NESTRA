@@ -202,3 +202,186 @@ export function validateConnectedBetaConfig(
         : `CONNECTED_BETA đạt trạng thái: ${status}.`,
   };
 }
+
+/**
+ * ADR-002 (Mega Prompt 12): Vercel-First + Supabase Connected Beta Validator.
+ * Strictly validates VITE_SUPABASE_URL + VITE_SUPABASE_PUBLISHABLE_KEY and blocks
+ * any privileged server keys (SUPABASE_SECRET_KEY, DATABASE_URL, PAYOS_*) in VITE_*.
+ */
+export type SupabaseReadinessStatus =
+  | 'DEMO_ONLY'
+  | 'NOT_CONFIGURED'
+  | 'CONFIG_PRESENT'
+  | 'SCHEMA_PENDING'
+  | 'CONNECTED'
+  | 'DEGRADED'
+  | 'ERROR';
+
+export interface SupabaseConnectedValidationResult {
+  requestedMode: 'DEMO_LOCAL' | 'CONNECTED_SUPABASE' | 'UNKNOWN';
+  status: SupabaseReadinessStatus;
+  architecture: 'VERCEL_WITH_SUPABASE_POSTGRES_AUTH';
+  connectedAllowed: boolean;
+  demoRoleSwitchAllowed: boolean;
+  silentFallbackToDemoAllowed: false;
+  missingKeys: string[];
+  forbiddenClientKeys: string[];
+  messageVi: string;
+}
+
+export function validateSupabaseConnectedConfig(
+  env: Record<string, string | undefined> = {},
+  probes: { authOk?: boolean; schemaReady?: boolean; storageOk?: boolean; networkError?: boolean } = {}
+): SupabaseConnectedValidationResult {
+  const rawMode = (env.VITE_DATA_MODE || 'DEMO_LOCAL').trim().toUpperCase();
+  const forbiddenClientKeys = detectForbiddenClientEnvKeys(env).concat(
+    Object.keys(env).filter((k) => {
+      if (!k.startsWith('VITE_')) return false;
+      const v = env[k];
+      if (!v || !String(v).trim()) return false;
+      const up = k.toUpperCase();
+      return up.includes('PAYOS_') || up.includes('SUPABASE_SECRET');
+    })
+  );
+  const uniqueForbidden = Array.from(new Set(forbiddenClientKeys));
+
+  const base = {
+    architecture: 'VERCEL_WITH_SUPABASE_POSTGRES_AUTH' as const,
+    silentFallbackToDemoAllowed: false as const,
+  };
+
+  if (uniqueForbidden.length > 0) {
+    return {
+      ...base,
+      requestedMode: rawMode === 'CONNECTED_SUPABASE' ? 'CONNECTED_SUPABASE' : rawMode === 'DEMO_LOCAL' ? 'DEMO_LOCAL' : 'UNKNOWN',
+      status: 'ERROR',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: false,
+      missingKeys: [],
+      forbiddenClientKeys: uniqueForbidden,
+      messageVi: `Phát hiện khóa bí mật trong biến môi trường frontend: ${uniqueForbidden.join(', ')}.`,
+    };
+  }
+
+  if (rawMode === 'DEMO_LOCAL') {
+    return {
+      ...base,
+      requestedMode: 'DEMO_LOCAL',
+      status: 'DEMO_ONLY',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: true,
+      missingKeys: [],
+      forbiddenClientKeys: [],
+      messageVi: 'Chế độ DEMO_LOCAL đang hoạt động (dữ liệu cục bộ, không cần biến môi trường).',
+    };
+  }
+
+  if (rawMode !== 'CONNECTED_SUPABASE' && rawMode !== 'CONNECTED') {
+    return {
+      ...base,
+      requestedMode: 'UNKNOWN',
+      status: 'ERROR',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: false,
+      missingKeys: [],
+      forbiddenClientKeys: [],
+      messageVi: `VITE_DATA_MODE="${rawMode}" không hợp lệ. Từ chối tự động chuyển sang DEMO_LOCAL.`,
+    };
+  }
+
+  const missingKeys: string[] = [];
+  if (!env.VITE_SUPABASE_URL?.trim()) missingKeys.push('VITE_SUPABASE_URL');
+  if (!env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()) missingKeys.push('VITE_SUPABASE_PUBLISHABLE_KEY');
+
+  if (missingKeys.length > 0) {
+    return {
+      ...base,
+      requestedMode: 'CONNECTED_SUPABASE',
+      status: 'NOT_CONFIGURED',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: false,
+      missingKeys,
+      forbiddenClientKeys: [],
+      messageVi: `Thiếu cấu hình Supabase bắt buộc: ${missingKeys.join(', ')}.`,
+    };
+  }
+
+  const pubKey = env.VITE_SUPABASE_PUBLISHABLE_KEY!.trim();
+  const url = env.VITE_SUPABASE_URL!.trim();
+  if (!/^https:\/\/[^/\s]+/i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(url)) {
+    return {
+      ...base,
+      requestedMode: 'CONNECTED_SUPABASE',
+      status: 'ERROR',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: false,
+      missingKeys: [],
+      forbiddenClientKeys: [],
+      messageVi: 'VITE_SUPABASE_URL phải bắt đầu bằng https:// (hoặc localhost khi dev).',
+    };
+  }
+  if (pubKey.startsWith('sb_secret_') || pubKey.includes('service_role')) {
+    return {
+      ...base,
+      requestedMode: 'CONNECTED_SUPABASE',
+      status: 'ERROR',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: false,
+      missingKeys: [],
+      forbiddenClientKeys: ['VITE_SUPABASE_PUBLISHABLE_KEY'],
+      messageVi: 'Tuyệt đối không đặt Supabase secret/service_role key vào VITE_SUPABASE_PUBLISHABLE_KEY.',
+    };
+  }
+
+  if (probes.networkError) {
+    return {
+      ...base,
+      requestedMode: 'CONNECTED_SUPABASE',
+      status: 'ERROR',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: false,
+      missingKeys: [],
+      forbiddenClientKeys: [],
+      messageVi: 'Không thể kết nối tới máy chủ Supabase.',
+    };
+  }
+
+  if (probes.schemaReady === false) {
+    return {
+      ...base,
+      requestedMode: 'CONNECTED_SUPABASE',
+      status: 'SCHEMA_PENDING',
+      connectedAllowed: false,
+      demoRoleSwitchAllowed: false,
+      missingKeys: [],
+      forbiddenClientKeys: [],
+      messageVi: 'Đã kết nối Supabase nhưng schema database chưa được chạy migration.',
+    };
+  }
+
+  if (probes.authOk && probes.schemaReady) {
+    const status: SupabaseReadinessStatus = probes.storageOk === false ? 'DEGRADED' : 'CONNECTED';
+    return {
+      ...base,
+      requestedMode: 'CONNECTED_SUPABASE',
+      status,
+      connectedAllowed: true,
+      demoRoleSwitchAllowed: false,
+      missingKeys: [],
+      forbiddenClientKeys: [],
+      messageVi: status === 'CONNECTED' ? 'Supabase Auth, Database và Storage đã xác minh thành công.' : 'Database & Auth OK, Storage chưa sẵn sàng.',
+    };
+  }
+
+  return {
+    ...base,
+    requestedMode: 'CONNECTED_SUPABASE',
+    status: 'CONFIG_PRESENT',
+    connectedAllowed: false,
+    demoRoleSwitchAllowed: false,
+    missingKeys: [],
+    forbiddenClientKeys: [],
+    messageVi: 'Đã phát hiện cấu hình Supabase public — đang chờ kiểm tra Auth/Schema/Storage thực tế.',
+  };
+}
+

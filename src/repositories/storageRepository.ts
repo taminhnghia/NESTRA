@@ -91,12 +91,108 @@ export async function savePersistedState<T>(data: T): Promise<StorageBackend> {
   return 'memory';
 }
 
+const STATE_REVISION_KEY = 'unified_db_rev_v1';
+const FALLBACK_LS_REV_KEY = 'nestra_v2_unified_db_rev_fallback';
+
+/**
+ * Shared database lock name across ALL workspaces & writers
+ * (commitDbStateDurable, debounced auto-persist, importBackupJson, resetDemoData).
+ * Because one IndexedDB/localStorage key holds all workspaces together, per-workspace locks
+ * cannot prevent lost updates across workspaces.
+ */
+export const SHARED_DB_LOCK_NAME = 'nestra-shared-demo-db-write';
+
+export async function withSharedDbLock<T>(fn: () => Promise<T>): Promise<T> {
+  const nav =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & {
+          locks?: { request: <R>(name: string, callback: () => Promise<R>) => Promise<R> };
+        })
+      : undefined;
+  if (nav?.locks?.request) {
+    return nav.locks.request(SHARED_DB_LOCK_NAME, fn);
+  }
+  return fn();
+}
+
+export async function loadPersistedRevision(): Promise<number> {
+  try {
+    const db = await openDB();
+    const rev = await new Promise<number | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(STATE_REVISION_KEY);
+      req.onsuccess = () => resolve(typeof req.result === 'number' && Number.isFinite(req.result) ? req.result : null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (rev !== null && rev >= 0) return rev;
+  } catch {
+    // Fall back to localStorage
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(FALLBACK_LS_REV_KEY);
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const memRev = memoryStore.get(STATE_REVISION_KEY);
+  return typeof memRev === 'number' && Number.isFinite(memRev) ? memRev : 0;
+}
+
+/**
+ * Persists state + monotonic revision atomically inside a single IndexedDB readwrite transaction.
+ * Limitation: localStorage fallback cannot guarantee atomic multi-key commits across browser crashes;
+ * true multi-key ACID durability requires PostgreSQL in CONNECTED_BETA.
+ */
+export async function savePersistedStateWithRevision<T>(data: T, revision: number): Promise<StorageBackend> {
+  const safeRev = Number.isFinite(revision) && revision >= 0 ? Math.floor(revision) : 0;
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(data, STATE_KEY);
+      store.put(safeRev, STATE_REVISION_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    });
+    db.close();
+    return 'indexeddb';
+  } catch {
+    // Fallback gracefully
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(data));
+      window.localStorage.setItem(FALLBACK_LS_REV_KEY, String(safeRev));
+      return 'localstorage';
+    } catch {
+      // Quota or private mode
+    }
+  }
+
+  memoryStore.set(STATE_KEY, data);
+  memoryStore.set(STATE_REVISION_KEY, safeRev);
+  return 'memory';
+}
+
 export async function clearPersistedState(): Promise<void> {
   try {
     const db = await openDB();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(STATE_KEY);
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(STATE_KEY);
+      store.delete(STATE_REVISION_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -107,11 +203,13 @@ export async function clearPersistedState(): Promise<void> {
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(FALLBACK_LS_KEY);
+      window.localStorage.removeItem(FALLBACK_LS_REV_KEY);
     } catch {
       // ignore
     }
   }
   memoryStore.delete(STATE_KEY);
+  memoryStore.delete(STATE_REVISION_KEY);
 }
 
 export function loadCurrentUserId(fallback = 'usr-seeker-1'): string {

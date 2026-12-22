@@ -82,6 +82,7 @@ const BookingsPage = lazy(() => import('./components/BookingsPage').then((m) => 
 const BuildingProfilePage = lazy(() => import('./components/BuildingProfilePage').then((m) => ({ default: m.BuildingProfilePage })));
 const LandlordProfilePage = lazy(() => import('./components/LandlordProfilePage').then((m) => ({ default: m.LandlordProfilePage })));
 const PostListingModal = lazy(() => import('./components/PostListingModal').then((m) => ({ default: m.PostListingModal })));
+const PaymentCenterPage = lazy(() => import('./components/PaymentCenterPage'));
 
 const RouteFallback = () => <RouteLoadingSkeleton />;
 
@@ -1176,6 +1177,25 @@ function NestraShell() {
         ) : route.name === 'support_center' ? (
           <Suspense fallback={<RouteFallback />}>
             <SupportCenterPage />
+          </Suspense>
+        ) : route.name === 'payment_checkout' ||
+          route.name === 'payment_return' ||
+          route.name === 'payment_cancel' ||
+          route.name === 'payment_history' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <PaymentCenterPage
+              mode={
+                route.name === 'payment_return'
+                  ? 'return'
+                  : route.name === 'payment_cancel'
+                  ? 'cancel'
+                  : route.name === 'payment_history'
+                  ? 'history'
+                  : 'checkout'
+              }
+              query={route.query}
+              onNavigate={navigatePath}
+            />
           </Suspense>
         ) : route.name === 'not_found' || (route.name === 'listing_detail' && !selectedListing) ? (
           <NotFoundPage onGoHome={() => navigatePath('/')} />

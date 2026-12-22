@@ -2,23 +2,32 @@ import { BRAND } from './brand';
 import type { DataMode, SystemRuntimeStatus } from '../types/v16';
 
 export type AppEnvMode = 'BETA' | 'STAGING' | 'PRODUCTION';
-export type AuthRuntimeMode = 'DEMO' | 'FIREBASE';
-export type PaymentRuntimeMode = 'SANDBOX' | 'LIVE';
+export type AuthRuntimeMode = 'DEMO' | 'FIREBASE' | 'SUPABASE';
+export type PaymentRuntimeMode = 'DISABLED' | 'SANDBOX' | 'LIVE';
 export type AiRuntimeMode = 'LOCAL' | 'SERVER_PROXY';
 export type NotificationRuntimeMode = 'IN_APP' | 'MULTI_CHANNEL';
 export type MapRuntimeMode = 'LEAFLET' | 'GOOGLE_MAPS';
 export type NestraProRuntimeMode = 'MOCK' | 'CONNECTED';
+export type StorageRuntimeMode = 'LOCAL' | 'CONNECTED' | 'SUPABASE';
+export type ChatRuntimeMode = 'LOCAL' | 'CONNECTED' | 'SUPABASE';
+export type IotRuntimeMode = 'DISABLED' | 'CONNECTED';
+export type CameraRuntimeMode = 'DISABLED' | 'CONNECTED';
 export type CommercialRuntimeMode = 'DISABLED' | 'ENABLED';
 
 export interface OperatingModeConfig {
   APP_ENV: AppEnvMode;
   DATA_MODE: DataMode;
+  DATA_BACKEND: 'LOCAL_DEMO' | 'CONNECTED_SUPABASE' | 'CONNECTED_API';
   AUTH_MODE: AuthRuntimeMode;
+  STORAGE_MODE: StorageRuntimeMode;
+  CHAT_MODE: ChatRuntimeMode;
   PAYMENT_MODE: PaymentRuntimeMode;
   AI_MODE: AiRuntimeMode;
   NOTIFICATION_MODE: NotificationRuntimeMode;
   MAP_MODE: MapRuntimeMode;
   NESTRA_PRO_MODE: NestraProRuntimeMode;
+  IOT_MODE: IotRuntimeMode;
+  CAMERA_MODE: CameraRuntimeMode;
   COMMERCIAL_MODE: CommercialRuntimeMode;
   ENABLE_SW: boolean;
   ALLOW_INDEXING: boolean;
@@ -30,27 +39,62 @@ const rawCommercial = (import.meta.env?.VITE_COMMERCIAL_MODE as string | undefin
 const rawEnableSw = (import.meta.env?.VITE_ENABLE_SW as string | undefined)?.toLowerCase();
 const envApiBaseUrl = (import.meta.env?.VITE_API_BASE_URL as string | undefined)?.trim() || '';
 
+export function isSupabaseClientConfigured(): boolean {
+  const url = (import.meta.env?.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
+  const key = (import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() || '';
+  return Boolean(url && key && !key.startsWith('sb_secret_'));
+}
+
 /**
- * Single centralized operating configuration for NESTRA.
+ * Single centralized operating configuration for NESTRA (Vercel-First / Serverless-First).
  * IMPORTANT: Vercel production builds set NODE_ENV=production automatically.
  * NESTRA NEVER enables COMMERCIAL_MODE or live payments just because NODE_ENV=production.
- * Commercial Production requires explicit opt-in env flags + verified backend services.
+ * Commercial Production requires explicit opt-in env flags + verified server-side services.
  */
 export function getOperatingMode(): OperatingModeConfig {
-  const isConnected = rawDataMode === 'CONNECTED';
+  const isConnectedSupabase = rawDataMode === 'CONNECTED_SUPABASE';
+  const isConnectedLegacy = rawDataMode === 'CONNECTED';
+  const isConnected = isConnectedSupabase || isConnectedLegacy;
+  const supabaseReady = isSupabaseClientConfigured();
   const appEnv: AppEnvMode =
     rawAppEnv === 'PRODUCTION' ? 'PRODUCTION' : rawAppEnv === 'STAGING' ? 'STAGING' : 'BETA';
   const commercialEnabled = appEnv === 'PRODUCTION' && isConnected && rawCommercial === 'ENABLED';
 
+  const authMode: AuthRuntimeMode =
+    isConnectedSupabase || (isConnected && supabaseReady)
+      ? 'SUPABASE'
+      : isConnected && isFirebaseClientConfigured()
+      ? 'FIREBASE'
+      : 'DEMO';
+
+  const storageMode: StorageRuntimeMode =
+    isConnectedSupabase && supabaseReady
+      ? 'SUPABASE'
+      : isConnected && envApiBaseUrl
+      ? 'CONNECTED'
+      : 'LOCAL';
+
+  const chatMode: ChatRuntimeMode =
+    isConnectedSupabase && supabaseReady
+      ? 'SUPABASE'
+      : isConnected && envApiBaseUrl
+      ? 'CONNECTED'
+      : 'LOCAL';
+
   return {
     APP_ENV: appEnv,
     DATA_MODE: isConnected ? 'CONNECTED' : 'DEMO_LOCAL',
-    AUTH_MODE: isConnected && isFirebaseClientConfigured() ? 'FIREBASE' : 'DEMO',
+    DATA_BACKEND: isConnectedSupabase ? 'CONNECTED_SUPABASE' : isConnectedLegacy ? 'CONNECTED_API' : 'LOCAL_DEMO',
+    AUTH_MODE: authMode,
+    STORAGE_MODE: storageMode,
+    CHAT_MODE: chatMode,
     PAYMENT_MODE: commercialEnabled ? 'LIVE' : 'SANDBOX',
     AI_MODE: isConnected && envApiBaseUrl ? 'SERVER_PROXY' : 'LOCAL',
     NOTIFICATION_MODE: 'IN_APP',
     MAP_MODE: 'LEAFLET',
     NESTRA_PRO_MODE: 'MOCK',
+    IOT_MODE: 'DISABLED',
+    CAMERA_MODE: 'DISABLED',
     COMMERCIAL_MODE: commercialEnabled ? 'ENABLED' : 'DISABLED',
     ENABLE_SW: rawEnableSw !== 'false',
     ALLOW_INDEXING: appEnv === 'PRODUCTION' && commercialEnabled,
@@ -86,15 +130,26 @@ export function getClientRuntimeStatus(storageBackend: string = 'indexeddb'): Sy
   return {
     appVersion: BRAND.version,
     dataMode: op.DATA_MODE,
-    authMode: op.AUTH_MODE === 'FIREBASE' ? 'FIREBASE_JWT' : 'DEMO_SWITCHER',
+    authMode:
+      op.AUTH_MODE === 'SUPABASE'
+        ? 'FIREBASE_JWT'
+        : op.AUTH_MODE === 'FIREBASE'
+        ? 'FIREBASE_JWT'
+        : 'DEMO_SWITCHER',
     databaseStatus:
-      op.DATA_MODE === 'CONNECTED'
+      op.DATA_BACKEND === 'CONNECTED_SUPABASE'
+        ? isSupabaseClientConfigured()
+          ? 'POSTGRESQL_CONFIGURED'
+          : 'NOT_CONFIGURED'
+        : op.DATA_MODE === 'CONNECTED'
         ? envApiBaseUrl
           ? 'POSTGRESQL_CONFIGURED'
           : 'NOT_CONFIGURED'
         : 'LOCAL_STORAGE_IDB',
     storageStatus:
-      op.DATA_MODE === 'CONNECTED'
+      op.STORAGE_MODE === 'SUPABASE'
+        ? 'CLOUD_OBJECT_STORAGE'
+        : op.DATA_MODE === 'CONNECTED'
         ? 'NOT_CONFIGURED'
         : storageBackend === 'indexeddb'
         ? 'BROWSER_LOCAL'

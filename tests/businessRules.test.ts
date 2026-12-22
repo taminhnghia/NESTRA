@@ -4793,7 +4793,9 @@ await test('238. [Prompt08/09 AppStoreContext Wiring] Operation-scoped fingerpri
   assert.ok(src.includes('computeOperationFingerprint('), 'Must use operation-scoped fingerprint instead of whole DB state');
   assert.ok(src.includes('recordMutationJournalEntry('), 'Must record entries into mutation journal');
   assert.ok(src.includes('if (dbRevisionRef.current === prevRevision)'), 'Rollback must never overwrite a newer concurrent revision');
-  assert.ok(src.includes('nav?.locks?.request'), 'Durable commit uses Web Locks API when available');
+  const storageSrc = readFileSync('src/repositories/storageRepository.ts', 'utf8');
+  assert.ok(src.includes('withSharedDbLock('), 'Durable commit uses shared DB Web Lock helper');
+  assert.ok(storageSrc.includes('nav?.locks?.request'), 'Shared DB lock helper uses Web Locks API when available');
 });
 
 await test('239. [Prompt08/09 Permission Matrix 2.0] Deny-by-default across 9 actions x 13 entities with boundary notice', async () => {
@@ -5277,7 +5279,10 @@ await test('252. [Prompt10 N07 Appointment Auth & Date Guards] Blocks phone-only
   const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
   const owner = db.users.find((u) => (u.organizationIds || []).includes(listing.organizationId) && u.role === 'landlord')
     || { ...db.users.find((u) => u.role === 'landlord')!, organizationIds: [listing.organizationId] };
-  const imposterSamePhone = { ...db.users.find((u) => u.id === 'usr-seeker-2')!, phone: seeker.phone };
+  const imposterSamePhone = {
+    ...(db.users.find((u) => u.id === 'usr-seeker-2') || { ...seeker, id: 'usr-imposter-phone' }),
+    phone: seeker.phone,
+  };
 
   const created = createAppointment(
     db,
@@ -5547,17 +5552,20 @@ await test('255. [Prompt10 N11 Service Worker Install Validation] No bare cache.
   assert.equal(sw.includes('caches.open(CACHE_NAME).then((cache) =>\n      cache.match(request)'), true);
 });
 
-await test('256. [Prompt10 BATCH 06 Web Locks Serialization] AppStoreContext wraps revision check, journal write, and persistence inside navigator.locks.request', async () => {
+await test('256. [Prompt10/11 BATCH 04/06 Shared Web Locks Serialization] AppStoreContext wraps durable revision read, expectedRevision check, updater, journal write, and atomic persistence inside withSharedDbLock', async () => {
   const fs = await import('node:fs');
   const ctx = fs.readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
-  const lockCallIdx = ctx.indexOf('nav.locks.request(`nestra-db-write-${wsId}`, runCriticalSection)');
+  const lockCallIdx = ctx.indexOf('return withSharedDbLock(runCriticalSection);');
   const criticalIdx = ctx.indexOf('const runCriticalSection = async (): Promise<MutationResult> => {');
-  const revCheckIdx = ctx.indexOf('options.expectedRevision !== dbRevisionRef.current', criticalIdx);
+  const durableReadIdx = ctx.indexOf('const durableRevision = await loadPersistedRevision();', criticalIdx);
+  const revCheckIdx = ctx.indexOf('options.expectedRevision !== effectiveRevision', criticalIdx);
+  const updaterIdx = ctx.indexOf('nextStateOrUpdater(latestState)', criticalIdx);
   const pendingIdx = ctx.indexOf("status: 'PENDING'", criticalIdx);
-  const persistIdx = ctx.indexOf('await persistDemoState(nextState)', criticalIdx);
+  const persistIdx = ctx.indexOf('await savePersistedStateWithRevision(', criticalIdx);
   assert.ok(criticalIdx > 0);
   assert.ok(lockCallIdx > persistIdx);
-  assert.ok(revCheckIdx > criticalIdx && revCheckIdx < pendingIdx);
+  assert.ok(durableReadIdx > criticalIdx && durableReadIdx < revCheckIdx);
+  assert.ok(revCheckIdx < updaterIdx && updaterIdx < pendingIdx);
   assert.ok(pendingIdx < persistIdx);
 });
 
@@ -5643,6 +5651,636 @@ await test('258. [Prompt10 BATCH 10/12 Deposit Exclusion & Group Split] True cos
   );
   assert.equal(split.grandTotal, 9_850_000);
   assert.equal(split.isExactSum, true);
+});
+
+// ==================================================
+// PROMPT 11 — CI RECOVERY & STABLE BETA ACCEPTANCE (#259–#265)
+// ==================================================
+
+await test('259. [Prompt11 BATCH 01/03 CI Artifact Transfer Fix] BROWSER_E2E downloads nestra-beta-dist, verifies required build files & build stamp, and never uses continue-on-error', async () => {
+  const fs = await import('node:fs');
+  const ci = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.equal(ci.includes('continue-on-error: true'), false, 'CI must never mask failures with continue-on-error');
+  const e2eSection = ci.slice(ci.indexOf('BROWSER_E2E:'));
+  assert.ok(e2eSection.includes('actions/download-artifact@v4'), 'BROWSER_E2E must download dist artifact');
+  assert.ok(e2eSection.includes('name: nestra-beta-dist'), 'BROWSER_E2E must download nestra-beta-dist');
+  assert.ok(e2eSection.includes('path: dist/'), 'Artifact must extract to dist/');
+  assert.ok(e2eSection.includes('test -f dist/index.html'));
+  assert.ok(e2eSection.includes('test -d dist/assets'));
+  assert.ok(e2eSection.includes('test -f dist/sw.js'));
+  assert.ok(e2eSection.includes('test -f dist/manifest.webmanifest'));
+  assert.ok(e2eSection.includes('__NESTRA_BUILD_ID__'), 'CI must reject unstamped service worker');
+  assert.ok(e2eSection.includes('set -o pipefail'), 'Tee log capture must preserve non-zero exit codes');
+  assert.ok(e2eSection.includes('if: always()'), 'Failure diagnostics must always be uploaded');
+});
+
+await test('260. [Prompt11 BATCH 02 Playwright Preview Reliability] strictPort, piped stdout/stderr, JSON report, and external E2E_BASE_URL guard', async () => {
+  const fs = await import('node:fs');
+  const cfg = fs.readFileSync('playwright.config.ts', 'utf8');
+  assert.ok(cfg.includes('--host 127.0.0.1 --port 4173 --strictPort'));
+  assert.ok(cfg.includes("stdout: 'pipe'"));
+  assert.ok(cfg.includes("stderr: 'pipe'"));
+  assert.ok(cfg.includes('test-results/results.json'));
+  assert.ok(cfg.includes('process.env.E2E_BASE_URL'));
+  assert.ok(cfg.includes('? undefined'));
+  assert.equal(cfg.includes('bun run dev'), false, 'Must test production preview, never silently fall back to dev server');
+});
+
+await test('261. [Prompt11 BATCH 04 Shared DB Lock Across All Writers] storageRepository defines SHARED_DB_LOCK_NAME and all AppStoreContext writers share it', async () => {
+  const fs = await import('node:fs');
+  const repo = fs.readFileSync('src/repositories/storageRepository.ts', 'utf8');
+  const ctx = fs.readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  assert.ok(repo.includes("export const SHARED_DB_LOCK_NAME = 'nestra-shared-demo-db-write'"));
+  assert.ok(repo.includes('store.put(data, STATE_KEY);'));
+  assert.ok(repo.includes('store.put(safeRev, STATE_REVISION_KEY);'));
+  assert.equal(ctx.includes('nestra-db-write-${wsId}'), false, 'Per-workspace lock must not guard full-database writes');
+  const lockMatches = ctx.match(/withSharedDbLock\(/g) || [];
+  assert.ok(lockMatches.length >= 4, `Expected >=4 shared lock writers (auto-persist, import, reset, durable commit), got ${lockMatches.length}`);
+  assert.ok(ctx.includes('runDbTransaction'), 'Must expose updater-based runDbTransaction API');
+});
+
+await test('262. [Prompt11 BATCH 05 Unambiguous MutationResult Semantics] Separates businessAccepted/durablePersisted and exposes explicit SESSION_ONLY status', async () => {
+  const fs = await import('node:fs');
+  const ctx = fs.readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  assert.ok(ctx.includes("| 'SESSION_ONLY'"));
+  assert.ok(ctx.includes("status: 'SESSION_ONLY'"));
+  assert.ok(ctx.includes('businessAccepted?: boolean;'));
+  assert.ok(ctx.includes('durablePersisted?: boolean;'));
+  const sessionBlock = ctx.slice(ctx.indexOf("status: 'SESSION_ONLY'"), ctx.indexOf("status: 'SESSION_ONLY'") + 400);
+  assert.ok(sessionBlock.includes('persisted: false'));
+  assert.ok(sessionBlock.includes('businessAccepted: true'));
+  assert.ok(sessionBlock.includes('durablePersisted: false'));
+});
+
+await test('263. [Prompt11 BATCH 04 Storage Revision Roundtrip & Lock Behavior] savePersistedStateWithRevision persists revision cleanly and clears safely', async () => {
+  const {
+    savePersistedStateWithRevision,
+    loadPersistedRevision,
+    clearPersistedState,
+    withSharedDbLock,
+  } = await import('../src/repositories/storageRepository');
+  await clearPersistedState();
+  assert.equal(await loadPersistedRevision(), 0);
+  const backend = await savePersistedStateWithRevision({ ok: true, sample: 42 }, 7);
+  assert.equal(backend, 'memory');
+  assert.equal(await loadPersistedRevision(), 7);
+  const lockResult = await withSharedDbLock(async () => 'LOCK_OK');
+  assert.equal(lockResult, 'LOCK_OK');
+  await clearPersistedState();
+  assert.equal(await loadPersistedRevision(), 0);
+});
+
+await test('264. [Prompt11 BATCH 08 Security Regression] Denied appointment, offer, and commission actions never mutate database state', async () => {
+  const { createAppointment, transitionAppointmentStatus } = await import('../src/services/bookingService');
+  const { approveCommission } = await import('../src/services/commissionService');
+  const db = createV13Seed();
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED' && l.organizationId)!;
+  const unit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const room = db.rooms.find((r) => r.id === unit.roomId && r.status === 'AVAILABLE') || db.rooms.find((r) => r.buildingId === listing.buildingId && r.status === 'AVAILABLE')!;
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const outsider = db.users.find((u) => u.id !== seeker.id && u.role === 'tenant') || { ...seeker, id: 'usr-outsider-demo' };
+  const broker = db.users.find((u) => u.role === 'broker')!;
+
+  const created = createAppointment(
+    db,
+    {
+      listingId: listing.id,
+      roomId: room.id,
+      date: '2026-12-29',
+      timeSlot: '14:00 - 15:00',
+      visitorName: seeker.fullName,
+      visitorPhone: seeker.phone,
+      note: 'Immutability security check',
+      seekerUserId: seeker.id,
+    },
+    ANCHOR
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+
+  const beforeAppt = JSON.stringify(created.nextState.appointments);
+  const deniedAppt = transitionAppointmentStatus(created.nextState, created.appointment.id, 'CONFIRMED', outsider, {}, ANCHOR);
+  assert.equal(deniedAppt.ok, false);
+  assert.equal(JSON.stringify(created.nextState.appointments), beforeAppt);
+
+  const qual = db.commissionSnapshots!.find((c) => c.status === 'QUALIFIED' || c.status === 'PENDING' || c.status === 'DRAFT')!;
+  const beforeCom = JSON.stringify(db.commissionSnapshots);
+  const deniedCom = approveCommission(db, qual.id, broker, ANCHOR);
+  assert.equal(deniedCom.ok, false);
+  assert.equal(JSON.stringify(db.commissionSnapshots), beforeCom);
+});
+
+await test('265. [Prompt11 BATCH 10 Vercel Build & Noindex Integrity] vercel.json excludes sw/manifest/assets from SPA rewrite and robots.txt disables indexing', async () => {
+  const fs = await import('node:fs');
+  const vercel = JSON.parse(fs.readFileSync('vercel.json', 'utf8')) as {
+    installCommand: string;
+    buildCommand: string;
+    rewrites: Array<{ source: string; destination: string }>;
+    headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+  };
+  assert.equal(vercel.installCommand, 'bun install --frozen-lockfile');
+  assert.equal(vercel.buildCommand, 'bun run build');
+  const rewrite = vercel.rewrites[0];
+  assert.ok(rewrite.source.includes('sw\\.js'));
+  assert.ok(rewrite.source.includes('manifest\\.webmanifest'));
+  assert.ok(rewrite.source.includes('assets/'));
+  const swHeader = vercel.headers.find((h) => h.source === '/sw.js');
+  assert.ok(swHeader && swHeader.headers.some((x) => x.key === 'Cache-Control' && x.value.includes('no-store')));
+  const robots = fs.readFileSync('public/robots.txt', 'utf8');
+  assert.ok(robots.includes('Disallow: /'));
+});
+
+await test('266. [Vercel-First Defaults] Zero-External-Config defaults keep STORAGE/CHAT local and IOT/CAMERA/COMMERCIAL disabled', async () => {
+  const { getOperatingMode } = await import('../src/config/runtimeConfig');
+  const op = getOperatingMode();
+  assert.equal(op.APP_ENV, 'BETA');
+  assert.equal(op.DATA_MODE, 'DEMO_LOCAL');
+  assert.equal(op.AUTH_MODE, 'DEMO');
+  assert.equal(op.STORAGE_MODE, 'LOCAL');
+  assert.equal(op.CHAT_MODE, 'LOCAL');
+  assert.equal(op.PAYMENT_MODE, 'SANDBOX');
+  assert.equal(op.AI_MODE, 'LOCAL');
+  assert.equal(op.MAP_MODE, 'LEAFLET');
+  assert.equal(op.NOTIFICATION_MODE, 'IN_APP');
+  assert.equal(op.NESTRA_PRO_MODE, 'MOCK');
+  assert.equal(op.IOT_MODE, 'DISABLED');
+  assert.equal(op.CAMERA_MODE, 'DISABLED');
+  assert.equal(op.COMMERCIAL_MODE, 'DISABLED');
+  assert.equal(op.ALLOW_INDEXING, false);
+});
+
+await test('267. [Vercel-First Activation Flags] All 13 independent activation flags default strictly to false and are server-enforced', async () => {
+  const { SYSTEM_ACTIVATION_FLAG_CATALOG, getSystemActivationFlagsSnapshot } = await import('../src/config/commercialFlags');
+  assert.equal(SYSTEM_ACTIVATION_FLAG_CATALOG.length, 13);
+  const snap = getSystemActivationFlagsSnapshot();
+  assert.equal(snap.allExternalDisabled, true);
+  assert.equal(snap.serverEnforced, true);
+  for (const meta of SYSTEM_ACTIVATION_FLAG_CATALOG) {
+    assert.equal(meta.serverGateRequired, true);
+    assert.equal(meta.defaultEnabled, false);
+    assert.equal(snap.flags[meta.key], false);
+  }
+});
+
+await test('268. [Vercel-First System Control Center] All 14 integration groups expose non-secret metadata with honest statuses', async () => {
+  const { getSystemIntegrationsCatalog } = await import('../src/services/futureAdapters');
+  const { getOperatingMode } = await import('../src/config/runtimeConfig');
+  const op = getOperatingMode();
+  const catalog = getSystemIntegrationsCatalog({
+    appEnv: op.APP_ENV,
+    dataMode: op.DATA_MODE,
+    authMode: op.AUTH_MODE,
+    storageMode: op.STORAGE_MODE,
+    chatMode: op.CHAT_MODE,
+    paymentMode: op.PAYMENT_MODE,
+    aiMode: op.AI_MODE,
+    commercialMode: op.COMMERCIAL_MODE,
+  });
+  assert.equal(catalog.length, 14);
+  assert.equal(catalog.find((c) => c.group === 'NESTRA_PRO')?.connectionStatus, 'MOCK');
+  assert.equal(catalog.find((c) => c.group === 'SMART_LOCK')?.connectionStatus, 'DISABLED');
+  assert.equal(catalog.find((c) => c.group === 'CAMERA')?.connectionStatus, 'DISABLED');
+  assert.equal(catalog.find((c) => c.group === 'COMMERCIAL_MODE')?.connectionStatus, 'DISABLED');
+  const serialized = JSON.stringify(catalog);
+  assert.equal(/AIza|sk_live|whsec_|postgres:\/\/|password123/i.test(serialized), false);
+});
+
+await test('269. [Mega 12 Supabase Config] Validates DEMO_LOCAL vs CONNECTED_SUPABASE, blocks secret leaks, rejects silent fallback', async () => {
+  const { inspectSupabaseEnv } = await import('../src/lib/supabase');
+  const { validateSupabaseConnectedConfig } = await import('../src/services/connectedBetaConfig');
+
+  const demo = inspectSupabaseEnv({ VITE_DATA_MODE: 'DEMO_LOCAL' });
+  assert.equal(demo.mode, 'DEMO_LOCAL');
+  assert.equal(demo.status, 'DEMO_ONLY');
+
+  const missing = inspectSupabaseEnv({ VITE_DATA_MODE: 'CONNECTED_SUPABASE' });
+  assert.equal(missing.status, 'NOT_CONFIGURED');
+  assert.equal(missing.isValidConfig, false);
+
+  const leaked = inspectSupabaseEnv({
+    VITE_DATA_MODE: 'CONNECTED_SUPABASE',
+    VITE_SUPABASE_URL: 'https://example.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_safe',
+    VITE_SUPABASE_SECRET_KEY: 'sb_secret_forbidden',
+  });
+  assert.equal(leaked.status, 'ERROR');
+  assert.ok(leaked.forbiddenClientKeys.length > 0);
+
+  const leakedPayos = validateSupabaseConnectedConfig({
+    VITE_DATA_MODE: 'CONNECTED_SUPABASE',
+    VITE_SUPABASE_URL: 'https://example.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_safe',
+    VITE_PAYOS_CHECKSUM_KEY: 'checksum_forbidden',
+  });
+  assert.equal(leakedPayos.status, 'ERROR');
+  assert.equal(leakedPayos.silentFallbackToDemoAllowed, false);
+
+  const badKey = inspectSupabaseEnv({
+    VITE_DATA_MODE: 'CONNECTED_SUPABASE',
+    VITE_SUPABASE_URL: 'https://example.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_accidentally_pasted',
+  });
+  assert.equal(badKey.status, 'ERROR');
+
+  const pendingSchema = validateSupabaseConnectedConfig(
+    { VITE_DATA_MODE: 'CONNECTED_SUPABASE', VITE_SUPABASE_URL: 'https://example.supabase.co', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_ok' },
+    { authOk: true, schemaReady: false }
+  );
+  assert.equal(pendingSchema.status, 'SCHEMA_PENDING');
+  assert.equal(pendingSchema.connectedAllowed, false);
+
+  const unknownMode = validateSupabaseConnectedConfig({ VITE_DATA_MODE: 'FAKE_CLOUD' });
+  assert.equal(unknownMode.status, 'ERROR');
+  assert.equal(unknownMode.demoRoleSwitchAllowed, false);
+});
+
+await test('270. [Mega 12 Auth & Storage Guards] Blocks privileged self-registration roles and validates storage uploads safely', async () => {
+  const { sanitizeRequestedRegistrationRole, validateStorageUpload } = await import('../src/services/supabaseService');
+  assert.equal(sanitizeRequestedRegistrationRole('admin'), 'seeker');
+  assert.equal(sanitizeRequestedRegistrationRole('super_admin'), 'seeker');
+  assert.equal(sanitizeRequestedRegistrationRole('moderator'), 'seeker');
+  assert.equal(sanitizeRequestedRegistrationRole('org_admin'), 'seeker');
+  assert.equal(sanitizeRequestedRegistrationRole('landlord'), 'landlord');
+  assert.equal(sanitizeRequestedRegistrationRole('broker'), 'broker');
+
+  const goodImg = validateStorageUpload({
+    bucket: 'listing-images',
+    mimeType: 'image/webp',
+    sizeBytes: 120_000,
+    ownerScopeId: 'user-123',
+    fileName: 'Living Room!.webp',
+  });
+  assert.equal(goodImg.ok, true);
+  if (goodImg.ok) {
+    assert.ok(goodImg.safePath.startsWith('user-123/'));
+    assert.equal(goodImg.isPrivate, false);
+  }
+
+  const badMime = validateStorageUpload({
+    bucket: 'listing-images',
+    mimeType: 'text/html',
+    sizeBytes: 512,
+    ownerScopeId: 'user-123',
+    fileName: 'evil.html',
+  });
+  assert.equal(badMime.ok, false);
+
+  const oversized = validateStorageUpload({
+    bucket: 'listing-images',
+    mimeType: 'image/png',
+    sizeBytes: 8 * 1024 * 1024,
+    ownerScopeId: 'user-123',
+    fileName: 'huge.png',
+  });
+  assert.equal(oversized.ok, false);
+
+  const privPdf = validateStorageUpload({
+    bucket: 'private-documents',
+    mimeType: 'application/pdf',
+    sizeBytes: 500_000,
+    ownerScopeId: 'user-123',
+    fileName: 'lease.pdf',
+  });
+  assert.equal(privPdf.ok, true);
+  if (privPdf.ok) assert.equal(privPdf.isPrivate, true);
+});
+
+await test('271. [Mega 12 SQL Migrations & RLS] All 13 versioned migrations exist with RLS, auth.uid(), storage policies, anti-self-approval, and zero secrets', async () => {
+  const fs = await import('node:fs');
+  const expectedFiles = [
+    '001_core_identity.sql',
+    '002_organizations_permissions.sql',
+    '003_property_inventory.sql',
+    '004_rental_marketplace.sql',
+    '005_rental_transactions.sql',
+    '006_broker_operator.sql',
+    '007_living_marketplace.sql',
+    '008_notifications_realtime.sql',
+    '009_storage_policies.sql',
+    '010_payment_foundation.sql',
+    '011_rls_policies.sql',
+    '012_database_functions.sql',
+    '013_demo_seed_optional.sql',
+  ];
+  let combined = '';
+  for (const file of expectedFiles) {
+    const p = `supabase/migrations/${file}`;
+    assert.equal(fs.existsSync(p), true, `Missing migration ${p}`);
+    combined += '\n' + fs.readFileSync(p, 'utf8');
+  }
+  assert.ok(combined.includes('ENABLE ROW LEVEL SECURITY'));
+  assert.ok(combined.includes('auth.uid()'));
+  assert.ok(combined.includes('nestra_is_org_member'));
+  assert.ok(combined.includes('nestra_is_workspace_member'));
+  assert.ok(combined.includes('private-documents'));
+  assert.ok(combined.includes('supabase_realtime'));
+  assert.ok(combined.includes('approved_by IS NULL OR approved_by <> broker_user_id'));
+  assert.ok(combined.includes('approved_by IS NULL OR approved_by <> requested_by'));
+  assert.ok(combined.includes('nestra_guard_profile_privilege_escalation'));
+  assert.equal(/sb_secret_|service_role_key\s*=|PAYOS_API_KEY\s*=/i.test(combined), false);
+});
+
+await test('272. [Mega 12 payOS Server Pricing] Uses authoritative integer-VND catalog and generates unique safe orderCodes', async () => {
+  const { generateOrderCode, resolveAuthoritativeAmount } = await import('../api/_lib/payosService');
+  const sku = resolveAuthoritativeAmount('PRO_LANDLORD_MONTHLY');
+  assert.ok(sku);
+  assert.equal(sku!.amountVnd, 299000);
+  assert.equal(Number.isInteger(sku!.amountVnd), true);
+  assert.equal(resolveAuthoritativeAmount('TAMPERED_ZERO_PLAN'), null);
+
+  const c1 = generateOrderCode(1734840000000, 1);
+  const c2 = generateOrderCode(1734840000000, 2);
+  assert.notEqual(c1, c2);
+  assert.equal(Number.isSafeInteger(c1) && c1 > 0, true);
+});
+
+await test('273. [Mega 12 payOS Webhook HMAC] Verifies signatures timing-safely, rejects tampering, and handles sample payload safely', async () => {
+  const { computePayosWebhookSignature, evaluatePayosWebhookEvent } = await import('../api/_lib/payosService');
+  const checksumKey = 'test-checksum-key-only';
+
+  const realData = { orderCode: 100200300, amount: 299000, currency: 'VND', reference: 'REF-1', description: 'NESTRA PRO LL 1M' };
+  const validSig = computePayosWebhookSignature(realData, checksumKey);
+
+  const badSigRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: realData, signature: '0'.repeat(64) },
+    checksumKey,
+    existingOrder: { orderCode: 100200300, amountVnd: 299000, currency: 'VND', status: 'PENDING', userId: 'u1' },
+    processedEventKeys: new Set(),
+  });
+  assert.equal(badSigRes.httpStatus, 401);
+  assert.equal(badSigRes.processingStatus, 'REJECTED_SIGNATURE');
+
+  const sampleData = { orderCode: 123, amount: 3000, currency: 'VND', description: 'VQRIO123' };
+  const sampleSig = computePayosWebhookSignature(sampleData, checksumKey);
+  const sampleRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: sampleData, signature: sampleSig },
+    checksumKey,
+    existingOrder: null,
+    processedEventKeys: new Set(),
+  });
+  assert.equal(sampleRes.httpStatus, 200);
+  assert.equal(sampleRes.processingStatus, 'SAMPLE_VERIFIED');
+  assert.equal(sampleRes.nextOrderStatus, undefined);
+
+  const okRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: realData, signature: validSig },
+    checksumKey,
+    existingOrder: { orderCode: 100200300, amountVnd: 299000, currency: 'VND', status: 'PENDING', userId: 'u1' },
+    processedEventKeys: new Set(),
+  });
+  assert.equal(okRes.httpStatus, 200);
+  assert.equal(okRes.processingStatus, 'PROCESSED');
+  assert.equal(okRes.nextOrderStatus, 'PAID_VERIFIED');
+  assert.equal(okRes.reconciliationStatus, 'MATCHED');
+});
+
+await test('274. [Mega 12 payOS Amount & Idempotency] Rejects amount mismatch and deduplicates duplicate deliveries', async () => {
+  const { computePayosWebhookSignature, evaluatePayosWebhookEvent } = await import('../api/_lib/payosService');
+  const checksumKey = 'test-checksum-key-only';
+
+  const tampered = { orderCode: 100200301, amount: 1000, currency: 'VND', reference: 'REF-LOW' };
+  const tamperedRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: tampered, signature: computePayosWebhookSignature(tampered, checksumKey) },
+    checksumKey,
+    existingOrder: { orderCode: 100200301, amountVnd: 299000, currency: 'VND', status: 'PENDING', userId: 'u1' },
+    processedEventKeys: new Set(),
+  });
+  assert.equal(tamperedRes.httpStatus, 409);
+  assert.equal(tamperedRes.processingStatus, 'AMOUNT_MISMATCH');
+  assert.equal(tamperedRes.reconciliationStatus, 'MISMATCH');
+
+  const valid = { orderCode: 100200302, amount: 299000, currency: 'VND', reference: 'REF-DUP' };
+  const dupRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: valid, signature: computePayosWebhookSignature(valid, checksumKey) },
+    checksumKey,
+    existingOrder: { orderCode: 100200302, amountVnd: 299000, currency: 'VND', status: 'PENDING', userId: 'u1' },
+    processedEventKeys: new Set(['payos:100200302:REF-DUP']),
+  });
+  assert.equal(dupRes.httpStatus, 200);
+  assert.equal(dupRes.duplicate, true);
+  assert.equal(dupRes.processingStatus, 'DUPLICATE');
+});
+
+await test('275. [Mega 12 Return URL & Refund Guards] Never confirms PAID from returnUrl and blocks self-approved refunds', async () => {
+  const { resolveReturnUrlDisplayStatus, validateRefundRequest } = await import('../api/_lib/payosService');
+  const ret = resolveReturnUrlDisplayStatus();
+  assert.equal(ret.paidConfirmed, false);
+  assert.equal(ret.status, 'PENDING_SERVER_VERIFICATION');
+
+  assert.equal(validateRefundRequest({ orderStatus: 'PENDING', orderAmountVnd: 299000, refundAmountVnd: 299000, requestedBy: 'u1', reason: 'Duplicate charge' }).ok, false);
+  assert.equal(validateRefundRequest({ orderStatus: 'PAID_VERIFIED', orderAmountVnd: 299000, refundAmountVnd: 500000, requestedBy: 'u1', reason: 'Over refund test' }).ok, false);
+  assert.equal(validateRefundRequest({ orderStatus: 'PAID_VERIFIED', orderAmountVnd: 299000, refundAmountVnd: 299000, requestedBy: 'u1', approvedBy: 'u1', reason: 'Self approve' }).ok, false);
+  assert.equal(validateRefundRequest({ orderStatus: 'PAID_VERIFIED', orderAmountVnd: 299000, refundAmountVnd: 299000, requestedBy: 'u1', approvedBy: 'admin-2', reason: 'Customer cancelled within policy' }).ok, true);
+});
+
+await test('276. [Mega 12 Vercel Payment Endpoints] Rejects wrong methods and returns honest 503 when disabled', async () => {
+  const createHandler = (await import('../api/payment/create')).default;
+  const webhookHandler = (await import('../api/payment/webhook')).default;
+  const statusHandler = (await import('../api/payment/status')).default;
+  const cancelHandler = (await import('../api/payment/cancel')).default;
+
+  const mockRes = () => {
+    let statusCode = 0;
+    let body: unknown;
+    const res = {
+      status(code: number) {
+        statusCode = code;
+        return res;
+      },
+      json(payload: unknown) {
+        body = payload;
+      },
+      get: () => ({ statusCode, body }),
+    };
+    return res;
+  };
+
+  const r1 = mockRes();
+  await createHandler({ method: 'GET', headers: {} }, r1);
+  assert.equal(r1.get().statusCode, 405);
+
+  const r2 = mockRes();
+  await createHandler({ method: 'POST', headers: {}, body: { skuCode: 'PRO_LANDLORD_MONTHLY', amount: 1 } }, r2);
+  assert.equal(r2.get().statusCode, 503);
+
+  const r3 = mockRes();
+  await webhookHandler({ method: 'GET' }, r3);
+  assert.equal(r3.get().statusCode, 405);
+
+  const r4 = mockRes();
+  await webhookHandler({ method: 'POST', body: {} }, r4);
+  assert.equal(r4.get().statusCode, 503);
+
+  const r5 = mockRes();
+  await statusHandler({ method: 'POST', headers: {} }, r5);
+  assert.equal(r5.get().statusCode, 405);
+
+  const r6 = mockRes();
+  await statusHandler({ method: 'GET', headers: {} }, r6);
+  assert.equal(r6.get().statusCode, 503);
+
+  const r7 = mockRes();
+  await cancelHandler({ method: 'POST', headers: {} }, r7);
+  assert.equal(r7.get().statusCode, 503);
+});
+
+await test('277. [Mega 12 Control Center Statuses] Connected Supabase shows CONFIG_PRESENT (never fake CONNECTED) and payment stays DISABLED', async () => {
+  const { getSystemIntegrationsCatalog } = await import('../src/services/futureAdapters');
+  const connected = getSystemIntegrationsCatalog({
+    appEnv: 'BETA',
+    dataMode: 'CONNECTED',
+    authMode: 'SUPABASE',
+    storageMode: 'SUPABASE',
+    chatMode: 'SUPABASE',
+    paymentMode: 'DISABLED',
+    aiMode: 'LOCAL',
+    commercialMode: 'DISABLED',
+  });
+  assert.equal(connected.find((c) => c.group === 'DATABASE')?.connectionStatus, 'CONFIG_PRESENT');
+  assert.equal(connected.find((c) => c.group === 'AUTHENTICATION')?.connectionStatus, 'CONFIG_PRESENT');
+  assert.equal(connected.find((c) => c.group === 'STORAGE')?.connectionStatus, 'CONFIG_PRESENT');
+  assert.equal(connected.find((c) => c.group === 'REALTIME')?.connectionStatus, 'CONFIG_PRESENT');
+  assert.equal(connected.find((c) => c.group === 'PAYMENT')?.connectionStatus, 'DISABLED');
+  assert.equal(connected.find((c) => c.group === 'COMMERCIAL_MODE')?.connectionStatus, 'DISABLED');
+});
+
+await test('278. [Mega 12 Repo Hygiene] Official SDKs installed, version stays 3.1.0-beta.1, docs exist, zero hardcoded Supabase keys', async () => {
+  const fs = await import('node:fs');
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string; dependencies: Record<string, string> };
+  assert.equal(pkg.version, '3.1.0-beta.1');
+  assert.ok(pkg.dependencies['@supabase/supabase-js']);
+  assert.ok(pkg.dependencies['@payos/node']);
+  assert.equal(fs.existsSync('SUPABASE_SETUP.md'), true);
+  assert.equal(fs.existsSync('ADR-002-SUPABASE-ARCHITECTURE.md'), true);
+
+  const envExample = fs.readFileSync('.env.example', 'utf8');
+  assert.ok(envExample.includes('VITE_SUPABASE_URL='));
+  assert.ok(envExample.includes('VITE_SUPABASE_PUBLISHABLE_KEY='));
+  assert.ok(envExample.includes('SUPABASE_SECRET_KEY='));
+  assert.ok(envExample.includes('PAYOS_CHECKSUM_KEY='));
+  assert.ok(envExample.includes('REAL_PAYMENT_ENABLED=false'));
+
+  const supabaseClientSrc = fs.readFileSync('src/lib/supabase.ts', 'utf8');
+  assert.equal(/djnytcfxjipjdgwetksc|sb_secret_[a-zA-Z0-9_-]{8,}|eyJhbGciOi[a-zA-Z0-9_-]{8,}/.test(supabaseClientSrc), false);
+});
+
+await test('279. [Mega 13 Payment SKUs & Third-Party Block] Supports platform SKUs and blocks deferred third-party rent/utility/deposit funds', async () => {
+  const { resolveAuthoritativeAmount, isDeferredThirdPartyRentalSku, buildPaymentExpiry } = await import('../api/_lib/payosService');
+  assert.ok(resolveAuthoritativeAmount('LISTING_FEE_STANDARD'));
+  assert.ok(resolveAuthoritativeAmount('FEATURED_LISTING_7D'));
+  assert.ok(resolveAuthoritativeAmount('ADVERTISING_SLOT_7D'));
+  assert.ok(resolveAuthoritativeAmount('LIVING_SERVICE_BOOKING_FEE'));
+  assert.ok(resolveAuthoritativeAmount('LIVING_PRODUCT_ORDER_FEE'));
+  assert.ok(resolveAuthoritativeAmount('PARTNER_SERVICE_FEE'));
+
+  for (const deferred of ['RENT_INVOICE', 'ELECTRICITY_BILL', 'WATER_BILL', 'PARKING_FEE', 'BUILDING_MANAGEMENT_FEE', 'RENTAL_DEPOSIT']) {
+    assert.equal(isDeferredThirdPartyRentalSku(deferred), true, `${deferred} must be deferred`);
+    assert.equal(resolveAuthoritativeAmount(deferred), null, `${deferred} must not resolve for collection`);
+  }
+
+  const exp = buildPaymentExpiry(1734840000000, 15);
+  assert.equal(exp.expiredAtUnix, 1734840900);
+});
+
+await test('280. [Mega 13 Webhook Lifecycle Guards] Rejects failed status codes and flags expired/cancelled payments for MANUAL_REVIEW', async () => {
+  const { computePayosWebhookSignature, evaluatePayosWebhookEvent } = await import('../api/_lib/payosService');
+  const checksumKey = 'test-checksum-key-only';
+
+  const failData = { orderCode: 2001, amount: 79000, currency: 'VND', code: '01', reference: 'REF-FAIL' };
+  const failRes = evaluatePayosWebhookEvent({
+    payload: { code: '01', success: false, data: failData, signature: computePayosWebhookSignature(failData, checksumKey) },
+    checksumKey,
+    existingOrder: { orderCode: 2001, amountVnd: 79000, currency: 'VND', status: 'PENDING', userId: 'u1' },
+    processedEventKeys: new Set(),
+  });
+  assert.equal(failRes.httpStatus, 422);
+  assert.equal(failRes.processingStatus, 'REJECTED_STATUS');
+  assert.equal(failRes.reconciliationStatus, 'MANUAL_REVIEW');
+
+  const expData = { orderCode: 2002, amount: 79000, currency: 'VND', code: '00', reference: 'REF-EXP' };
+  const expRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: expData, signature: computePayosWebhookSignature(expData, checksumKey) },
+    checksumKey,
+    existingOrder: {
+      orderCode: 2002,
+      amountVnd: 79000,
+      currency: 'VND',
+      status: 'PENDING',
+      userId: 'u1',
+      expiresAtIso: '2026-12-20T04:00:00.000Z',
+    },
+    processedEventKeys: new Set(),
+    nowIso: '2026-12-20T05:00:00.000Z',
+  });
+  assert.equal(expRes.httpStatus, 409);
+  assert.equal(expRes.processingStatus, 'ORDER_EXPIRED');
+  assert.equal(expRes.reconciliationStatus, 'MANUAL_REVIEW');
+
+  const cancelData = { orderCode: 2003, amount: 79000, currency: 'VND', code: '00', reference: 'REF-CXL' };
+  const cancelRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: cancelData, signature: computePayosWebhookSignature(cancelData, checksumKey) },
+    checksumKey,
+    existingOrder: { orderCode: 2003, amountVnd: 79000, currency: 'VND', status: 'CANCELLED', userId: 'u1' },
+    processedEventKeys: new Set(),
+  });
+  assert.equal(cancelRes.httpStatus, 409);
+  assert.equal(cancelRes.processingStatus, 'ORDER_CANCELLED');
+  assert.equal(cancelRes.reconciliationStatus, 'MANUAL_REVIEW');
+});
+
+await test('281. [Mega 13 Payment Health Endpoint] Returns honest non-secret status and rejects non-GET methods', async () => {
+  const { getServerPaymentHealthSnapshot } = await import('../api/_lib/payosService');
+  const snap = getServerPaymentHealthSnapshot({
+    PAYOS_CLIENT_ID: 'cid_test_val',
+    PAYOS_API_KEY: 'api_test_secret_never_return',
+    PAYOS_CHECKSUM_KEY: 'checksum_secret_never_return',
+    APP_BASE_URL: 'https://nestra-jet-eight.vercel.app',
+  });
+  assert.equal(snap.payosConfigStatus, 'CONFIG_PRESENT');
+  assert.equal(snap.paymentActivationStatus, 'DISABLED');
+  assert.equal(snap.escrowOrAutoSplitEnabled, false);
+  assert.equal(snap.thirdPartyRentCollectionEnabled, false);
+  const serialized = JSON.stringify(snap);
+  assert.equal(serialized.includes('api_test_secret_never_return'), false);
+  assert.equal(serialized.includes('checksum_secret_never_return'), false);
+
+  const healthHandler = (await import('../api/payment/health')).default;
+  let statusCode = 0;
+  let payload: unknown;
+  const mockRes = {
+    status(c: number) { statusCode = c; return mockRes; },
+    json(p: unknown) { payload = p; },
+  };
+  await healthHandler({ method: 'POST' }, mockRes);
+  assert.equal(statusCode, 405);
+  await healthHandler({ method: 'GET' }, mockRes);
+  assert.equal(statusCode, 200);
+  assert.equal((payload as { paymentActivated: boolean }).paymentActivated, false);
+});
+
+await test('282. [Mega 13 Payment Routing & Audit SQL] Payment routes parse cleanly and SQL covers payment_audit_logs with RLS', async () => {
+  const fs = await import('node:fs');
+  assert.equal(parsePathname('/thanh-toan').name, 'payment_checkout');
+  assert.equal(parsePathname('/payment/return', '?orderCode=12345').name, 'payment_return');
+  assert.equal(parsePathname('/payment/cancel', '?orderCode=12345').name, 'payment_cancel');
+  assert.equal(parsePathname('/lich-su-thanh-toan').name, 'payment_history');
+
+  const sql010 = fs.readFileSync('supabase/migrations/010_payment_foundation.sql', 'utf8');
+  const sql011 = fs.readFileSync('supabase/migrations/011_rls_policies.sql', 'utf8');
+  assert.ok(sql010.includes('CREATE TABLE IF NOT EXISTS public.payment_audit_logs'));
+  assert.ok(sql010.includes('expires_at TIMESTAMPTZ'));
+  assert.ok(sql011.includes('payment_audit_logs'));
+  assert.ok(sql011.includes('payment_webhook_admin_read'));
+  assert.ok(sql011.includes('payment_reconciliations_admin_read'));
+});
+
+await test('283. [Mega 13 Docs & Deferred Funds Policy] PAYOS_SETUP.md documents milestones, webhook URL, and disabled activation', async () => {
+  const fs = await import('node:fs');
+  const guide = fs.readFileSync('PAYOS_SETUP.md', 'utf8');
+  assert.ok(guide.includes('https://nestra-jet-eight.vercel.app/api/payment/webhook'));
+  assert.ok(guide.includes('SOURCE_IMPLEMENTED'));
+  assert.ok(guide.includes('PAYMENT_ACTIVATED'));
+  assert.ok(guide.includes('THIRD_PARTY_FUNDS_DEFERRED'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

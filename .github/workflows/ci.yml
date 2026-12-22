@@ -35,6 +35,13 @@ jobs:
         with:
           bun-version: 1.4.5
 
+      - name: Environment diagnostics
+        run: |
+          echo "cwd=$(pwd)"
+          echo "git_sha=${GITHUB_SHA:-unknown}"
+          bun --version
+          node --version
+
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
 
@@ -64,8 +71,20 @@ jobs:
       - name: Build production bundle
         run: bun run build
 
-      - name: Verify dist output exists
-        run: test -f dist/index.html
+      - name: Verify production build artifact contents
+        run: |
+          test -f dist/index.html
+          test -d dist/assets
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
+            echo "ERROR: dist/sw.js still contains unstamped __NESTRA_BUILD_ID__" >&2
+            exit 1
+          fi
+          echo "commit=${GITHUB_SHA:-unknown}" > dist/.build-artifact-meta
+          echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> dist/.build-artifact-meta
+          ls -lah dist/
+          ls -lah dist/assets/ | head -n 30
 
       - name: Upload built dist artifact
         uses: actions/upload-artifact@v4
@@ -88,16 +107,52 @@ jobs:
         with:
           bun-version: 1.4.5
 
+      - name: Environment diagnostics
+        run: |
+          echo "cwd=$(pwd)"
+          echo "git_sha=${GITHUB_SHA:-unknown}"
+          bun --version
+          node --version
+
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
+
+      - name: Playwright version diagnostic
+        run: bunx playwright --version
+
+      - name: Download production build
+        uses: actions/download-artifact@v4
+        with:
+          name: nestra-beta-dist
+          path: dist/
+
+      - name: Verify production build
+        run: |
+          test -f dist/index.html
+          test -d dist/assets
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
+            echo "ERROR: downloaded dist/sw.js is missing build stamp" >&2
+            exit 1
+          fi
+          if [ -f dist/.build-artifact-meta ]; then
+            echo "--- Artifact Metadata ---"
+            cat dist/.build-artifact-meta
+          fi
+          ls -lah dist/
 
       - name: Install Playwright Chromium
         run: bunx playwright install --with-deps chromium
 
-      - name: Run Playwright E2E suite (SMOKE, BUSINESS, SECURITY, PERSISTENCE)
-        run: bun run test:e2e
+      - name: Run Playwright E2E suite (SMOKE, UI_CHECK, BUSINESS, SECURITY, PERSISTENCE)
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          bun run test:e2e 2>&1 | tee test-results/playwright-run.log
 
-      - name: Upload Playwright report & failure traces
+      - name: Upload Playwright report, JSON results & failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:

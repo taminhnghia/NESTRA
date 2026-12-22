@@ -4,13 +4,15 @@ import { useAppStore } from '../contexts/AppStoreContext';
 import { getPublicBuildMetadata } from '../config/runtimeConfig';
 import { BRAND } from '../config/brand';
 import { runDatabaseIntegrityCheck, runDataQualityWarnings } from '../services/integrityService';
-import { INTEGRATION_REGISTRY } from '../data/demoDatabase';
 import { ECOSYSTEM_MODULES } from '../config/brand';
 import type { BrandOverrides, FeatureFlags } from '../types/saas';
 import { useLanguage } from '../contexts/LanguageContext';
 import { AdminLanguagesPanel } from './admin/AdminLanguagesPanel';
 import { getRoomStatusLabel } from '../i18n/labels';
-import { getClientRuntimeStatus } from '../config/runtimeConfig';
+import { getClientRuntimeStatus, getOperatingMode } from '../config/runtimeConfig';
+import { getSystemActivationFlagsSnapshot, SYSTEM_ACTIVATION_FLAG_CATALOG } from '../config/commercialFlags';
+import { getSystemIntegrationsCatalog, type IntegrationStatus } from '../services/futureAdapters';
+import { runSupabaseDiagnostics, type SupabaseDiagnosticReport } from '../services/supabaseService';
 
 const AdminV22Panel = lazy(() => import('./AdminV22Panel'));
 
@@ -101,7 +103,72 @@ export function AdminPortalPage() {
   const [synValues, setSynValues] = useState('');
   const [newColTitle, setNewColTitle] = useState('');
   const [newColMaxRent, setNewColMaxRent] = useState('4');
+  const [diagReport, setDiagReport] = useState<SupabaseDiagnosticReport | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [payosHealth, setPayosHealth] = useState<{
+    checkedAt: string;
+    serverSupabaseStatus: string;
+    payosConfigStatus: string;
+    paymentActivationStatus: string;
+    webhookEndpoint: string;
+    webhookVerified: boolean;
+    paymentTested: boolean;
+    paymentActivated: boolean;
+    missingVars: string[];
+    error?: string;
+  } | null>(null);
+  const [payosLoading, setPayosLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleRunDiagnostics = async () => {
+    setDiagLoading(true);
+    try {
+      const report = await runSupabaseDiagnostics();
+      setDiagReport(report);
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  const handleRunPayosHealth = async () => {
+    setPayosLoading(true);
+    try {
+      const res = await fetch('/api/payment/health');
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        setPayosHealth({
+          checkedAt: new Date().toISOString(),
+          serverSupabaseStatus: 'NOT_CONFIGURED',
+          payosConfigStatus: 'ERROR',
+          paymentActivationStatus: 'DISABLED',
+          webhookEndpoint: 'https://nestra-jet-eight.vercel.app/api/payment/webhook',
+          webhookVerified: false,
+          paymentTested: false,
+          paymentActivated: false,
+          missingVars: [],
+          error: `Endpoint /api/payment/health trả về ${res.status} (cần deploy Vercel Serverless Functions).`,
+        });
+        return;
+      }
+      const data = await res.json();
+      setPayosHealth(data);
+    } catch {
+      setPayosHealth({
+        checkedAt: new Date().toISOString(),
+        serverSupabaseStatus: 'ERROR',
+        payosConfigStatus: 'ERROR',
+        paymentActivationStatus: 'DISABLED',
+        webhookEndpoint: 'https://nestra-jet-eight.vercel.app/api/payment/webhook',
+        webhookVerified: false,
+        paymentTested: false,
+        paymentActivated: false,
+        missingVars: [],
+        error: 'Không thể gọi /api/payment/health trong môi trường hiện tại.',
+      });
+    } finally {
+      setPayosLoading(false);
+    }
+  };
 
   const integrityIssues = useMemo(() => runDatabaseIntegrityCheck(db), [db]);
   const qualityWarnings = useMemo(() => runDataQualityWarnings(db), [db]);
@@ -251,10 +318,80 @@ export function AdminPortalPage() {
                     )}
                   </p>
                 </div>
-                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-mono text-slate-700">
-                  {runtime.dataMode}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRunDiagnostics()}
+                    disabled={diagLoading}
+                    className="rounded-lg bg-[#0057C2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00449E] disabled:opacity-60 cursor-pointer"
+                  >
+                    {diagLoading ? tr('Đang kiểm tra...', 'Probing...') : tr('Kiểm tra kết nối Supabase', 'Run Supabase Diagnostics')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRunPayosHealth()}
+                    disabled={payosLoading}
+                    className="rounded-lg bg-[#102A43] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E3A5F] disabled:opacity-60 cursor-pointer"
+                  >
+                    {payosLoading ? tr('Đang kiểm tra...', 'Checking...') : tr('Kiểm tra payOS Server', 'Check payOS Server')}
+                  </button>
+                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-mono text-slate-700">
+                    {runtime.dataMode}
+                  </span>
+                </div>
               </div>
+              {diagReport && (
+                <div className="mb-4 rounded-xl border border-[#BFDBFE] bg-[#F8FAFC] p-3.5 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0F172A]">
+                      {tr('Kết quả chẩn đoán thực tế', 'Live Diagnostic Result')}: <span className="font-mono text-[#0057C2]">{diagReport.overallStatus}</span>
+                    </span>
+                    <span className="text-[11px] text-[#64748B] font-mono">{diagReport.checkedAt}</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-[11px]">
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Config: {diagReport.configStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">DB: {diagReport.databaseStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Auth: {diagReport.authStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Storage: {diagReport.storageStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Realtime: {diagReport.realtimeStatus}</div>
+                  </div>
+                  {diagReport.schemaPendingTables.length > 0 && (
+                    <div className="text-amber-800">
+                      {tr('Bảng chưa chạy migration', 'Pending schema tables')}: <span className="font-mono">{diagReport.schemaPendingTables.join(', ')}</span>
+                    </div>
+                  )}
+                  {diagReport.errors.length > 0 && (
+                    <div className="text-rose-700 font-mono">{diagReport.errors.join(' | ')}</div>
+                  )}
+                </div>
+              )}
+              {payosHealth && (
+                <div className="mb-4 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-3.5 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0F172A]">
+                      {tr('Trung tâm Thanh toán payOS (không lộ secret)', 'payOS Payment Center (non-secret)')}
+                    </span>
+                    <span className="text-[11px] text-[#64748B] font-mono">{payosHealth.checkedAt}</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Server SB: {payosHealth.serverSupabaseStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">payOS Cfg: {payosHealth.payosConfigStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Activation: {payosHealth.paymentActivationStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Webhook: {payosHealth.webhookVerified ? 'VERIFIED' : 'PENDING'}</div>
+                  </div>
+                  <div className="text-[11px] font-mono text-[#475569] break-all">
+                    Webhook URL: {payosHealth.webhookEndpoint}
+                  </div>
+                  {payosHealth.missingVars.length > 0 && (
+                    <div className="text-amber-800 font-mono">
+                      {tr('Biến môi trường server còn thiếu', 'Missing server env vars')}: {payosHealth.missingVars.join(', ')}
+                    </div>
+                  )}
+                  {payosHealth.error && (
+                    <div className="text-rose-700 font-mono">{payosHealth.error}</div>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {rows.map((r) => (
                   <div key={r.label} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 flex items-center justify-between gap-2">
@@ -305,41 +442,103 @@ export function AdminPortalPage() {
 
             <section className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
               <div className="p-5 border-b border-[#E2E8F0]">
-                <h2 className="font-display text-lg font-bold text-[#0F172A]">{tr('Tình trạng tích hợp dịch vụ', 'Service Integrations')}</h2>
+                <h2 className="font-display text-lg font-bold text-[#0F172A]">
+                  {tr('Trung tâm Kiểm soát Tích hợp (Vercel-First)', 'System Control Center — Integrations')}
+                </h2>
                 <p className="text-xs text-[#64748B] mt-0.5">
-                  {tr('Trạng thái trung thực — không giả lập đã kết nối khi chưa có khóa API.', 'Honest status — integrations stay unconfigured until real API keys are provided.')}
+                  {tr(
+                    'Trạng thái trung thực — không hiển thị khóa bí mật, không lưu credential trên trình duyệt và không cho phép bật vượt quyền server.',
+                    'Honest status — zero secret exposure, zero browser credentials, and no client-side bypass of server configuration.'
+                  )}
                 </p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[540px] text-sm">
+                <table className="w-full min-w-[600px] text-sm">
                   <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-xs text-[#64748B]">
                     <tr>
-                      <th className="text-left px-5 py-3 font-semibold">{tr('Dịch vụ', 'Service')}</th>
-                      <th className="text-left px-5 py-3 font-semibold">{tr('Biến môi trường', 'Environment Variable')}</th>
-                      <th className="text-left px-5 py-3 font-semibold">{tr('Trạng thái', 'Status')}</th>
+                      <th className="text-left px-5 py-3 font-semibold">{tr('Nhóm tích hợp', 'Integration Group')}</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Chế độ', 'Mode')}</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Biến môi trường yêu cầu', 'Required Env Vars')}</th>
+                      <th className="text-left px-4 py-3 font-semibold">{tr('Trạng thái', 'Status')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
-                    {INTEGRATION_REGISTRY.map((item) => (
-                      <tr key={item.name}>
-                        <td className="px-5 py-3">
-                          <div className="font-medium text-[#0F172A]">{item.name}</div>
-                          <div className="text-xs text-[#64748B]">
-                            {lang === 'en' ? INTEGRATION_PURPOSE_EN[item.name] || item.purpose : item.purpose}
-                          </div>
-                        </td>
-                        <td className="px-5 py-3 text-xs font-mono text-[#475569]">{item.envVar}</td>
-                        <td className="px-5 py-3">
-                          <span className={`text-xs font-semibold px-2.5 py-1 rounded-md whitespace-nowrap ${
-                            item.status === 'Demo' ? 'bg-[#EEF4FC] text-[#0057C2]' : 'bg-[#F1F5F9] text-[#64748B]'
-                          }`}>
-                            {item.status === 'Demo' ? tr('Mẫu', 'Demo') : tr('Chưa cấu hình', 'Not configured')}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {(() => {
+                      const op = getOperatingMode();
+                      const catalog = getSystemIntegrationsCatalog({
+                        appEnv: op.APP_ENV,
+                        dataMode: op.DATA_MODE,
+                        authMode: op.AUTH_MODE,
+                        storageMode: op.STORAGE_MODE,
+                        chatMode: op.CHAT_MODE,
+                        paymentMode: op.PAYMENT_MODE,
+                        aiMode: op.AI_MODE,
+                        commercialMode: op.COMMERCIAL_MODE,
+                      });
+                      const badgeStyle: Record<IntegrationStatus, string> = {
+                        CONNECTED: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+                        CONFIGURED: 'bg-[#EEF4FC] text-[#0057C2] border border-[#BFDBFE]',
+                        CONFIG_PRESENT: 'bg-sky-50 text-sky-700 border border-sky-200',
+                        SCHEMA_PENDING: 'bg-amber-50 text-amber-800 border border-amber-200',
+                        DEMO_ONLY: 'bg-[#EEF4FC] text-[#0057C2] border border-[#CBD5E1]',
+                        MOCK: 'bg-amber-50 text-amber-800 border border-amber-200',
+                        NOT_CONFIGURED: 'bg-[#F1F5F9] text-[#64748B] border border-[#CBD5E1]',
+                        DISABLED: 'bg-[#F8FAFC] text-[#64748B] border border-[#E2E8F0]',
+                        DEGRADED: 'bg-orange-50 text-orange-700 border border-orange-200',
+                        ERROR: 'bg-rose-50 text-rose-700 border border-rose-200',
+                      };
+                      return catalog.map((entry) => (
+                        <tr key={entry.group}>
+                          <td className="px-5 py-3">
+                            <div className="font-medium text-[#0F172A]">{lang === 'en' ? entry.labelEn : entry.labelVi}</div>
+                            <div className="text-[11px] text-[#64748B]">{entry.provider}</div>
+                            <div className="text-[11px] text-[#94A3B8] mt-0.5">{entry.activationPrerequisitesVi}</div>
+                          </td>
+                          <td className="px-4 py-3 text-xs font-mono text-[#334155] whitespace-nowrap">{entry.mode}</td>
+                          <td className="px-4 py-3 text-[11px] font-mono text-[#475569]">
+                            {entry.requiredEnvVars.length > 0 ? entry.requiredEnvVars.join(', ') : tr('Không yêu cầu', 'None')}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-md whitespace-nowrap ${badgeStyle[entry.connectionStatus]}`}>
+                              {entry.connectionStatus}
+                            </span>
+                          </td>
+                        </tr>
+                      ));
+                    })()}
                   </tbody>
                 </table>
+              </div>
+              <div className="p-5 border-t border-[#E2E8F0] bg-[#F8FAFC]">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-[#475569]">
+                    {tr('Cờ kích hoạt Server-Gated (Chỉ đọc)', 'Server-Gated Activation Flags (Read-Only)')}
+                  </h3>
+                  <span className="text-[11px] font-mono text-[#64748B]">
+                    {tr('Tất cả tắt mặc định', 'Default: all false')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {(() => {
+                    const snap = getSystemActivationFlagsSnapshot();
+                    return SYSTEM_ACTIVATION_FLAG_CATALOG.map((meta) => {
+                      const active = snap.flags[meta.key];
+                      return (
+                        <div key={meta.key} className="flex items-center justify-between gap-2 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-mono font-semibold text-[#0F172A] truncate">{meta.key}</div>
+                            <div className="text-[10px] text-[#64748B] truncate">{lang === 'en' ? meta.labelEn : meta.labelVi}</div>
+                          </div>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded whitespace-nowrap ${
+                            active ? 'bg-emerald-50 text-emerald-700' : 'bg-[#F1F5F9] text-[#64748B]'
+                          }`}>
+                            {active ? 'ON' : 'OFF'}
+                          </span>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
               </div>
             </section>
 

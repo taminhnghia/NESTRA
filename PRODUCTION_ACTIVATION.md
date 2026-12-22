@@ -1,25 +1,32 @@
-# NESTRA — Production Activation Guide (Future Commercial Production)
+# NESTRA — Vercel-First Production Activation Guide
 
-> Current status: **VERCEL BETA READY** (NOT Commercial Production Ready).
-> Complete all 20 items below before enabling `APP_ENV=PRODUCTION` and `COMMERCIAL_MODE=ENABLED`.
+> Current deployment mode: **`DEMO_LOCAL` (Zero External Configuration)** — builds and runs on Vercel with **zero API keys, zero VPS, zero Docker, zero Redis, zero paid services**.
+> `NODE_ENV=production` on Vercel **never** enables `COMMERCIAL_MODE` or real payments.
 
-1. **Domain thương mại**: Point custom domain & TLS to Vercel Production.
-2. **Database thực**: Provision PostgreSQL, set `SQL_HOST`, `SQL_PORT`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, run Drizzle migrations & verify RLS policies.
-3. **Authentication thực**: Configure Firebase Auth (Email/Google/Phone OTP) and `FIREBASE_PROJECT_ID` server-side Admin verification.
-4. **Server-side authorization**: Audit RBAC/org isolation on every `/api/*` route.
-5. **Object storage**: Connect S3/GCS/Cloudflare R2 for listing photos & attachments (remove any base64 fallbacks).
-6. **Email provider**: Configure Resend/SES/SendGrid for verification, booking, and receipt emails.
-7. **SMS / OTP provider**: Configure verified SMS gateway for Vietnam phone OTP.
-8. **AI provider**: Enable server-side `GEMINI_API_KEY` proxy with rate limiting & budget caps.
-9. **Map & routing provider**: Optionally upgrade Leaflet/OSM heuristics to Google Maps / Mapbox routing key.
-10. **Payment gateway**: Configure VNPay/MoMo/Stripe, set `PAYMENT_WEBHOOK_SECRET`, implement HMAC verification & idempotent webhooks.
-11. **Backup**: Automated daily PostgreSQL snapshots + tested restore drill.
-12. **Monitoring**: Uptime checks, error tracking, Core Web Vitals (`LCP <= 2.5s`, `CLS <= 0.1`, `INP <= 200ms`).
-13. **Logging**: Structured request/audit logs without PII or secrets.
-14. **Privacy configuration**: Consent records, data export & deletion workflows aligned with Vietnam Decree 13/2023/NĐ-CP.
-15. **Điều khoản và chính sách**: Publish finalized Terms of Service, Privacy Policy, Refund Policy, confirmed support hotline & email.
-16. **NESTRA Pro integration**: Replace mock adapter with live signed webhook/API contract (preserving forbidden-fields blocklist).
-17. **Sandbox-to-production migration**: Reset all `isDemo: true` orders, affiliate commissions, and mock revenue to `0`.
-18. **Loại bỏ demo accounts**: Remove Demo Center switcher & `usr-*-demo` accounts from production build.
-19. **Kiểm thử tải**: Load-test search, map queries, bookings, and webhooks.
-20. **Kế hoạch rollback**: Follow `ROLLBACK_GUIDE.md` before and after cutover.
+## Progressive Activation Matrix
+
+| Service | Tier | Provider Recommendation | Current Mode | Required Config (Server-Side) | Security / Cost / Rollback |
+|---|---|---|---|---|---|
+| **Hosting & CDN** | **REQUIRED NOW** | Vercel Hosting + CDN + Functions | `CONNECTED` (`VERCEL`) | None for Beta | Free/Hobby → Pro when scaling; rollback via Vercel Deployment Promote |
+| **Maps & Routing** | **REQUIRED NOW** | OpenStreetMap + Leaflet | `LOCAL` (`LEAFLET`) | None | Free; optional Google Maps later |
+| **Database** | **REQUIRED FOR MULTI-USER** | PostgreSQL + Drizzle (ADR-001; **Supabase PostgreSQL** evaluated as hosted candidate) | `DEMO_LOCAL` (`IndexedDB/localStorage`) | `DATABASE_URL` (server-only), `VITE_DATA_MODE=CONNECTED` | Migrations, org/workspace RLS, daily snapshots, tested restore; rollback flag to previous deployment |
+| **Authentication** | **REQUIRED FOR MULTI-USER** | Firebase Auth (existing ADR-001) or Supabase Auth | `DEMO` (Role Switcher) | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `FIREBASE_PROJECT_ID` | Disable demo switcher completely; verify JWT server-side on every `/api/*` |
+| **Object Storage** | **REQUIRED FOR MULTI-USER** | Cloudflare R2 / S3 / Supabase Storage | `LOCAL` | `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY` | MIME/size limits, signed URLs, zero base64 DB bloat |
+| **Realtime & Chat** | **REQUIRED FOR MULTI-USER** | Supabase Realtime / managed WS (no in-memory Express state) | `LOCAL` | `REALTIME_ENDPOINT` | Participant auth checks; rollback to polling/read-only |
+| **Payment Gateway** | **REQUIRED FOR COMMERCIAL** | **payOS** / **VNPay** / **MoMo** (server-verified only) | `SANDBOX` | `PAYMENT_PROVIDER`, `PAYMENT_WEBHOOK_SECRET` | HMAC webhook verification, idempotency, reconciliation; **never** confirm `PAID` from frontend; no escrow/auto-split before legal review |
+| **Transactional Email** | **REQUIRED FOR COMMERCIAL** | Resend / SES / SendGrid | `DISABLED` | `EMAIL_API_KEY`, `EMAIL_FROM` | SPF/DKIM domain auth, bounce handling |
+| **NESTRA Pro Bridge** | **REQUIRED FOR COMMERCIAL** | Versioned API contract v3.2.0 | `MOCK` | `NESTRA_PRO_API_BASE`, `NESTRA_PRO_WEBHOOK_SECRET` | Strict allowlist, forbidden biometrics/lock codes, zero auto-lock on debt |
+| **Commercial Flags & SEO** | **REQUIRED FOR COMMERCIAL** | Server-gated feature flags (`commercialFlags.ts`) | `DISABLED` / `Disallow: /` | `VITE_APP_ENV=PRODUCTION`, `VITE_DATA_MODE=CONNECTED`, `VITE_COMMERCIAL_MODE=ENABLED` | Reset all demo orders/revenue to `0`, finalize ToS/Privacy/Refund policies (Decree 13/2023/NĐ-CP) |
+| **External AI Proxy** | **OPTIONAL** | Server-side Gemini API proxy | `LOCAL` (rule engine) | `GEMINI_API_KEY` (server-only) | Rate limiting + budget cap; never expose in `VITE_*` |
+| **SMS / OTP** | **OPTIONAL** | Vietnam SMS Brandname gateway | `DISABLED` | `SMS_GATEWAY_TOKEN` | OTP rate limiting & anti-spam |
+| **Smart Lock / IoT** | **NOT REQUIRED** | Managed by NESTRA Pro only | `DISABLED` | `IOT_PROVIDER_KEY` (NESTRA Pro) | Strictly forbidden: auto-lock on debt |
+| **Camera** | **NOT REQUIRED** | Managed by NESTRA Pro only | `DISABLED` | `CAMERA_GATEWAY_TOKEN` (NESTRA Pro) | Zero browser-stored credentials |
+
+## Rollout Phases
+1. **Now (Vercel Beta — Zero Cost)**: `DEMO_LOCAL`, all 13 external flags `false`, `ALLOW_INDEXING=false`.
+2. **Multi-User Phase (`CONNECTED_BETA`)**: Activate **Database → Authentication → Storage → Realtime** (keep payments `SANDBOX` & commercial `DISABLED`).
+3. **Commercial Phase**: Activate **Payment (server-verified) → Email → NESTRA Pro signed API → Commercial Flags → Search Indexing**.
+
+## Rollback Procedure
+- Revert commit on `main` or promote previous healthy Vercel deployment; `dist/sw.js` build-stamp ensures clean client cache rollover (`A → B`).
+- Keep `VITE_COMMERCIAL_MODE=DISABLED` during any partial rollback so zero live charges can start without verified server checks.

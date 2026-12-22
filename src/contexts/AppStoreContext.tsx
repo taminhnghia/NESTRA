@@ -2,12 +2,19 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createSeedDatabase } from '../data/seed/nestraSeed';
 import {
   bootDemoRepository,
-  persistDemoState,
   resetDemoRepository,
   safeImportBackupJson,
   validateBackupPayload,
 } from '../repositories/demoRepository';
-import { loadCurrentUserId, saveCurrentUserId, type StorageBackend } from '../repositories/storageRepository';
+import {
+  loadCurrentUserId,
+  loadPersistedRevision,
+  loadPersistedState,
+  saveCurrentUserId,
+  savePersistedStateWithRevision,
+  withSharedDbLock,
+  type StorageBackend,
+} from '../repositories/storageRepository';
 import {
   checkIdempotencyRecord,
   computeOperationFingerprint,
@@ -97,6 +104,7 @@ export type MutationLifecycleStatus =
   | 'QUEUED'
   | 'PERSISTING'
   | 'PERSISTED'
+  | 'SESSION_ONLY'
   | 'FAILED'
   | 'CONFLICT'
   | 'REJECTED'
@@ -114,7 +122,12 @@ export interface MutationResult {
   errorCode?: 'LOCKED' | 'STALE_REVISION' | 'STORAGE_ERROR' | 'VALIDATION_ERROR' | 'CONFLICT' | 'UNAUTHORIZED';
   message?: string;
   revision?: number;
-  persisted: boolean; // True ONLY after durable storage write completes successfully
+  /** True ONLY after durable storage write (IndexedDB/localStorage) completes successfully. */
+  persisted: boolean;
+  /** Explicit separation: business rules accepted the change (may still be SESSION_ONLY if storage failed). */
+  businessAccepted?: boolean;
+  /** Explicit separation: durable storage commit succeeded. */
+  durablePersisted?: boolean;
   warnings?: string[];
 }
 
@@ -273,9 +286,12 @@ interface AppStoreContextValue {
       requestPayload?: unknown;
     }
   ) => MutationResult;
-  // Durable mutation helper: resolves PERSISTED only after storage flush succeeds, or rolls back on failure
+  // Durable mutation helper: computes nextState inside shared DB lock when given a function,
+  // resolves PERSISTED only after atomic state+revision write succeeds, or SESSION_ONLY on RAM fallback.
   commitDbStateDurable: (
-    nextState: UnifiedDatabaseState,
+    nextStateOrUpdater:
+      | UnifiedDatabaseState
+      | ((latestState: UnifiedDatabaseState) => UnifiedDatabaseState | null),
     toastMessage?: string,
     options?: {
       expectedRevision?: number;
@@ -285,6 +301,17 @@ interface AppStoreContextValue {
       requestPayload?: unknown;
     }
   ) => Promise<MutationResult>;
+  runDbTransaction: (input: {
+    operationType: string;
+    mutationId?: string;
+    actorUserId?: string;
+    workspaceId?: string;
+    targetEntityId?: string;
+    expectedRevision?: number;
+    normalizedPayload?: unknown;
+    toastMessage?: string;
+    updater: (latestState: UnifiedDatabaseState) => UnifiedDatabaseState | null;
+  }) => Promise<MutationResult>;
   lastMutation: MutationResult | null;
   // V1.6 Universal Workspace, Follow, Chat reuse, and Analytics
   activeWorkspace: ActiveWorkspace;
@@ -360,11 +387,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       });
   }, [bootAttempt]);
 
-  // Persist changes asynchronously after hydration
+  // Persist changes asynchronously after hydration under the SHARED database lock
   useEffect(() => {
     if (!ready) return;
+    const scheduledRevision = dbRevisionRef.current;
+    const scheduledState = db;
     const timer = window.setTimeout(() => {
-      persistDemoState(db).then((backend) => setStorageBackend(backend));
+      withSharedDbLock(async () => {
+        if (importLockRef.current) return;
+        const durableRev = await loadPersistedRevision();
+        // Never overwrite a newer revision committed by another tab or durable transaction
+        if (durableRev > scheduledRevision || dbRevisionRef.current > scheduledRevision) return;
+        const backend = await savePersistedStateWithRevision(
+          { ...scheduledState, updatedAt: new Date().toISOString() },
+          scheduledRevision
+        );
+        setStorageBackend(backend);
+      }).catch(() => {
+        // Ignore transient background persistence failure; durable writes report explicitly.
+      });
     }, 180);
     return () => window.clearTimeout(timer);
   }, [db, ready]);
@@ -1227,18 +1268,33 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
 
       importLockRef.current = true;
-      const snapshot = db;
       try {
-        const result = await safeImportBackupJson(jsonText, snapshot, hydrateV13Async);
-        if (result.ok && result.state) {
-          dbRevisionRef.current += 1;
-          setDb(result.state);
-          showToast('Đã khôi phục và lưu dữ liệu từ bản sao lưu JSON.');
-          return { ok: true, warnings: result.warnings };
-        }
-        const errMsg = result.error || 'Khôi phục bản sao lưu thất bại.';
-        showToast(errMsg, 'info');
-        return { ok: false, error: errMsg, warnings: result.warnings };
+        return await withSharedDbLock(async () => {
+          const snapshot = dbLatestRef.current;
+          const result = await safeImportBackupJson(jsonText, snapshot, hydrateV13Async);
+          if (result.ok && result.state) {
+            const durableRev = await loadPersistedRevision();
+            const nextRev = Math.max(dbRevisionRef.current, durableRev) + 1;
+            const backend = await savePersistedStateWithRevision(
+              { ...result.state, updatedAt: new Date().toISOString() },
+              nextRev
+            );
+            setStorageBackend(backend);
+            if (backend === 'memory') {
+              const warnMsg = 'Chỉ khôi phục tạm trên RAM (trình duyệt chặn lưu bền vững).';
+              showToast(warnMsg, 'info');
+              return { ok: true, warnings: [...(result.warnings || []), warnMsg] };
+            }
+            dbRevisionRef.current = nextRev;
+            dbLatestRef.current = result.state;
+            setDb(result.state);
+            showToast('Đã khôi phục và lưu dữ liệu từ bản sao lưu JSON.');
+            return { ok: true, warnings: result.warnings };
+          }
+          const errMsg = result.error || 'Khôi phục bản sao lưu thất bại.';
+          showToast(errMsg, 'info');
+          return { ok: false, error: errMsg, warnings: result.warnings };
+        });
       } catch {
         const errMsg = 'Lỗi bất ngờ khi khôi phục dữ liệu. Dữ liệu cũ đã được giữ nguyên.';
         showToast(errMsg, 'info');
@@ -1247,7 +1303,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         importLockRef.current = false;
       }
     },
-    [db, showToast]
+    [showToast]
   );
 
   const resetDemoData = useCallback(async () => {
@@ -1257,12 +1313,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
     importLockRef.current = true;
     try {
-      const fresh = await resetDemoRepository();
-      const hydrated = await hydrateV13Async(fresh);
-      await persistDemoState(hydrated);
-      dbRevisionRef.current += 1;
-      setDb(hydrated);
-      showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
+      await withSharedDbLock(async () => {
+        const durableRev = await loadPersistedRevision();
+        const nextRev = Math.max(dbRevisionRef.current, durableRev) + 1;
+        const fresh = await resetDemoRepository();
+        const hydrated = await hydrateV13Async(fresh);
+        const backend = await savePersistedStateWithRevision(
+          { ...hydrated, updatedAt: new Date().toISOString() },
+          nextRev
+        );
+        setStorageBackend(backend);
+        dbRevisionRef.current = nextRev;
+        dbLatestRef.current = hydrated;
+        setDb(hydrated);
+        if (backend === 'memory') {
+          showToast('Đã đặt lại dữ liệu tạm trên RAM (không thể lưu bền vững).', 'info');
+        } else {
+          showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
+        }
+      });
     } finally {
       importLockRef.current = false;
     }
@@ -1463,7 +1532,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const commitDbStateDurable = useCallback(
     async (
-      nextState: UnifiedDatabaseState,
+      nextStateOrUpdater:
+        | UnifiedDatabaseState
+        | ((latestState: UnifiedDatabaseState) => UnifiedDatabaseState | null),
       toastMessage?: string,
       options?: {
         expectedRevision?: number;
@@ -1504,12 +1575,46 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           revision: dbRevisionRef.current,
           resultRevision: dbRevisionRef.current,
           persisted: false,
+          businessAccepted: false,
+          durablePersisted: false,
         };
         setLastMutation(badRes);
         return badRes;
       }
 
       const runCriticalSection = async (): Promise<MutationResult> => {
+        // 1–2. Read latest durable revision & state INSIDE the shared database lock
+        const durableRevision = await loadPersistedRevision();
+        let latestState = dbLatestRef.current;
+        if (durableRevision > dbRevisionRef.current) {
+          const persisted = await loadPersistedState<UnifiedDatabaseState>();
+          if (persisted.data && Array.isArray(persisted.data.listings)) {
+            latestState = persisted.data;
+            dbLatestRef.current = persisted.data;
+            dbRevisionRef.current = durableRevision;
+          }
+        }
+        const effectiveRevision = Math.max(dbRevisionRef.current, durableRevision);
+
+        // 3. Revalidate actor & workspace presence
+        if (!actorId.trim() || !wsId.trim()) {
+          const authRes: MutationResult = {
+            ...baseMeta,
+            ok: false,
+            status: 'REJECTED',
+            errorCode: 'UNAUTHORIZED',
+            message: 'Thiếu thông tin người dùng hoặc không gian làm việc.',
+            revision: effectiveRevision,
+            resultRevision: effectiveRevision,
+            persisted: false,
+            businessAccepted: false,
+            durablePersisted: false,
+          };
+          setLastMutation(authRes);
+          return authRes;
+        }
+
+        // 4. Idempotency check
         if (options?.mutationId) {
           const idemp = checkIdempotencyRecord({
             actorUserId: actorId,
@@ -1519,13 +1624,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             payloadFingerprint: payloadFp,
           });
           if (idemp.outcome === 'REPLAY_COMMITTED') {
+            const isDurable = idemp.entry.status === 'PERSISTED';
             const replayRes: MutationResult = {
               ...baseMeta,
               ok: true,
-              status: idemp.entry.status === 'PERSISTED' ? 'PERSISTED' : 'COMMITTED_LOCAL_QUEUED',
+              status: isDurable ? 'PERSISTED' : 'COMMITTED_LOCAL_QUEUED',
               revision: idemp.entry.resultRevision,
               resultRevision: idemp.entry.resultRevision,
-              persisted: idemp.entry.status === 'PERSISTED',
+              persisted: isDurable,
+              businessAccepted: true,
+              durablePersisted: isDurable,
               warnings: ['Trả về kết quả nhất quán từ Mutation Journal (idempotent replay).'],
             };
             setLastMutation(replayRes);
@@ -1538,9 +1646,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               status: 'CONFLICT',
               errorCode: 'LOCKED',
               message: 'Giao dịch bền vững cùng mã mutationId đang được xử lý.',
-              revision: dbRevisionRef.current,
-              resultRevision: dbRevisionRef.current,
+              revision: effectiveRevision,
+              resultRevision: effectiveRevision,
               persisted: false,
+              businessAccepted: false,
+              durablePersisted: false,
             };
             setLastMutation(pendingRes);
             return pendingRes;
@@ -1552,9 +1662,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               status: 'CONFLICT',
               errorCode: 'CONFLICT',
               message: idemp.message,
-              revision: dbRevisionRef.current,
-              resultRevision: dbRevisionRef.current,
+              revision: effectiveRevision,
+              resultRevision: effectiveRevision,
               persisted: false,
+              businessAccepted: false,
+              durablePersisted: false,
             };
             setLastMutation(conflictRes);
             return conflictRes;
@@ -1568,16 +1680,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             status: 'REJECTED',
             errorCode: 'LOCKED',
             message: 'Hệ thống đang khóa ghi để khôi phục dữ liệu.',
-            revision: dbRevisionRef.current,
-            resultRevision: dbRevisionRef.current,
+            revision: effectiveRevision,
+            resultRevision: effectiveRevision,
             persisted: false,
+            businessAccepted: false,
+            durablePersisted: false,
           };
           setLastMutation(res);
           return res;
         }
         if (
           typeof options?.expectedRevision === 'number' &&
-          options.expectedRevision !== dbRevisionRef.current
+          options.expectedRevision !== effectiveRevision
         ) {
           const res: MutationResult = {
             ...baseMeta,
@@ -1585,13 +1699,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             status: 'CONFLICT',
             errorCode: 'STALE_REVISION',
             message: 'Phiên bản dữ liệu đã thay đổi; vui lòng tải lại trước khi lưu.',
-            revision: dbRevisionRef.current,
-            resultRevision: dbRevisionRef.current,
+            revision: effectiveRevision,
+            resultRevision: effectiveRevision,
             persisted: false,
+            businessAccepted: false,
+            durablePersisted: false,
           };
           setLastMutation(res);
           return res;
         }
+
+        // 5–6. Compute next state from latest snapshot when updater is supplied
+        const nextState =
+          typeof nextStateOrUpdater === 'function' ? nextStateOrUpdater(latestState) : nextStateOrUpdater;
         if (!nextState || typeof nextState !== 'object' || !Array.isArray(nextState.listings)) {
           const res: MutationResult = {
             ...baseMeta,
@@ -1599,16 +1719,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             status: 'REJECTED',
             errorCode: 'VALIDATION_ERROR',
             message: 'Trạng thái dữ liệu không hợp lệ, đã hủy ghi.',
-            revision: dbRevisionRef.current,
-            resultRevision: dbRevisionRef.current,
+            revision: effectiveRevision,
+            resultRevision: effectiveRevision,
             persisted: false,
+            businessAccepted: false,
+            durablePersisted: false,
           };
           setLastMutation(res);
           return res;
         }
 
-        const prevSnapshot = dbLatestRef.current;
-        const prevRevision = dbRevisionRef.current;
+        const prevSnapshot = latestState;
+        const prevRevision = effectiveRevision;
         const nextRevision = prevRevision + 1;
 
         setLastMutation({
@@ -1618,6 +1740,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           revision: nextRevision,
           resultRevision: nextRevision,
           persisted: false,
+          businessAccepted: true,
+          durablePersisted: false,
         });
 
         recordMutationJournalEntry({
@@ -1634,10 +1758,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         });
 
         try {
-          const backend = await persistDemoState(nextState);
+          // 7. Persist state + revision atomically (single IndexedDB tx when available)
+          const backend = await savePersistedStateWithRevision(
+            { ...nextState, updatedAt: new Date().toISOString() },
+            nextRevision
+          );
           setStorageBackend(backend);
+
           if (backend === 'memory') {
-            // Storage unavailable — honest warning that persistence is volatile (never claims durable!)
+            // 8. Unambiguous SESSION_ONLY outcome (NEVER falsely claims durable save!)
             recordMutationJournalEntry({
               mutationId,
               actorUserId: actorId,
@@ -1653,19 +1782,22 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             dbRevisionRef.current = nextRevision;
             dbLatestRef.current = nextState;
             setDb(nextState);
-            const warnRes: MutationResult = {
+            const sessionOnlyRes: MutationResult = {
               ...baseMeta,
               ok: true,
-              status: 'FAILED',
+              status: 'SESSION_ONLY',
               errorCode: 'STORAGE_ERROR',
               message: 'Chỉ lưu tạm trên bộ nhớ RAM (trình duyệt chặn IndexedDB/localStorage).',
               revision: nextRevision,
               resultRevision: nextRevision,
               persisted: false,
-              warnings: ['Dữ liệu có thể mất khi tải lại trang.'],
+              businessAccepted: true,
+              durablePersisted: false,
+              warnings: ['Dữ liệu có thể mất khi tải lại trang. Vui lòng thử lại hoặc xuất bản sao lưu.'],
             };
-            setLastMutation(warnRes);
-            return warnRes;
+            setLastMutation(sessionOnlyRes);
+            showToast(sessionOnlyRes.message || 'Chỉ lưu tạm trong phiên hiện tại.', 'info');
+            return sessionOnlyRes;
           }
 
           dbRevisionRef.current = nextRevision;
@@ -1686,6 +1818,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             createdAt,
             updatedAt: new Date().toISOString(),
           });
+          // 9. Update React state
           dbLatestRef.current = nextState;
           setDb(nextState);
           if (toastMessage) showToast(toastMessage);
@@ -1700,12 +1833,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             revision: nextRevision,
             resultRevision: nextRevision,
             persisted: true,
+            businessAccepted: true,
+            durablePersisted: true,
             ...(warnings ? { warnings } : {}),
           };
           setLastMutation(persistedRes);
           return persistedRes;
         } catch {
-          // Record FAILED so retries proceed cleanly (never replayed as success!)
           recordMutationJournalEntry({
             mutationId,
             actorUserId: actorId,
@@ -1718,7 +1852,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             createdAt,
             updatedAt: new Date().toISOString(),
           });
-          // Safe rollback: NEVER overwrite a newer revision committed concurrently!
           if (dbRevisionRef.current === prevRevision) {
             dbLatestRef.current = prevSnapshot;
             setDb(prevSnapshot);
@@ -1732,6 +1865,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             revision: dbRevisionRef.current,
             resultRevision: dbRevisionRef.current,
             persisted: false,
+            businessAccepted: false,
+            durablePersisted: false,
           };
           setLastMutation(failRes);
           showToast(failRes.message || 'Lưu dữ liệu thất bại.', 'info');
@@ -1739,18 +1874,32 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
       };
 
-      const nav =
-        typeof navigator !== 'undefined'
-          ? (navigator as Navigator & {
-              locks?: { request: <T>(name: string, fn: () => Promise<T>) => Promise<T> };
-            })
-          : undefined;
-      if (nav?.locks?.request) {
-        return nav.locks.request(`nestra-db-write-${wsId}`, runCriticalSection);
-      }
-      return runCriticalSection();
+      return withSharedDbLock(runCriticalSection);
     },
     [showToast, currentUserId, activeWorkspaceId]
+  );
+
+  const runDbTransaction = useCallback(
+    async (input: {
+      operationType: string;
+      mutationId?: string;
+      actorUserId?: string;
+      workspaceId?: string;
+      targetEntityId?: string;
+      expectedRevision?: number;
+      normalizedPayload?: unknown;
+      toastMessage?: string;
+      updater: (latestState: UnifiedDatabaseState) => UnifiedDatabaseState | null;
+    }): Promise<MutationResult> => {
+      return commitDbStateDurable(input.updater, input.toastMessage, {
+        expectedRevision: input.expectedRevision,
+        mutationId: input.mutationId,
+        operationType: input.operationType,
+        targetEntityId: input.targetEntityId,
+        requestPayload: input.normalizedPayload,
+      });
+    },
+    [commitDbStateDurable]
   );
 
   const toggleFollow = useCallback(
@@ -1919,6 +2068,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         resetDemoData,
         commitDbState,
         commitDbStateDurable,
+        runDbTransaction,
         lastMutation,
         activeWorkspace,
         availableWorkspaces,

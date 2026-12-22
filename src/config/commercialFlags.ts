@@ -150,3 +150,99 @@ export function getCommercialFlagsSnapshot(): {
     flags,
   };
 }
+
+/**
+ * Independent Progressive Activation Flags (Vercel-First Architecture).
+ * NODE_ENV=production NEVER enables these flags automatically.
+ * Every external flag defaults to false and cannot be bypassed via frontend toggle.
+ */
+export type SystemActivationFlagKey =
+  | 'REAL_AUTH_ENABLED'
+  | 'REAL_DATABASE_ENABLED'
+  | 'REAL_STORAGE_ENABLED'
+  | 'REAL_CHAT_ENABLED'
+  | 'REAL_PAYMENT_ENABLED'
+  | 'EMAIL_ENABLED'
+  | 'SMS_ENABLED'
+  | 'EXTERNAL_AI_ENABLED'
+  | 'NESTRA_PRO_SYNC_ENABLED'
+  | 'IOT_ENABLED'
+  | 'CAMERA_ENABLED'
+  | 'COMMERCIAL_ENABLED'
+  | 'SEARCH_INDEXING_ENABLED';
+
+export type ActivationTier =
+  | 'REQUIRED_NOW'
+  | 'REQUIRED_FOR_MULTI_USER'
+  | 'REQUIRED_FOR_COMMERCIAL'
+  | 'OPTIONAL'
+  | 'NOT_REQUIRED';
+
+export interface SystemActivationFlagMeta {
+  key: SystemActivationFlagKey;
+  tier: ActivationTier;
+  serverGateRequired: true;
+  defaultEnabled: false;
+  labelVi: string;
+  labelEn: string;
+}
+
+export const SYSTEM_ACTIVATION_FLAG_CATALOG: readonly SystemActivationFlagMeta[] = [
+  { key: 'REAL_DATABASE_ENABLED', tier: 'REQUIRED_FOR_MULTI_USER', serverGateRequired: true, defaultEnabled: false, labelVi: 'Cơ sở dữ liệu thực', labelEn: 'Real Database' },
+  { key: 'REAL_AUTH_ENABLED', tier: 'REQUIRED_FOR_MULTI_USER', serverGateRequired: true, defaultEnabled: false, labelVi: 'Xác thực thực', labelEn: 'Real Authentication' },
+  { key: 'REAL_STORAGE_ENABLED', tier: 'REQUIRED_FOR_MULTI_USER', serverGateRequired: true, defaultEnabled: false, labelVi: 'Lưu trữ ảnh/file thực', labelEn: 'Real Object Storage' },
+  { key: 'REAL_CHAT_ENABLED', tier: 'REQUIRED_FOR_MULTI_USER', serverGateRequired: true, defaultEnabled: false, labelVi: 'Nhắn tin Realtime thực', labelEn: 'Real Realtime Chat' },
+  { key: 'REAL_PAYMENT_ENABLED', tier: 'REQUIRED_FOR_COMMERCIAL', serverGateRequired: true, defaultEnabled: false, labelVi: 'Thanh toán thực', labelEn: 'Real Payment Gateway' },
+  { key: 'EMAIL_ENABLED', tier: 'REQUIRED_FOR_COMMERCIAL', serverGateRequired: true, defaultEnabled: false, labelVi: 'Gửi Email giao dịch', labelEn: 'Transactional Email' },
+  { key: 'SMS_ENABLED', tier: 'REQUIRED_FOR_COMMERCIAL', serverGateRequired: true, defaultEnabled: false, labelVi: 'Gửi SMS / OTP', labelEn: 'SMS / OTP Gateway' },
+  { key: 'EXTERNAL_AI_ENABLED', tier: 'OPTIONAL', serverGateRequired: true, defaultEnabled: false, labelVi: 'AI Server Proxy', labelEn: 'External AI Proxy' },
+  { key: 'NESTRA_PRO_SYNC_ENABLED', tier: 'REQUIRED_FOR_COMMERCIAL', serverGateRequired: true, defaultEnabled: false, labelVi: 'Đồng bộ NESTRA Pro', labelEn: 'NESTRA Pro Live Sync' },
+  { key: 'IOT_ENABLED', tier: 'NOT_REQUIRED', serverGateRequired: true, defaultEnabled: false, labelVi: 'Khóa thông minh / IoT', labelEn: 'Smart Lock / IoT' },
+  { key: 'CAMERA_ENABLED', tier: 'NOT_REQUIRED', serverGateRequired: true, defaultEnabled: false, labelVi: 'Camera an ninh', labelEn: 'Camera Integration' },
+  { key: 'COMMERCIAL_ENABLED', tier: 'REQUIRED_FOR_COMMERCIAL', serverGateRequired: true, defaultEnabled: false, labelVi: 'Kích hoạt thương mại', labelEn: 'Commercial Activation' },
+  { key: 'SEARCH_INDEXING_ENABLED', tier: 'REQUIRED_FOR_COMMERCIAL', serverGateRequired: true, defaultEnabled: false, labelVi: 'Cho phép lập chỉ mục SEO', labelEn: 'Search Indexing' },
+] as const;
+
+export const DEFAULT_SYSTEM_ACTIVATION_FLAGS: Readonly<Record<SystemActivationFlagKey, boolean>> = Object.freeze({
+  REAL_AUTH_ENABLED: false,
+  REAL_DATABASE_ENABLED: false,
+  REAL_STORAGE_ENABLED: false,
+  REAL_CHAT_ENABLED: false,
+  REAL_PAYMENT_ENABLED: false,
+  EMAIL_ENABLED: false,
+  SMS_ENABLED: false,
+  EXTERNAL_AI_ENABLED: false,
+  NESTRA_PRO_SYNC_ENABLED: false,
+  IOT_ENABLED: false,
+  CAMERA_ENABLED: false,
+  COMMERCIAL_ENABLED: false,
+  SEARCH_INDEXING_ENABLED: false,
+});
+
+export function getSystemActivationFlagsSnapshot(): {
+  allExternalDisabled: boolean;
+  serverEnforced: true;
+  flags: Record<SystemActivationFlagKey, boolean>;
+} {
+  const op = getOperatingMode();
+  const isCommercialLive = op.APP_ENV === 'PRODUCTION' && op.DATA_MODE === 'CONNECTED' && op.COMMERCIAL_MODE === 'ENABLED';
+  const flags: Record<SystemActivationFlagKey, boolean> = {
+    ...DEFAULT_SYSTEM_ACTIVATION_FLAGS,
+    REAL_AUTH_ENABLED: op.DATA_MODE === 'CONNECTED' && op.AUTH_MODE === 'FIREBASE',
+    REAL_DATABASE_ENABLED: op.DATA_MODE === 'CONNECTED',
+    REAL_STORAGE_ENABLED: op.STORAGE_MODE === 'CONNECTED',
+    REAL_CHAT_ENABLED: op.CHAT_MODE === 'CONNECTED',
+    REAL_PAYMENT_ENABLED: isCommercialLive && op.PAYMENT_MODE === 'LIVE',
+    EXTERNAL_AI_ENABLED: op.AI_MODE === 'SERVER_PROXY',
+    NESTRA_PRO_SYNC_ENABLED: op.NESTRA_PRO_MODE === 'CONNECTED',
+    IOT_ENABLED: op.IOT_MODE === 'CONNECTED',
+    CAMERA_ENABLED: op.CAMERA_MODE === 'CONNECTED',
+    COMMERCIAL_ENABLED: isCommercialLive,
+    SEARCH_INDEXING_ENABLED: op.ALLOW_INDEXING,
+  };
+  return {
+    allExternalDisabled: Object.values(flags).every((v) => !v),
+    serverEnforced: true,
+    flags,
+  };
+}

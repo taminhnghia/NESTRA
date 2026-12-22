@@ -42,6 +42,10 @@ export type RouteName =
   | 'group_rental'
   | 'decision_center'
   | 'support_center'
+  | 'payment_checkout'
+  | 'payment_return'
+  | 'payment_cancel'
+  | 'payment_history'
   | 'not_found';
 
 export interface ParsedRoute {
@@ -130,6 +134,10 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/nhom-tim-nha') return { name: 'group_rental', path: clean };
   if (clean === '/quyet-dinh-thue') return { name: 'decision_center', path: clean };
   if (clean === '/ho-tro') return { name: 'support_center', path: clean };
+  if (clean === '/thanh-toan') return { name: 'payment_checkout', query, path: clean };
+  if (clean === '/payment/return') return { name: 'payment_return', query, path: clean };
+  if (clean === '/payment/cancel') return { name: 'payment_cancel', query, path: clean };
+  if (clean === '/lich-su-thanh-toan') return { name: 'payment_history', query, path: clean };
 
   // V1.3 Owner Portal routes
   if (clean === '/owner' || clean === '/owner/dashboard') {

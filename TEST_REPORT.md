@@ -1,25 +1,27 @@
 # TEST_REPORT.md
 
-- **Version**: `3.0.0-beta.1`
-- **Date**: `2026-12-21`
+- **Version**: `3.1.0-beta.1`
+- **Date**: `2026-12-22`
 - **Commit tested**: Local workspace (`.git` not initialized in container)
-- **Environment**: Linux, Node.js, Vite `8.4.4`, TypeScript `7.0.2`
+- **Environment**: Linux, Node.js `v22.24.0`, Vite `8.4.4`, TypeScript `7.0.2`
 
 ## Executed Commands & Actual Results
 | Command | Result | Details |
 |---------|--------|---------|
 | `npm run lint` | **PASS** | `tsc --noEmit` — **0 errors** |
-| `npm test` | **PASS** | **`200 / 200` business rules tests PASSED** |
-| `npm run build` | **PASS** | `1831 modules`, built in **`1.95s`**, entry chunk `dist/assets/index-B2dBW7RX.js` = **`494.60 kB`** (gzip **`123.93 kB`**) |
-| `npx tsx scripts/benchmark.ts` | **PASS** | 500: `0.07 ms` · 2,000: `0.10 ms` · 10,000: `0.86 ms` |
-| Browser E2E (`tests/e2e/`) | **BLOCKED** | No Playwright/Chromium binary installed (`no-browser-cli`) |
+| `npm test` | **PASS** | **`210 / 210` business rules tests PASSED** |
+| `npm run build` | **PASS** | `1832 modules`, built in **`1.96s`**, entry chunk `dist/assets/index-BkOPS-X1.js` = **`408.10 kB`** (gzip **`106.99 kB`**) — reduced from `494.60 kB` (-86.50 kB / -17.5%) |
+| `npx tsx scripts/benchmark.ts` | **PASS** | 500: `0.08 ms` · 2,000: `0.12 ms` · 10,000: `1.25 ms` |
+| Browser E2E (`tests/e2e/flows-a-to-f.spec.ts`) | **BLOCKED** | No Playwright/Chromium binary installed in container (`no-browser-cli`); GitHub Actions CI workflow ready in `.github/workflows/ci.yml` |
 
-## New V3.0.0-beta.1 Regression Tests (#193–#200)
-- **#193** `[V3.0 Tour Fix]`: Single listing with 3 rooms (`101`, `201`, `301`) retains all 3 distinct stops, deduplicates repeats, groups same-address distance to `0`, and rejects invalid room without silent fallback.
-- **#194** `[V3.0 Safe Backup]`: `safeImportBackupJson` rejects corrupt JSON, future `schemaVersion`, and invalid empty payloads without mutating existing snapshot.
-- **#195** `[V3.0 Building 40 Rooms]`: 5 floors × 8 rooms = 40 rooms (20 occupied, 10 available, 5 available_soon, 3 maintenance, 2 inactive); sum = 40; availability calendar exposes zero tenant PII.
-- **#196** `[V3.0 Group Security]`: Outsider blocked from adding members; member cannot spoof another member's vote; member removal cleans active votes, preserves comments, recalculates budget.
-- **#197** `[V3.0 True Cost Consistency]`: Exact prompt scenario: `3,500,000` rent + `350,000` elec + `200,000` water + `100,000` internet + `200,000` parking + `100,000` service = **`4,450,000 đ/mo`**, **`2,225,000 đ/person`**, move-in **`7,000,000 đ`**.
-- **#198** `[V3.0 Build & Beta Policy]`: Enforces `APP_ENV=BETA`, `DATA_MODE=DEMO_LOCAL`, `COMMERCIAL_MODE=DISABLED`, `ALLOW_INDEXING=false`, and safe `getPublicBuildMetadata()`.
-- **#199** `[V3.0 Route Coverage]`: All 18 static + 6 dynamic Vercel Beta routes resolve cleanly in `parsePathname()`.
-- **#200** `[V3.0 Offer & Commission Safety]`: Offer sender cannot self-accept their own offer.
+## New V3.1.0-beta.1 Regression Tests (#201–#210)
+- **#201** `[V3.1 Safe Transactions]`: `MutationResult` typed errors (`LOCKED`, `STALE_REVISION`, `STORAGE_ERROR`, `VALIDATION_ERROR`) & `dbRevisionRef` guard.
+- **#202** `[V3.1 Draft Center]`: All 8 draft types, strict `userId`/`workspaceId` isolation, sensitive key stripping, TTL expiry & cleanup.
+- **#203** `[V3.1 Smart Search 2.0]`: Vietnamese natural-language extraction (`UEH + loft + cat + 4tr + next month`, `2BR apartment + car + 65m2 + 12tr + 12mo`).
+- **#204** `[V3.1 Smart Match]`: Exact `30/25/15/15/10/5` weights (= 100), zero demographic fields, never mutates rent price.
+- **#205** `[V3.1 Total Living Cost]`: Exact `4,450,000 đ/mo`, `2,225,000 đ/person`, `7,000,000 đ` move-in, plus 3/6/12-month projections (`13,350,000` / `26,700,000` / `53,400,000`).
+- **#206** `[V3.1 NESTRA Pro Contract]`: Contract `3.1.0`, forbidden camera/lock/private debt blocked, mock vs future adapter separated, `supportsAutoLockDisableOnDebt: false`.
+- **#207** `[V3.1 Commercial Feature Flags]`: All 10 monetization flags strictly disabled (`false`) in Beta.
+- **#208** `[V3.1 Multi-Owner Operator]`: Portfolio sums `10 + 20 + 15 = 45` units with isolated owner scoping.
+- **#209** `[V3.1 Version & Policy]`: `BRAND.version = 3.1.0-beta.1`, `APP_ENV=BETA`, `DATA_MODE=DEMO_LOCAL`, `COMMERCIAL_MODE=DISABLED`, `ALLOW_INDEXING=false`.
+- **#210** `[V3.1 Route Coverage]`: Canonical routes resolve cleanly (`/tim-bang-ai`, `/host`, `/owner/dashboard`, `/broker/dashboard`, `/nhom-tim-nha`, `/admin`, `/doi-tac`, `/don-vi-van-hanh/vh-demo`).

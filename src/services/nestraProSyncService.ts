@@ -6,22 +6,65 @@ import type {
   UnifiedDatabaseState,
 } from '../types/domain';
 
-export const NESTRA_PRO_CONTRACT_VERSION = '2.1.0';
+export const NESTRA_PRO_CONTRACT_VERSION = '3.1.0';
+
+export const NESTRA_PRO_RETRY_POLICY = Object.freeze({
+  maxAttempts: 4,
+  baseDelayMs: 500,
+  maxDelayMs: 15_000,
+  backoffMultiplier: 2,
+  retryableStatusCodes: [408, 429, 500, 502, 503, 504],
+});
+
+export type NestraProSyncEventType =
+  | 'BUILDING_CREATED'
+  | 'ROOM_STATUS_CHANGED'
+  | 'ROOM_PRICE_UPDATED'
+  | 'MEDIA_UPDATED'
+  | 'LISTING_PUBLISHED'
+  | 'LEAD_TRANSFERRED'
+  | 'REFERRAL_CREATED';
+
+export interface NestraProExternalRefMap {
+  nestraEntityType: 'BUILDING' | 'ROOM' | 'LISTING' | 'LEAD';
+  nestraId: string;
+  nestraProExternalId: string;
+  sourceOfTruth: 'NESTRA_MARKETPLACE' | 'NESTRA_PRO';
+  lastSyncedAt: string;
+}
+
+export interface NestraProIntegrationAdapter {
+  readonly mode: 'MOCK' | 'FUTURE_API';
+  readonly providerName: string;
+  readonly isConnected: boolean;
+  readonly contractVersion: string;
+  readonly supportsAutoLockDisableOnDebt: false;
+  syncEvent(event: {
+    eventType: NestraProSyncEventType;
+    idempotencyKey: string;
+    payload: Record<string, unknown>;
+  }): Promise<{ ok: boolean; status: 'SUCCESS_MOCK' | 'BLOCKED_FORBIDDEN_FIELDS' | 'NOT_CONFIGURED'; error?: string; blockedFields?: string[] }>;
+}
 
 /**
  * Fields that MUST NEVER be synced between NESTRA Marketplace and NESTRA Pro
- * to preserve tenant privacy and product decoupling.
+ * to preserve tenant privacy, operational safety, and product decoupling.
  */
 export const FORBIDDEN_NESTRA_PRO_SYNC_FIELDS = [
   'cccd',
   'idNumber',
   'idNumberMasked',
   'privateContractPdf',
+  'privateDebt',
   'debtLedger',
   'smartLockPin',
+  'doorAccessCode',
+  'accessToken',
   'fingerprintHash',
   'cameraStreamUrl',
+  'cctvUrl',
   'biometricData',
+  'autoLockDisable',
 ] as const;
 
 export function detectForbiddenSyncFields(payload: Record<string, unknown>): string[] {
@@ -46,6 +89,50 @@ export const demoNestraProSyncAdapter: NestraProSyncAdapter = {
       ok: false,
       error:
         'NESTRA Pro chưa được kết nối thật trong chế độ Demo. Hệ thống chỉ mô phỏng hợp đồng đồng bộ nội bộ.',
+    };
+  },
+};
+
+export const mockIntegrationAdapter: NestraProIntegrationAdapter = {
+  mode: 'MOCK',
+  providerName: 'NESTRA Pro Mock Adapter (v3.1.0 Local Only)',
+  isConnected: false,
+  contractVersion: NESTRA_PRO_CONTRACT_VERSION,
+  supportsAutoLockDisableOnDebt: false,
+  async syncEvent(event) {
+    const blocked = detectForbiddenSyncFields(event.payload);
+    if (blocked.length > 0) {
+      return {
+        ok: false,
+        status: 'BLOCKED_FORBIDDEN_FIELDS',
+        blockedFields: blocked,
+        error: `Đã chặn sự kiện ${event.eventType} vì chứa trường cấm: ${blocked.join(', ')}.`,
+      };
+    }
+    return { ok: true, status: 'SUCCESS_MOCK' };
+  },
+};
+
+export const futureApiIntegrationAdapter: NestraProIntegrationAdapter = {
+  mode: 'FUTURE_API',
+  providerName: 'NESTRA Pro Future API Adapter (Disabled in Beta)',
+  isConnected: false,
+  contractVersion: NESTRA_PRO_CONTRACT_VERSION,
+  supportsAutoLockDisableOnDebt: false,
+  async syncEvent(event) {
+    const blocked = detectForbiddenSyncFields(event.payload);
+    if (blocked.length > 0) {
+      return {
+        ok: false,
+        status: 'BLOCKED_FORBIDDEN_FIELDS',
+        blockedFields: blocked,
+        error: `Blocked forbidden fields on future adapter: ${blocked.join(', ')}.`,
+      };
+    }
+    return {
+      ok: false,
+      status: 'NOT_CONFIGURED',
+      error: 'NESTRA Pro API endpoint chưa được cấu hình ở chế độ Beta.',
     };
   },
 };

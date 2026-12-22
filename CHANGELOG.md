@@ -1,5 +1,17 @@
 # CHANGELOG.md
 
+## [3.1.0-beta.1] — 2026-12-22 (`SMART LIVING MARKETPLACE`)
+### Added & Upgraded
+- **Safe Data Transactions (`AppStoreContext.tsx`)**: Added exported `MutationResult` (`LOCKED`, `STALE_REVISION`, `STORAGE_ERROR`, `VALIDATION_ERROR`), monotonic `dbRevisionRef`, stale-revision guard, and cross-tab `storage` event listener for demo user sync without overwriting newer local state.
+- **Universal Draft Center (`src/services/draftCenterService.ts`)**: Added zero-dependency draft service supporting all 8 types (`LISTING`, `SEARCH`, `TOUR`, `OFFER`, `RENTAL_REQUEST`, `GROUP`, `PASSPORT`, `SERVICE_REQUEST`), strict `userId` + `workspaceId` isolation, automatic sensitive key stripping, TTL expiry, and wired debounced auto-save + restore/discard banner into `TourPlannerV15Page`.
+- **Smart Search 2.0 & Smart Match V3.1 (`src/services/aiMatchingService.ts`)**: Extended Vietnamese natural-language extraction (`bedrooms`, `minArea`, `leaseDurationMonths`, `parsedMoveInHint`, `furnishedRequired`, `mezzanineRequired`, `familyMode`, `carParkingRequired`, `mandatoryFilters`, `preferredFilters`). Added `SMART_MATCH_V31_WEIGHTS` (`30/25/15/15/10/5`) and `computeSmartMatchV31` (zero demographic fields, never mutates rent price).
+- **NESTRA Pro Integration Contract v3.1.0 (`src/services/nestraProSyncService.ts`)**: Upgraded contract to `3.1.0`, expanded `FORBIDDEN_NESTRA_PRO_SYNC_FIELDS`, added `mockIntegrationAdapter`, `futureApiIntegrationAdapter`, `NESTRA_PRO_RETRY_POLICY`, and `supportsAutoLockDisableOnDebt: false`.
+- **Commercial Feature Flags (`src/config/commercialFlags.ts`)**: Centralized all 10 future monetization flags, strictly disabled (`false`) whenever `COMMERCIAL_MODE !== 'ENABLED'`.
+- **Entry Bundle Optimization (`src/App.tsx`)**: Lazy-loaded `CollectionsPage`, `FavoritesPage`, `BookingsPage`, `BuildingProfilePage`, `LandlordProfilePage`, and `PostListingModal`, reducing entry bundle from `494.60 kB` (gzip `123.93 kB`) to **`408.10 kB` (gzip `106.99 kB`)**.
+- **Playwright E2E Suite & GitHub Actions CI**: Added `playwright.config.ts`, `tests/e2e/helpers.ts`, `tests/e2e/flows-a-to-f.spec.ts` (Flows A–F on desktop + mobile), and `.github/workflows/ci.yml`.
+- **Automated Tests #201–#210**: Total **210 / 210 PASS**. Fixed canonical routes discovered by test #210 (`/tim-bang-ai`, `/broker/dashboard`, `/owner/dashboard`).
+- **Release Docs**: Added `NESTRA_PRO_INTEGRATION_CONTRACT.md`, `COMMERCIAL_FEATURE_FLAGS.md`, `DATA_OWNERSHIP_MATRIX.md`, `V31_RELEASE_CHECKLIST.md`.
+
 ## [3.0.0-beta.1] — 2026-12-21
 ### Fixed (P0 / P1)
 - **Multi-Room Tour Selection Overwrite (BATCH 02)**: Replaced `listingId`-keyed `Map<string, string>` in `ListingPickerModal` with composite key `visitType:listingId:roomId:bedId`, added `selectedSelections` prop, removed `Record<string, string>` flattening in `TourPlannerV15Page`, updated `OffersPage` & `tourService.addStopToTourItinerary`. Selecting rooms `101`, `201`, `301` from the same listing now keeps all 3 distinct rooms.

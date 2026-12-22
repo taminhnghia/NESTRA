@@ -87,6 +87,14 @@ export interface ToastNotice {
   tone: 'success' | 'info';
 }
 
+export interface MutationResult {
+  ok: boolean;
+  errorCode?: 'LOCKED' | 'STALE_REVISION' | 'STORAGE_ERROR' | 'VALIDATION_ERROR';
+  message?: string;
+  revision?: number;
+  warnings?: string[];
+}
+
 function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
   const seed = createSeedDatabase();
   const buildings = state.buildings.map((b) => {
@@ -230,8 +238,12 @@ interface AppStoreContextValue {
   exportBackupJson: () => void;
   importBackupJson: (jsonText: string) => Promise<{ ok: boolean; error?: string; warnings?: string[] }>;
   resetDemoData: () => Promise<void>;
-  // V1.3 controlled state mutator for modular ERP services
-  commitDbState: (nextState: UnifiedDatabaseState, toastMessage?: string) => void;
+  // V1.3 controlled state mutator for modular ERP services (V3.1 returns MutationResult)
+  commitDbState: (
+    nextState: UnifiedDatabaseState,
+    toastMessage?: string,
+    options?: { expectedRevision?: number }
+  ) => MutationResult;
   // V1.6 Universal Workspace, Follow, Chat reuse, and Analytics
   activeWorkspace: ActiveWorkspace;
   availableWorkspaces: ActiveWorkspace[];
@@ -257,6 +269,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const toastTimerRef = useRef<number | null>(null);
   const bootIdRef = useRef(0);
   const importLockRef = useRef(false);
+  const dbRevisionRef = useRef(0);
 
   const showToast = useCallback((message: string, tone: 'success' | 'info' = 'success') => {
     setToast({ id: Date.now(), message, tone });
@@ -285,6 +298,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const hydrated = await hydrateV13Async(state);
         if (attemptId !== bootIdRef.current) return;
         setDb(hydrated);
+        dbRevisionRef.current += 1;
         if (hydrated.costDefaults) setCostProfile(hydrated.costDefaults);
         setStorageBackend(backend);
         setReady(true);
@@ -306,6 +320,22 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }, 180);
     return () => window.clearTimeout(timer);
   }, [db, ready]);
+
+  // Cross-tab awareness: notify when another tab updates demo user without overwriting newer local state
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'nestra_demo_current_user_id' && e.newValue && e.newValue !== currentUserId) {
+        const exists = db.users.some((u) => u.id === e.newValue);
+        if (exists) {
+          setCurrentUserId(e.newValue);
+          setActiveWorkspaceId('');
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [currentUserId, db.users]);
 
   const currentUser = useMemo<DemoUser>(
     () => db.users.find((u) => u.id === currentUserId) || db.users[0],
@@ -1153,6 +1183,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       try {
         const result = await safeImportBackupJson(jsonText, snapshot, hydrateV13Async);
         if (result.ok && result.state) {
+          dbRevisionRef.current += 1;
           setDb(result.state);
           showToast('Đã khôi phục và lưu dữ liệu từ bản sao lưu JSON.');
           return { ok: true, warnings: result.warnings };
@@ -1181,6 +1212,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const fresh = await resetDemoRepository();
       const hydrated = await hydrateV13Async(fresh);
       await persistDemoState(hydrated);
+      dbRevisionRef.current += 1;
       setDb(hydrated);
       showToast('Đã khôi phục toàn bộ dữ liệu Demo về trạng thái mặc định.', 'info');
     } finally {
@@ -1189,13 +1221,34 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [showToast]);
 
   const commitDbState = useCallback(
-    (nextState: UnifiedDatabaseState, toastMessage?: string) => {
+    (
+      nextState: UnifiedDatabaseState,
+      toastMessage?: string,
+      options?: { expectedRevision?: number }
+    ): MutationResult => {
       if (importLockRef.current) {
-        showToast('Đang khôi phục hoặc đặt lại dữ liệu. Vui lòng thử lại sau giây lát.', 'info');
-        return;
+        const message = 'Đang khôi phục hoặc đặt lại dữ liệu. Vui lòng thử lại sau giây lát.';
+        showToast(message, 'info');
+        return { ok: false, errorCode: 'LOCKED', message, revision: dbRevisionRef.current };
       }
+      if (
+        typeof options?.expectedRevision === 'number' &&
+        options.expectedRevision !== dbRevisionRef.current
+      ) {
+        const message = 'Dữ liệu đã thay đổi ở thao tác khác. Vui lòng tải lại trước khi lưu.';
+        showToast(message, 'info');
+        return { ok: false, errorCode: 'STALE_REVISION', message, revision: dbRevisionRef.current };
+      }
+      if (!nextState || typeof nextState !== 'object' || !Array.isArray(nextState.listings)) {
+        const message = 'Trạng thái dữ liệu không hợp lệ, đã hủy ghi để bảo vệ dữ liệu cũ.';
+        showToast(message, 'info');
+        return { ok: false, errorCode: 'VALIDATION_ERROR', message, revision: dbRevisionRef.current };
+      }
+      dbRevisionRef.current += 1;
+      const nextRevision = dbRevisionRef.current;
       setDb(nextState);
       if (toastMessage) showToast(toastMessage);
+      return { ok: true, revision: nextRevision };
     },
     [showToast]
   );

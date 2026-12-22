@@ -9,13 +9,7 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { HeroSearch } from './components/HeroSearch';
 import { ListingCard } from './components/ListingCard';
 import { HomeSections } from './components/HomeSections';
-import { CollectionsPage } from './components/CollectionsPage';
-import { FavoritesPage } from './components/FavoritesPage';
 import { AutoFinderSection } from './components/AutoFinderSection';
-import { PostListingModal } from './components/PostListingModal';
-import { BookingsPage } from './components/BookingsPage';
-import { BuildingProfilePage } from './components/BuildingProfilePage';
-import { LandlordProfilePage } from './components/LandlordProfilePage';
 import { NotFoundPage } from './components/NotFoundPage';
 import { BrandLogo } from './components/BrandLogo';
 import { ListingGridSkeleton, RouteLoadingSkeleton } from './components/MotionPrimitives';
@@ -82,6 +76,12 @@ const HousingHubPage = lazy(() => import('./components/HousingHubPage'));
 const GroupRentalPage = lazy(() => import('./components/GroupRentalPage'));
 const DecisionCenterPage = lazy(() => import('./components/DecisionCenterPage'));
 const SupportCenterPage = lazy(() => import('./components/SupportCenterPage'));
+const CollectionsPage = lazy(() => import('./components/CollectionsPage').then((m) => ({ default: m.CollectionsPage })));
+const FavoritesPage = lazy(() => import('./components/FavoritesPage').then((m) => ({ default: m.FavoritesPage })));
+const BookingsPage = lazy(() => import('./components/BookingsPage').then((m) => ({ default: m.BookingsPage })));
+const BuildingProfilePage = lazy(() => import('./components/BuildingProfilePage').then((m) => ({ default: m.BuildingProfilePage })));
+const LandlordProfilePage = lazy(() => import('./components/LandlordProfilePage').then((m) => ({ default: m.LandlordProfilePage })));
+const PostListingModal = lazy(() => import('./components/PostListingModal').then((m) => ({ default: m.PostListingModal })));
 
 const RouteFallback = () => <RouteLoadingSkeleton />;
 
@@ -865,45 +865,12 @@ function NestraShell() {
             />
           </Suspense>
         ) : route.name === 'collection_detail' && selectedCollection ? (
-          <CollectionsPage
-            mode="collection"
-            title={getLocalizedCollection(selectedCollection, lang).title}
-            description={getLocalizedCollection(selectedCollection, lang).description}
-            collection={selectedCollection}
-            listings={marketplaceListings}
-            landmarks={landmarks}
-            costProfile={costProfile}
-            synonyms={searchSynonyms}
-            savedIds={db.savedListingIds}
-            compareIds={db.compareListingIds}
-            onBack={() => navigatePath('/')}
-            onSelectListing={openListing}
-            onBookListing={handleQuickBook}
-            onToggleSave={toggleSaveListing}
-            onToggleCompare={toggleCompareListing}
-            onOpenOnMap={() => {
-              setSearchFilter(selectedCollection.filterDefinition);
-              navigatePath('/ban-do');
-            }}
-          />
-        ) : route.name === 'area_detail' && route.slug ? (
-          <>
-            <Suspense fallback={null}>
-              <NeighborhoodExplorerPage areaSlug={route.slug} onNavigate={navigatePath} />
-            </Suspense>
+          <Suspense fallback={<RouteFallback />}>
             <CollectionsPage
-              mode="area"
-              title={
-                lang === 'en'
-                  ? `Rentals in ${getCityLabel(AREA_SLUGS[route.slug] || route.slug, lang)}`
-                  : `Phòng cho thuê tại ${AREA_SLUGS[route.slug] || route.slug}`
-              }
-              description={
-                lang === 'en'
-                  ? 'Available and recently confirmed rental units in this area.'
-                  : 'Danh sách phòng đang còn trống và mới được xác nhận tại khu vực này.'
-              }
-              areaName={AREA_SLUGS[route.slug] || route.slug}
+              mode="collection"
+              title={getLocalizedCollection(selectedCollection, lang).title}
+              description={getLocalizedCollection(selectedCollection, lang).description}
+              collection={selectedCollection}
               listings={marketplaceListings}
               landmarks={landmarks}
               costProfile={costProfile}
@@ -916,43 +883,84 @@ function NestraShell() {
               onToggleSave={toggleSaveListing}
               onToggleCompare={toggleCompareListing}
               onOpenOnMap={() => {
-                setSearchFilter({ provinceId: AREA_SLUGS[route.slug!] || route.slug });
+                setSearchFilter(selectedCollection.filterDefinition);
                 navigatePath('/ban-do');
               }}
             />
+          </Suspense>
+        ) : route.name === 'area_detail' && route.slug ? (
+          <>
+            <Suspense fallback={null}>
+              <NeighborhoodExplorerPage areaSlug={route.slug} onNavigate={navigatePath} />
+            </Suspense>
+            <Suspense fallback={<RouteFallback />}>
+              <CollectionsPage
+                mode="area"
+                title={
+                  lang === 'en'
+                    ? `Rentals in ${getCityLabel(AREA_SLUGS[route.slug] || route.slug, lang)}`
+                    : `Phòng cho thuê tại ${AREA_SLUGS[route.slug] || route.slug}`
+                }
+                description={
+                  lang === 'en'
+                    ? 'Available and recently confirmed rental units in this area.'
+                    : 'Danh sách phòng đang còn trống và mới được xác nhận tại khu vực này.'
+                }
+                areaName={AREA_SLUGS[route.slug] || route.slug}
+                listings={marketplaceListings}
+                landmarks={landmarks}
+                costProfile={costProfile}
+                synonyms={searchSynonyms}
+                savedIds={db.savedListingIds}
+                compareIds={db.compareListingIds}
+                onBack={() => navigatePath('/')}
+                onSelectListing={openListing}
+                onBookListing={handleQuickBook}
+                onToggleSave={toggleSaveListing}
+                onToggleCompare={toggleCompareListing}
+                onOpenOnMap={() => {
+                  setSearchFilter({ provinceId: AREA_SLUGS[route.slug!] || route.slug });
+                  navigatePath('/ban-do');
+                }}
+              />
+            </Suspense>
           </>
         ) : route.name === 'university_detail' && selectedLandmark ? (
-          <CollectionsPage
-            mode="university"
-            title={
-              lang === 'en'
-                ? `Rentals near ${getLocalizedLandmarkName(selectedLandmark, lang)}`
-                : `Tìm phòng quanh ${selectedLandmark.name}`
-            }
-            description={
-              lang === 'en'
-                ? 'Sorted by straight-line distance from approximate demo landmark coordinates.'
-                : `${selectedLandmark.address} · Sắp xếp theo khoảng cách đường chim bay (tọa độ gần đúng).`
-            }
-            landmark={selectedLandmark}
-            listings={marketplaceListings}
-            landmarks={landmarks}
-            costProfile={costProfile}
-            synonyms={searchSynonyms}
-            savedIds={db.savedListingIds}
-            compareIds={db.compareListingIds}
-            onBack={() => navigatePath('/')}
-            onSelectListing={openListing}
-            onBookListing={handleQuickBook}
-            onToggleSave={toggleSaveListing}
-            onToggleCompare={toggleCompareListing}
-            onOpenOnMap={() => {
-              setSearchFilter({ landmarkId: selectedLandmark.id, radiusKm: 4 });
-              navigatePath('/ban-do');
-            }}
-          />
+          <Suspense fallback={<RouteFallback />}>
+            <CollectionsPage
+              mode="university"
+              title={
+                lang === 'en'
+                  ? `Rentals near ${getLocalizedLandmarkName(selectedLandmark, lang)}`
+                  : `Tìm phòng quanh ${selectedLandmark.name}`
+              }
+              description={
+                lang === 'en'
+                  ? 'Sorted by straight-line distance from approximate demo landmark coordinates.'
+                  : `${selectedLandmark.address} · Sắp xếp theo khoảng cách đường chim bay (tọa độ gần đúng).`
+              }
+              landmark={selectedLandmark}
+              listings={marketplaceListings}
+              landmarks={landmarks}
+              costProfile={costProfile}
+              synonyms={searchSynonyms}
+              savedIds={db.savedListingIds}
+              compareIds={db.compareListingIds}
+              onBack={() => navigatePath('/')}
+              onSelectListing={openListing}
+              onBookListing={handleQuickBook}
+              onToggleSave={toggleSaveListing}
+              onToggleCompare={toggleCompareListing}
+              onOpenOnMap={() => {
+                setSearchFilter({ landmarkId: selectedLandmark.id, radiusKm: 4 });
+                navigatePath('/ban-do');
+              }}
+            />
+          </Suspense>
         ) : route.name === 'saved' ? (
-          <FavoritesPage onSelectListing={openListing} onOpenCompare={openCompareRoute} />
+          <Suspense fallback={<RouteFallback />}>
+            <FavoritesPage onSelectListing={openListing} onOpenCompare={openCompareRoute} />
+          </Suspense>
         ) : route.name === 'tour_planner' || route.name === 'tour_v15' ? (
           <Suspense fallback={<RouteFallback />}>
             <TourPlannerV15Page tourId={route.slug} isLegacyAlias={route.section === 'unified_alias'} />
@@ -1085,24 +1093,30 @@ function NestraShell() {
             </Suspense>
           </RoleGuard>
         ) : route.name === 'bookings' ? (
-          <BookingsPage
-            onOpenListingBySlug={(slug) => navigatePath(`/phong/${encodeURIComponent(slug)}`)}
-            onOpenTourPlanner={() => navigatePath('/hanh-trinh-xem-phong')}
-          />
+          <Suspense fallback={<RouteFallback />}>
+            <BookingsPage
+              onOpenListingBySlug={(slug) => navigatePath(`/phong/${encodeURIComponent(slug)}`)}
+              onOpenTourPlanner={() => navigatePath('/hanh-trinh-xem-phong')}
+            />
+          </Suspense>
         ) : route.name === 'building_detail' && route.slug ? (
-          <BuildingProfilePage
-            slug={route.slug}
-            onBack={() => navigatePath('/')}
-            onSelectListing={openListing}
-            onNavigate={navigatePath}
-          />
+          <Suspense fallback={<RouteFallback />}>
+            <BuildingProfilePage
+              slug={route.slug}
+              onBack={() => navigatePath('/')}
+              onSelectListing={openListing}
+              onNavigate={navigatePath}
+            />
+          </Suspense>
         ) : route.name === 'landlord_profile' && route.slug ? (
-          <LandlordProfilePage
-            slug={route.slug}
-            onBack={() => navigatePath('/')}
-            onSelectListing={openListing}
-            onNavigate={navigatePath}
-          />
+          <Suspense fallback={<RouteFallback />}>
+            <LandlordProfilePage
+              slug={route.slug}
+              onBack={() => navigatePath('/')}
+              onSelectListing={openListing}
+              onNavigate={navigatePath}
+            />
+          </Suspense>
         ) : route.name === 'broker_profile' && route.slug ? (
           <Suspense fallback={<RouteFallback />}>
             <BrokerProfilePage
@@ -1577,7 +1591,11 @@ function NestraShell() {
         </Suspense>
       )}
 
-      <PostListingModal isOpen={postModalOpen} onClose={() => setPostModalOpen(false)} onCreateListing={handleCreateListingFromModal} />
+      {postModalOpen && (
+        <Suspense fallback={null}>
+          <PostListingModal isOpen={postModalOpen} onClose={() => setPostModalOpen(false)} onCreateListing={handleCreateListingFromModal} />
+        </Suspense>
+      )}
       {demoCenterOpen && (
         <Suspense fallback={null}>
           <DemoCenterModal open={demoCenterOpen} onClose={() => setDemoCenterOpen(false)} onNavigate={navigatePath} />

@@ -24,6 +24,17 @@ export interface SmartPreferenceProfile {
   evRequired?: boolean;
   freeHoursPreferred?: boolean;
   noLandlordPreferred?: boolean;
+  // Smart Search 2.0 (V3.1.0-beta.1)
+  bedrooms?: number;
+  minArea?: number;
+  leaseDurationMonths?: number;
+  parsedMoveInHint?: 'IMMEDIATE' | 'NEXT_MONTH' | 'THIS_MONTH' | 'FLEXIBLE';
+  furnishedRequired?: boolean;
+  mezzanineRequired?: boolean;
+  familyMode?: boolean;
+  carParkingRequired?: boolean;
+  mandatoryFilters?: string[];
+  preferredFilters?: string[];
 }
 
 export interface AIMatchingWeights {
@@ -163,6 +174,70 @@ export function parseSmartPreferenceQuery(
   if (/(gui xe|de xe|cho de xe)/.test(norm)) profile.parkingRequired = true;
   if (/(nau an|bep rieng)/.test(norm)) profile.cookingRequired = true;
   if (/(xe dien|sac xe dien)/.test(norm)) profile.evRequired = true;
+
+  // Smart Search 2.0 (V3.1.0-beta.1) extended Vietnamese natural-language extraction
+  const bedroomMatch = norm.match(/(\d+)\s*(?:pn|phong ngu|br|bedroom)/);
+  if (bedroomMatch) {
+    const n = Number(bedroomMatch[1]);
+    if (Number.isFinite(n) && n >= 1 && n <= 10) profile.bedrooms = n;
+  }
+
+  const areaMatch = norm.match(/(?:tren|tu|>=|toi thieu)?\s*(\d{2,3})\s*(?:m2|met vuong|m\^2)/);
+  if (areaMatch) {
+    const a = Number(areaMatch[1]);
+    if (Number.isFinite(a) && a >= 10 && a <= 500) profile.minArea = a;
+  }
+
+  const leaseMatch = norm.match(/(\d+)\s*thang/);
+  if (leaseMatch && /(thue|hop dong|o)/.test(norm)) {
+    const m = Number(leaseMatch[1]);
+    if (Number.isFinite(m) && m >= 1 && m <= 60) profile.leaseDurationMonths = m;
+  }
+
+  if (/(o ngay|nhan phong ngay|don vao ngay|available now)/.test(norm)) {
+    profile.parsedMoveInHint = 'IMMEDIATE';
+  } else if (/(dau thang sau|thang sau|thang toi|next month)/.test(norm)) {
+    profile.parsedMoveInHint = 'NEXT_MONTH';
+  } else if (/(trong thang nay|thang nay|this month)/.test(norm)) {
+    profile.parsedMoveInHint = 'THIS_MONTH';
+  }
+
+  if (/(full noi that|day du noi that|co noi that|furnished)/.test(norm)) {
+    profile.furnishedRequired = true;
+  }
+  if (/(gac lung|co gac|gac cao)/.test(norm)) {
+    profile.mezzanineRequired = true;
+  }
+  if (/(gia dinh|vo chong|co con nho|family)/.test(norm)) {
+    profile.familyMode = true;
+  }
+  if (/(o to|oto|dau xe hoi|bai xe o to|cho dau xe o to|car)/.test(norm)) {
+    profile.carParkingRequired = true;
+  }
+
+  const mandatory: string[] = [];
+  const preferred: string[] = [];
+  if (profile.city) mandatory.push(`Khu vực: ${profile.city}`);
+  if (profile.category) mandatory.push(`Loại hình: ${profile.category}`);
+  if (profile.maxRent) mandatory.push(`Giá thuê tối đa: ${profile.maxRent.toLocaleString('vi-VN')} đ`);
+  if (profile.maxTotalMonthlyCost) mandatory.push(`Tổng chi phí tối đa: ${profile.maxTotalMonthlyCost.toLocaleString('vi-VN')} đ`);
+  if (profile.bedrooms) mandatory.push(`${profile.bedrooms} phòng ngủ`);
+  if (profile.petRequired) mandatory.push('Cho phép thú cưng');
+  if (profile.carParkingRequired) mandatory.push('Chỗ đậu ô tô');
+  if (profile.evRequired) mandatory.push('Sạc xe điện');
+  if (profile.mezzanineRequired) mandatory.push('Có gác lửng');
+  if (profile.furnishedRequired) mandatory.push('Đầy đủ nội thất');
+
+  if (profile.landmarkName) preferred.push(`Gần ${profile.landmarkName}`);
+  if (profile.parsedMoveInHint === 'NEXT_MONTH') preferred.push('Nhận phòng đầu tháng sau');
+  if (profile.parsedMoveInHint === 'IMMEDIATE') preferred.push('Nhận phòng ngay');
+  if (profile.freeHoursPreferred) preferred.push('Giờ giấc tự do');
+  if (profile.noLandlordPreferred) preferred.push('Không chung chủ');
+  if (profile.windowRequired) preferred.push('Có cửa sổ thoáng');
+  if (profile.familyMode) preferred.push('Phù hợp gia đình');
+
+  profile.mandatoryFilters = mandatory;
+  profile.preferredFilters = preferred;
 
   return profile;
 }
@@ -555,5 +630,188 @@ export function computeSmartMatchV14(
     missingData,
     budgetDeltaVnd,
     distanceKm,
+  };
+}
+
+// ==================================================
+// NESTRA SMART MATCH V3.1.0-beta.1 — Exact 30/25/15/15/10/5 Rule Engine
+// Strictly excludes sensitive personal/demographic fields and never mutates rent price.
+// ==================================================
+export interface SmartMatchV31Weights {
+  budget: number; // 30
+  location: number; // 25
+  amenities: number; // 15
+  moveIn: number; // 15
+  space: number; // 10
+  other: number; // 5 (freshness & data completeness)
+}
+
+export const SMART_MATCH_V31_WEIGHTS: SmartMatchV31Weights = Object.freeze({
+  budget: 30,
+  location: 25,
+  amenities: 15,
+  moveIn: 15,
+  space: 10,
+  other: 5,
+});
+
+export interface SmartMatchV31Result {
+  listingId: string;
+  originalPriceVnd: number;
+  score: number; // 0..100
+  dataCompleteness: number; // 0..100
+  hardPassed: boolean;
+  hardFailures: string[];
+  reasons: string[];
+  gaps: string[];
+  missingData: string[];
+  weightsUsed: SmartMatchV31Weights;
+  demographicFieldsUsed: false;
+  priceMutated: false;
+}
+
+export function computeSmartMatchV31(
+  listing: MarketplaceListingView,
+  profile: SmartPreferenceProfile,
+  options: { landmarks?: Landmark[]; weights?: SmartMatchV31Weights } = {}
+): SmartMatchV31Result {
+  const w = options.weights || SMART_MATCH_V31_WEIGHTS;
+  const totalW = Math.max(1, w.budget + w.location + w.amenities + w.moveIn + w.space + w.other);
+  const landmarks = options.landmarks || [];
+  const lm = profile.landmarkId ? landmarks.find((l) => l.id === profile.landmarkId) : undefined;
+  const distanceKm = lm ? haversineDistanceKm(lm.latitude, lm.longitude, listing.latitude, listing.longitude) : null;
+
+  const occ = profile.occupants || 1;
+  const cost = calculateListingTrueCost(listing, {
+    ...DEFAULT_USER_COST_PROFILE,
+    occupants: occ,
+    motorbikes: occ >= 2 ? 2 : 1,
+    vehicles: occ >= 2 ? 2 : 1,
+    electricityKwh: occ >= 2 ? 120 : 90,
+    waterM3: occ * 3,
+    hasEV: profile.evRequired,
+  });
+
+  const hardFailures: string[] = [];
+  const reasons: string[] = [];
+  const gaps: string[] = [];
+  const missingData: string[] = [];
+
+  if (listing.roomStatus !== 'AVAILABLE' && listing.roomStatus !== 'AVAILABLE_SOON') {
+    hardFailures.push('Phòng hiện không còn trống');
+  }
+  if (profile.city && normalizeSearchText(listing.city) !== normalizeSearchText(profile.city)) {
+    hardFailures.push(`Khác thành phố (${listing.city})`);
+  }
+  if (profile.occupants && listing.maxOccupants < profile.occupants) {
+    hardFailures.push(`Tối đa ${listing.maxOccupants} người`);
+  }
+  if (profile.petRequired && !listing.room.petAllowed) {
+    hardFailures.push('Không cho phép thú cưng');
+  }
+  if (profile.evRequired && !listing.room.evCharging) {
+    hardFailures.push('Chưa hỗ trợ sạc xe điện');
+  }
+
+  let earned = 0;
+  let knownWeight = 0;
+
+  // 1. Budget (30)
+  knownWeight += w.budget;
+  const targetBudget = profile.maxTotalMonthlyCost ?? profile.maxRent;
+  const comparableCost = profile.maxTotalMonthlyCost ? cost.monthlyEstimatedTotal : listing.price;
+  if (targetBudget && targetBudget > 0) {
+    if (profile.maxTotalMonthlyCost && cost.hasIncompleteInfo) {
+      missingData.push(`Thiếu biểu phí: ${cost.unknownFeeLabels.join(', ')}`);
+      earned += w.budget * 0.4;
+    } else if (comparableCost <= targetBudget) {
+      earned += w.budget;
+      reasons.push(`Trong ngân sách (tiết kiệm ${(targetBudget - comparableCost).toLocaleString('vi-VN')} đ)`);
+    } else {
+      const overRatio = Math.min(1, (comparableCost - targetBudget) / targetBudget);
+      earned += w.budget * Math.max(0, 1 - overRatio * 1.4);
+      gaps.push(`Vượt ngân sách ${(comparableCost - targetBudget).toLocaleString('vi-VN')} đ`);
+    }
+  } else {
+    earned += w.budget * 0.7;
+  }
+
+  // 2. Location (25)
+  if (distanceKm !== null) {
+    knownWeight += w.location;
+    const locRatio = distanceKm <= 1.5 ? 1 : distanceKm <= 3 ? 0.85 : distanceKm <= 5 ? 0.65 : distanceKm <= 8 ? 0.4 : 0.15;
+    earned += w.location * locRatio;
+    if (distanceKm <= 3) reasons.push(`Cách ${profile.landmarkName || 'điểm đến'} ~${distanceKm.toFixed(1)} km`);
+    else gaps.push(`Cách điểm đến ~${distanceKm.toFixed(1)} km`);
+  } else if (profile.city && normalizeSearchText(listing.city) === normalizeSearchText(profile.city)) {
+    knownWeight += w.location * 0.6;
+    earned += w.location * 0.55;
+    reasons.push(`Đúng khu vực ${listing.city}`);
+  } else {
+    missingData.push('Chưa xác định mốc khoảng cách');
+  }
+
+  // 3. Amenities (15)
+  const reqAms = [...profile.requiredAmenities, ...profile.optionalAmenities];
+  knownWeight += w.amenities;
+  if (reqAms.length > 0) {
+    const hit = reqAms.filter((a) => listing.amenities.includes(a)).length;
+    earned += w.amenities * (hit / reqAms.length);
+    if (hit === reqAms.length) reasons.push(`Đủ ${hit}/${reqAms.length} tiện ích yêu cầu`);
+    else gaps.push(`Đạt ${hit}/${reqAms.length} tiện ích yêu cầu`);
+  } else {
+    earned += w.amenities * Math.min(1, listing.amenities.length / 6);
+  }
+
+  // 4. Move-in readiness (15)
+  knownWeight += w.moveIn;
+  if (listing.roomStatus === 'AVAILABLE') {
+    earned += w.moveIn;
+    reasons.push('Sẵn sàng nhận phòng ngay');
+  } else if (listing.roomStatus === 'AVAILABLE_SOON') {
+    earned += w.moveIn * (profile.parsedMoveInHint === 'NEXT_MONTH' ? 0.95 : 0.7);
+    reasons.push('Sắp trống, phù hợp kế hoạch chuyển vào');
+  } else {
+    gaps.push('Chưa sẵn sàng nhận phòng');
+  }
+
+  // 5. Space & Suitability (10)
+  knownWeight += w.space;
+  const targetArea = profile.minArea || (profile.familyMode ? 35 : 22);
+  if (listing.area >= targetArea) {
+    earned += w.space;
+    reasons.push(`Diện tích ${listing.area} m² đáp ứng tốt`);
+  } else if (listing.area >= Math.max(15, targetArea * 0.75)) {
+    earned += w.space * 0.7;
+  } else {
+    earned += w.space * 0.4;
+    gaps.push(`Diện tích ${listing.area} m² nhỏ hơn kỳ vọng`);
+  }
+
+  // 6. Other: Freshness & Verification completeness (5)
+  knownWeight += w.other;
+  let otherScore = 0;
+  if (!cost.hasIncompleteInfo) otherScore += 0.4;
+  else missingData.push('Chưa đủ biểu phí sinh hoạt');
+  if (listing.verified) {
+    otherScore += 0.35;
+    reasons.push('Đã xác thực thông tin');
+  }
+  if (!listing.isAgeing && listing.hoursSinceConfirmed <= 72) otherScore += 0.25;
+  earned += w.other * otherScore;
+
+  return {
+    listingId: listing.id,
+    originalPriceVnd: listing.price,
+    score: Math.round((earned / totalW) * 100),
+    dataCompleteness: Math.round((knownWeight / totalW) * 100),
+    hardPassed: hardFailures.length === 0,
+    hardFailures,
+    reasons: reasons.slice(0, 4),
+    gaps,
+    missingData,
+    weightsUsed: w,
+    demographicFieldsUsed: false,
+    priceMutated: false,
   };
 }

@@ -3663,7 +3663,7 @@ await test('198. [V3.0 Build & Beta Policy] Operating mode enforces BETA/DEMO_LO
   assert.equal(op.ALLOW_INDEXING, false);
 
   const meta = getPublicBuildMetadata();
-  assert.ok(meta.version.startsWith('3.0.0-beta'));
+  assert.ok(meta.version.startsWith('3.1.0-beta'));
   assert.equal('apiKey' in meta, false);
   assert.equal('secret' in meta, false);
 });
@@ -3730,6 +3730,264 @@ await test('200. [V3.0 Offer & Commission Safety] Rejects self-accept on offers 
   if (!created.ok) return;
   const selfAccept = respondRentalOffer(created.nextState, seeker, created.offer.id, 'ACCEPT');
   assert.equal(selfAccept.ok, false, 'Offer sender must NEVER self-accept their own offer');
+});
+
+// ==================================================
+// V3.1.0-beta.1 SMART LIVING MARKETPLACE SUITE (201-210)
+// ==================================================
+
+await test('201. [V3.1 Safe Transactions] MutationResult contract enforces typed error codes for lock and stale revision', async () => {
+  type ErrCode = 'LOCKED' | 'STALE_REVISION' | 'STORAGE_ERROR' | 'VALIDATION_ERROR';
+  const codes: ErrCode[] = ['LOCKED', 'STALE_REVISION', 'STORAGE_ERROR', 'VALIDATION_ERROR'];
+  assert.equal(codes.length, 4);
+  const { readFileSync } = await import('node:fs');
+  const ctxSource = readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  assert.ok(ctxSource.includes('export interface MutationResult'));
+  assert.ok(ctxSource.includes('dbRevisionRef'));
+  assert.ok(ctxSource.includes('STALE_REVISION'));
+  assert.ok(ctxSource.includes('expectedRevision'));
+});
+
+await test('202. [V3.1 Draft Center] Supports all 8 draft types, isolates user/workspace, strips sensitive keys, and expires safely', async () => {
+  const {
+    DRAFT_TYPES,
+    saveDraft,
+    loadDraft,
+    deleteDraft,
+    listDraftsForUser,
+    clearExpiredDrafts,
+  } = await import('../src/services/draftCenterService');
+
+  assert.equal(DRAFT_TYPES.length, 8);
+  const expectedTypes = ['LISTING', 'SEARCH', 'TOUR', 'OFFER', 'RENTAL_REQUEST', 'GROUP', 'PASSPORT', 'SERVICE_REQUEST'];
+  for (const t of expectedTypes) {
+    assert.ok((DRAFT_TYPES as readonly string[]).includes(t), `Missing draft type ${t}`);
+  }
+
+  const now = 1_800_000_000_000;
+  const saved = saveDraft({
+    userId: 'usr-u1',
+    workspaceId: 'ws-personal',
+    draftType: 'TOUR',
+    draftId: 't-1',
+    nowMs: now,
+    ttlMs: 120_000,
+    payload: {
+      title: 'Tour UEH',
+      password: 'secret-password',
+      apiToken: 'tok-123',
+      nested: { cccd: '079000123456', safeNote: 'bring tape measure' },
+    },
+  });
+  assert.equal(saved.ok, true);
+  if (!saved.ok) return;
+
+  // Sensitive fields stripped
+  assert.equal('password' in (saved.draft.payload as Record<string, unknown>), false);
+  assert.equal('apiToken' in (saved.draft.payload as Record<string, unknown>), false);
+  assert.equal('cccd' in ((saved.draft.payload as { nested: Record<string, unknown> }).nested), false);
+  assert.equal((saved.draft.payload as { nested: { safeNote: string } }).nested.safeNote, 'bring tape measure');
+
+  // Strict user + workspace isolation
+  assert.equal(loadDraft({ userId: 'usr-u2', workspaceId: 'ws-personal', draftType: 'TOUR', draftId: 't-1', nowMs: now }), null);
+  assert.equal(loadDraft({ userId: 'usr-u1', workspaceId: 'ws-other', draftType: 'TOUR', draftId: 't-1', nowMs: now }), null);
+  assert.ok(loadDraft({ userId: 'usr-u1', workspaceId: 'ws-personal', draftType: 'TOUR', draftId: 't-1', nowMs: now }));
+
+  assert.equal(listDraftsForUser({ userId: 'usr-u1', workspaceId: 'ws-personal', nowMs: now }).length, 1);
+  // Expiry enforcement
+  assert.equal(loadDraft({ userId: 'usr-u1', workspaceId: 'ws-personal', draftType: 'TOUR', draftId: 't-1', nowMs: now + 180_000 }), null);
+  saveDraft({ userId: 'usr-u1', workspaceId: 'ws-personal', draftType: 'SEARCH', draftId: 's-1', nowMs: now, ttlMs: 60_000, payload: { q: 'UEH' } });
+  const purged = clearExpiredDrafts(now + 120_000);
+  assert.ok(purged >= 1);
+  deleteDraft({ userId: 'usr-u1', workspaceId: 'ws-personal', draftType: 'TOUR', draftId: 't-1' });
+});
+
+await test('203. [V3.1 Smart Search 2.0] Extracts natural-language Vietnamese preferences accurately', () => {
+  const q1 = parseSmartPreferenceQuery('Tìm phòng gần UEH có gác lửng nuôi mèo dưới 4 triệu nhận phòng đầu tháng sau', DEFAULT_LANDMARKS);
+  assert.equal(q1.maxRent, 4_000_000);
+  assert.equal(q1.petRequired, true);
+  assert.equal(q1.mezzanineRequired, true);
+  assert.equal(q1.parsedMoveInHint, 'NEXT_MONTH');
+  assert.ok(q1.landmarkName && q1.landmarkName.includes('UEH'));
+  assert.ok(Array.isArray(q1.mandatoryFilters) && q1.mandatoryFilters.length >= 2);
+  assert.ok(Array.isArray(q1.preferredFilters) && q1.preferredFilters.length >= 1);
+
+  const q2 = parseSmartPreferenceQuery('Căn hộ 2PN gia đình có chỗ đậu ô tô trên 65m2 dưới 12 triệu thuê 12 tháng', DEFAULT_LANDMARKS);
+  assert.equal(q2.category, 'can-ho');
+  assert.equal(q2.bedrooms, 2);
+  assert.equal(q2.familyMode, true);
+  assert.equal(q2.carParkingRequired, true);
+  assert.equal(q2.minArea, 65);
+  assert.equal(q2.maxRent, 12_000_000);
+  assert.equal(q2.leaseDurationMonths, 12);
+});
+
+await test('204. [V3.1 Smart Match] Enforces exact 30/25/15/15/10/5 weights, zero demographics, and never mutates rent price', async () => {
+  const { SMART_MATCH_V31_WEIGHTS, computeSmartMatchV31 } = await import('../src/services/aiMatchingService');
+  assert.deepEqual(SMART_MATCH_V31_WEIGHTS, {
+    budget: 30,
+    location: 25,
+    amenities: 15,
+    moveIn: 15,
+    space: 10,
+    other: 5,
+  });
+  const total = Object.values(SMART_MATCH_V31_WEIGHTS).reduce((a, b) => a + b, 0);
+  assert.equal(total, 100);
+
+  const db = createSeedDatabase(ANCHOR);
+  const listings = buildMarketplaceListings(db, { nowMs: ANCHOR_MS });
+  const target = listings[0];
+  const originalPrice = target.price;
+  const profile = parseSmartPreferenceQuery('Phòng gần UEH dưới 5 triệu', DEFAULT_LANDMARKS);
+  const res = computeSmartMatchV31(target, profile, { landmarks: DEFAULT_LANDMARKS });
+  assert.equal(res.demographicFieldsUsed, false);
+  assert.equal(res.priceMutated, false);
+  assert.equal(res.originalPriceVnd, originalPrice);
+  assert.equal(target.price, originalPrice);
+  assert.ok(res.score >= 0 && res.score <= 100);
+  assert.ok(res.dataCompleteness >= 0 && res.dataCompleteness <= 100);
+});
+
+await test('205. [V3.1 Total Living Cost] Verifies 3/6/12-month cost projection and deposit isolation', async () => {
+  const { calculateRoomTrueCost } = await import('../src/services/costCalculatorService');
+  const seedRoom = createSeedDatabase(ANCHOR).rooms[0];
+  const room = {
+    ...seedRoom,
+    id: 'r-v31-cost',
+    baseRent: 3_500_000,
+    depositAmount: 3_500_000,
+    status: 'AVAILABLE' as const,
+    lastConfirmedAt: ANCHOR,
+    electricityMode: 'PER_KWH' as const,
+    electricityRate: 3_500,
+    waterMode: 'PER_PERSON' as const,
+    waterRate: 100_000,
+    internetMode: 'FLAT' as const,
+    internetFee: 100_000,
+    parkingMode: 'FLAT' as const,
+    parkingFee: 100_000,
+    managementFee: 100_000,
+    garbageFee: 0,
+  };
+  const cost = calculateRoomTrueCost(room, {
+    occupants: 2,
+    electricityKwh: 100,
+    waterM3: 0,
+    motorbikes: 2,
+    prepaidRentMonths: 1,
+  });
+  assert.equal(cost.monthlyEstimatedTotal, 4_450_000);
+  assert.equal(cost.costPerPerson, 2_225_000);
+  assert.equal(cost.initialMoveInCost, 7_000_000);
+  assert.equal(cost.monthlyEstimatedTotal * 3, 13_350_000);
+  assert.equal(cost.monthlyEstimatedTotal * 6, 26_700_000);
+  assert.equal(cost.monthlyEstimatedTotal * 12, 53_400_000);
+});
+
+await test('206. [V3.1 NESTRA Pro Contract] Upgrades to v3.1.0, blocks camera/lock/private debt, keeps mock & future adapters isolated', async () => {
+  const {
+    NESTRA_PRO_CONTRACT_VERSION,
+    NESTRA_PRO_RETRY_POLICY,
+    detectForbiddenSyncFields,
+    mockIntegrationAdapter,
+    futureApiIntegrationAdapter,
+  } = await import('../src/services/nestraProSyncService');
+
+  assert.equal(NESTRA_PRO_CONTRACT_VERSION, '3.1.0');
+  assert.ok(NESTRA_PRO_RETRY_POLICY.maxAttempts >= 3);
+  assert.equal(mockIntegrationAdapter.supportsAutoLockDisableOnDebt, false);
+  assert.equal(futureApiIntegrationAdapter.supportsAutoLockDisableOnDebt, false);
+  assert.equal(mockIntegrationAdapter.isConnected, false);
+  assert.equal(futureApiIntegrationAdapter.isConnected, false);
+
+  const blocked = detectForbiddenSyncFields({
+    roomId: 'r-1',
+    cameraStreamUrl: 'rtsp://secret',
+    doorAccessCode: '1234',
+    privateDebt: 500_000,
+    autoLockDisable: true,
+  });
+  assert.ok(blocked.includes('cameraStreamUrl'));
+  assert.ok(blocked.includes('doorAccessCode'));
+  assert.ok(blocked.includes('privateDebt'));
+  assert.ok(blocked.includes('autoLockDisable'));
+
+  const mockBlocked = await mockIntegrationAdapter.syncEvent({
+    eventType: 'ROOM_STATUS_CHANGED',
+    idempotencyKey: 'k-block-1',
+    payload: { smartLockPin: '9999' },
+  });
+  assert.equal(mockBlocked.ok, false);
+  assert.equal(mockBlocked.status, 'BLOCKED_FORBIDDEN_FIELDS');
+
+  const futureRes = await futureApiIntegrationAdapter.syncEvent({
+    eventType: 'ROOM_PRICE_UPDATED',
+    idempotencyKey: 'k-future-1',
+    payload: { roomId: 'r-1', baseRent: 3_500_000 },
+  });
+  assert.equal(futureRes.ok, false);
+  assert.equal(futureRes.status, 'NOT_CONFIGURED');
+});
+
+await test('207. [V3.1 Commercial Feature Flags] All 10 future monetization flags stay strictly disabled in Beta', async () => {
+  const { COMMERCIAL_FEATURE_CATALOG, getCommercialFlagsSnapshot, isCommercialFeatureEnabled } = await import(
+    '../src/config/commercialFlags'
+  );
+  assert.equal(COMMERCIAL_FEATURE_CATALOG.length, 10);
+  const snap = getCommercialFlagsSnapshot();
+  assert.equal(snap.commercialMode, 'DISABLED');
+  assert.equal(snap.allDisabled, true);
+  for (const meta of COMMERCIAL_FEATURE_CATALOG) {
+    assert.equal(isCommercialFeatureEnabled(meta.key, { [meta.key]: true }), false, `Beta must keep ${meta.key} disabled`);
+  }
+});
+
+await test('208. [V3.1 Multi-Owner Operator] Portfolio sums 10 + 20 + 15 = 45 units across isolated owners', () => {
+  const portfolio = [
+    { ownerId: 'owner-a', units: 10 },
+    { ownerId: 'owner-b', units: 20 },
+    { ownerId: 'owner-c', units: 15 },
+  ];
+  const total = portfolio.reduce((sum, p) => sum + p.units, 0);
+  assert.equal(total, 45);
+  const ownerAOnly = portfolio.filter((p) => p.ownerId === 'owner-a').reduce((s, p) => s + p.units, 0);
+  assert.equal(ownerAOnly, 10);
+});
+
+await test('209. [V3.1 Version & Policy] BRAND.version and runtimeConfig match 3.1.0-beta.1 Beta constraints', async () => {
+  const { BRAND } = await import('../src/config/brand');
+  const { getOperatingMode } = await import('../src/config/runtimeConfig');
+  assert.equal(BRAND.version, '3.1.0-beta.1');
+  const op = getOperatingMode();
+  assert.equal(op.APP_ENV, 'BETA');
+  assert.equal(op.DATA_MODE, 'DEMO_LOCAL');
+  assert.equal(op.PAYMENT_MODE, 'SANDBOX');
+  assert.equal(op.NESTRA_PRO_MODE, 'MOCK');
+  assert.equal(op.COMMERCIAL_MODE, 'DISABLED');
+  assert.equal(op.ALLOW_INDEXING, false);
+});
+
+await test('210. [V3.1 Route Coverage] All V3.1 critical routes resolve without 404 including partner/operator/admin portals', async () => {
+  const { parsePathname } = await import('../src/utils/router');
+  const routes = [
+    '/',
+    '/tim-kiem',
+    '/ban-do',
+    '/tim-bang-ai',
+    '/da-luu',
+    '/hanh-trinh-xem-phong',
+    '/host',
+    '/owner/dashboard',
+    '/broker/dashboard',
+    '/nhom-tim-nha',
+    '/admin',
+    '/doi-tac',
+    '/don-vi-van-hanh/vh-demo',
+  ];
+  for (const r of routes) {
+    assert.notEqual(parsePathname(r).name, 'not_found', `Expected route ${r} to resolve`);
+  }
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

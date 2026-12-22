@@ -1,9 +1,9 @@
-/* NESTRA Service Worker V3.0.0-beta.1 — Safe static caching only.
+/* NESTRA Service Worker V3.1.0-beta.1 — Safe static caching only.
  * NEVER caches /api/*, account records, contracts, invoices, or external map tiles.
  * Only cleans caches owned by NESTRA ('nestra-' prefix).
  */
 const CACHE_PREFIX = 'nestra-static-';
-const CACHE_VERSION = 'v3.0.0-beta.1';
+const CACHE_VERSION = 'v3.1.0-beta.1';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 const SHELL_ASSETS = [

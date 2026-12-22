@@ -1,0 +1,26 @@
+# NESTRA Pro Integration Contract — v3.1.0
+
+**Status:** `MOCK` (Chưa kết nối Production)  
+**Source Service:** `src/services/nestraProSyncService.ts`  
+**Contract Version:** `3.1.0`  
+**Related Repo (Read-Only Reference):** `NESTRA-Pro` (không bị chỉnh sửa)
+
+## 1. Kiến trúc ranh giới dữ liệu (Source of Truth)
+
+| Miền dữ liệu | Nguồn gốc chính (Source of Truth) | Hướng đồng bộ dự kiến |
+| --- | --- | --- |
+| Tòa nhà / Phòng trống / Biểu phí công khai | `NESTRA_PRO` (khi kết nối) hoặc `NESTRA_MARKETPLACE` (chế độ độc lập) | `PULL` / `EVENT` |
+| Tin đăng / Hình ảnh công khai / Yêu thích / So sánh | `NESTRA_MARKETPLACE` | Nội bộ Marketplace |
+| Lead đặt lịch / Đề xuất thuê (có đồng ý của khách) | `NESTRA_MARKETPLACE` → `NESTRA_PRO` | `PUSH` (cần consent) |
+| Hợp đồng riêng tư / Công nợ chi tiết / Khóa thông minh / Camera | **KHÔNG ĐƯỢC ĐỒNG BỘ** | **BỊ CHẶN** |
+
+## 2. Trường dữ liệu bị cấm tuyệt đối (`FORBIDDEN_NESTRA_PRO_SYNC_FIELDS`)
+
+`cccd`, `idNumber`, `idNumberMasked`, `privateContractPdf`, `privateDebt`, `debtLedger`, `smartLockPin`, `doorAccessCode`, `accessToken`, `fingerprintHash`, `cameraStreamUrl`, `cctvUrl`, `biometricData`, `autoLockDisable`.
+
+## 3. Adapters & Retry Policy
+
+- `mockIntegrationAdapter`: Chạy cục bộ trong bản Beta, chặn trường cấm, trả `SUCCESS_MOCK`.
+- `futureApiIntegrationAdapter`: Khung giao tiếp tương lai, luôn trả `NOT_CONFIGURED` ở chế độ Beta.
+- `supportsAutoLockDisableOnDebt: false` (Cấm tự động khóa cửa khi chậm thanh toán).
+- `NESTRA_PRO_RETRY_POLICY`: `maxAttempts: 4`, `baseDelayMs: 500`, `backoffMultiplier: 2`, `maxDelayMs: 15_000`.

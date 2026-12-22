@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Route,
   Plus,
@@ -31,6 +31,16 @@ import { getLocalizedListingTitle } from '../i18n/content';
 import { getVietnamDateString } from '../utils/vietnamTime';
 import { ListingPickerModal, type ResolvedTourPick } from './ListingPickerModal';
 import type { TourItineraryStopV23 } from '../types/v29';
+import { deleteDraft, loadDraft, saveDraft } from '../services/draftCenterService';
+
+interface TourCreateDraftPayload {
+  title: string;
+  tourDate: string;
+  startTime: string;
+  endTime: string;
+  travelMode: TravelMode;
+  pickedSelections: ResolvedTourPick[];
+}
 
 const CHECKLIST_EN: Record<string, string> = {
   'check-1': 'Water pressure & drainage speed',
@@ -68,7 +78,7 @@ const STOP_STATUS_STYLE: Record<string, string> = {
  * private notes, RFC 5545 .ics export, and unbounded searchable ListingPickerModal.
  */
 export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string; isLegacyAlias?: boolean }) {
-  const { db, currentUser, currentUserTourPlan, setTourChecklistStatus, commitDbState, showToast } = useAppStore();
+  const { db, currentUser, activeWorkspace, currentUserTourPlan, setTourChecklistStatus, commitDbState, showToast } = useAppStore();
   const { lang, tr } = useLanguage();
 
   const itineraries = useMemo(() => {
@@ -91,6 +101,62 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
   const [endTime, setEndTime] = useState('17:00');
   const [travelMode, setTravelMode] = useState<TravelMode>('MOTORBIKE');
   const [pickedSelections, setPickedSelections] = useState<ResolvedTourPick[]>([]);
+  const [pendingDraft, setPendingDraft] = useState<TourCreateDraftPayload | null>(null);
+
+  // Load any saved draft scoped to currentUser + activeWorkspace on mount / switch
+  useEffect(() => {
+    const existing = loadDraft<TourCreateDraftPayload>({
+      userId: currentUser.id,
+      workspaceId: activeWorkspace.id,
+      draftType: 'TOUR',
+      draftId: 'create-itinerary',
+    });
+    if (existing?.payload && (existing.payload.title || existing.payload.pickedSelections?.length > 0)) {
+      setPendingDraft(existing.payload);
+    } else {
+      setPendingDraft(null);
+    }
+  }, [currentUser.id, activeWorkspace.id]);
+
+  // Debounced auto-save while create modal has unsaved content
+  useEffect(() => {
+    if (!showCreate) return;
+    if (!title.trim() && pickedSelections.length === 0) return;
+    const timer = window.setTimeout(() => {
+      saveDraft<TourCreateDraftPayload>({
+        userId: currentUser.id,
+        workspaceId: activeWorkspace.id,
+        draftType: 'TOUR',
+        draftId: 'create-itinerary',
+        payload: { title, tourDate, startTime, endTime, travelMode, pickedSelections },
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [showCreate, title, tourDate, startTime, endTime, travelMode, pickedSelections, currentUser.id, activeWorkspace.id]);
+
+  const handleRestoreDraft = () => {
+    if (!pendingDraft) return;
+    setTitle(pendingDraft.title || '');
+    if (pendingDraft.tourDate) setTourDate(pendingDraft.tourDate);
+    if (pendingDraft.startTime) setStartTime(pendingDraft.startTime);
+    if (pendingDraft.endTime) setEndTime(pendingDraft.endTime);
+    if (pendingDraft.travelMode) setTravelMode(pendingDraft.travelMode);
+    setPickedSelections(Array.isArray(pendingDraft.pickedSelections) ? pendingDraft.pickedSelections : []);
+    setPendingDraft(null);
+    setShowCreate(true);
+    showToast(tr('Đã khôi phục bản nháp hành trình.', 'Tour draft restored.'));
+  };
+
+  const handleDiscardDraft = () => {
+    deleteDraft({
+      userId: currentUser.id,
+      workspaceId: activeWorkspace.id,
+      draftType: 'TOUR',
+      draftId: 'create-itinerary',
+    });
+    setPendingDraft(null);
+    showToast(tr('Đã xóa bản nháp hành trình.', 'Tour draft discarded.'), 'info');
+  };
 
   const updateTour = (nextTour: NonNullable<typeof activeTour>, msg?: string) => {
     commitDbState(
@@ -136,7 +202,15 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
       showToast(res.error, 'info');
       return;
     }
-    commitDbState(res.nextState, tr('Đã tạo hành trình xem phòng.', 'Tour itinerary created.'));
+    const tx = commitDbState(res.nextState, tr('Đã tạo hành trình xem phòng.', 'Tour itinerary created.'));
+    if (!tx.ok) return;
+    deleteDraft({
+      userId: currentUser.id,
+      workspaceId: activeWorkspace.id,
+      draftType: 'TOUR',
+      draftId: 'create-itinerary',
+    });
+    setPendingDraft(null);
     setSelectedId(res.itinerary.id);
     setShowCreate(false);
     setPickedSelections([]);
@@ -220,6 +294,37 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
           )}
         </div>
       </div>
+
+      {/* Draft Restore Banner (Universal Draft Center V3.1) */}
+      {pendingDraft && !showCreate && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00A982]/30 bg-[#E5F8F2] px-4 py-3 text-xs text-[#102A43]">
+          <div className="flex items-center gap-2 font-medium">
+            <Info className="h-4 w-4 shrink-0 text-[#007F64]" />
+            <span>
+              {tr(
+                `Bạn có bản nháp hành trình chưa lưu (${pendingDraft.pickedSelections.length} điểm dừng${pendingDraft.title ? ` · "${pendingDraft.title}"` : ''}).`,
+                `You have an unsaved tour draft (${pendingDraft.pickedSelections.length} stops${pendingDraft.title ? ` · "${pendingDraft.title}"` : ''}).`
+              )}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRestoreDraft}
+              className="rounded-lg bg-[#00A982] px-3 py-1.5 font-bold text-white cursor-pointer"
+            >
+              {tr('Khôi phục nháp', 'Restore draft')}
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 cursor-pointer"
+            >
+              {tr('Xóa nháp', 'Discard')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Tour Selector */}
       <div className="flex flex-wrap gap-2">

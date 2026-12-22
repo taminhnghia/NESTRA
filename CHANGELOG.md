@@ -1,5 +1,16 @@
 # CHANGELOG.md
 
+## [3.2.0-rc (dev)] — 2026-12-22 (`CONNECTED BETA & MARKETPLACE INTELLIGENCE` — package version kept at `3.1.0-beta.1`)
+### Added & Hardened
+- **CI Root-Cause Fix (BATCH 01)**: Added `@playwright/test` to `devDependencies` (updated `package.json` & `bun.lock`). Documented `npm install` lockfile sync needed for `npm ci` in `CI_FAILURE_ANALYSIS.md`.
+- **Security & NESTRA Pro Bridge 2.0 (BATCH 03 & 17)**: Upgraded `nestraProSyncService.ts` to contract `3.2.0` with strict event-specific allowlist schemas (`EVENT_PAYLOAD_ALLOWLIST`), recursive nested object/array sensitive field blocking, size (`32 KB`) & depth (`6`) limits, safe error messages without echoing values, outbox retry/dead-letter simulation, and strict `MOCK_SUCCESS` vs `SYNCED` separation.
+- **Draft Center 2.0 (BATCH 04)**: Fixed stale memory fallback reads when `localStorage` returns `null`, added explicit `PERSISTED` / `SESSION_ONLY` / `FAILED` statuses, strict ISO date validation, per-type allowlists for all 8 draft types, and targeted sensitive key filtering preserving benign `mapPin`.
+- **Transaction Engine 2.0 (BATCH 05)**: Extended `MutationResult` in `AppStoreContext.tsx` with `status`, honest `persisted: false` on queued commits, `CONFLICT`, and `UNAUTHORIZED` error codes.
+- **Universal Rental Journey & Command Center (BATCH 07 & 08)**: Added `buildUniversalRentalJourneys` and integrated Draft Center 2.0 panel (with `SESSION_ONLY` warning and delete controls) into `/hanh-trinh-thue` (`RentalJourneyPage.tsx`).
+- **Rental Cost Intelligence (BATCH 10)**: Added `computeStandardTermMatrix` (1/3/6/12/full-term) and remainder-safe 5-mode `splitRentalCostCustom` strictly separating refundable deposit from recurring consumption.
+- **Connected Beta Foundation & Growth Funnel (BATCH 16 & 18)**: Added `src/services/connectedBetaConfig.ts` (strictly separates `DEMO_LOCAL` vs `CONNECTED_BETA`, blocks `VITE_*` secrets, never silently falls back) and `GROWTH_FUNNEL_EVENTS` + PII-free `buildSafeShareUrl`.
+- **Tests & Docs**: Expanded automated tests to **`220 / 220 PASS`**; entry bundle **`408.39 kB` (gzip `107.07 kB`)**; added `CI_FAILURE_ANALYSIS.md`, `FEATURE_COMPLETION_MATRIX.md`, `DATA_PRIVACY_TEST_REPORT.md`, `CONNECTED_BETA_SETUP.md`, `RENTAL_JOURNEY_MATRIX.md`, and `V32_RELEASE_CHECKLIST.md`.
+
 ## [3.1.0-beta.1] — 2026-12-22 (`SMART LIVING MARKETPLACE`)
 ### Added & Upgraded
 - **Safe Data Transactions (`AppStoreContext.tsx`)**: Added exported `MutationResult` (`LOCKED`, `STALE_REVISION`, `STORAGE_ERROR`, `VALIDATION_ERROR`), monotonic `dbRevisionRef`, stale-revision guard, and cross-tab `storage` event listener for demo user sync without overwriting newer local state.

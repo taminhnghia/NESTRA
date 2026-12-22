@@ -128,3 +128,42 @@ export function computeListingAnalyticsSummary(
     hasDemoData: events.some((e) => e.isDemo) || (state.conversations || []).some((c) => c.isDemo),
   };
 }
+
+// ==================================================
+// MARKETPLACE GROWTH FUNNEL (V3.2 — BATCH 18)
+// Strictly real event catalog & PII-free share URL builder.
+// Zero random numbers, zero auto SMS/email sends.
+// ==================================================
+export const GROWTH_FUNNEL_EVENTS = [
+  'SEARCH_STARTED',
+  'SEARCH_COMPLETED',
+  'LISTING_VIEWED',
+  'LISTING_SAVED',
+  'ROOM_SELECTED',
+  'COMPARISON_CREATED',
+  'CONTACT_STARTED',
+  'VIEWING_REQUESTED',
+  'OFFER_SUBMITTED',
+  'APPLICATION_SUBMITTED',
+  'MOVE_IN_REQUESTED',
+] as const;
+
+export type GrowthFunnelEventName = (typeof GROWTH_FUNNEL_EVENTS)[number];
+
+export function buildSafeShareUrl(input: {
+  origin: string;
+  path: string;
+  referralCode?: string;
+}): string {
+  const safeOrigin = input.origin.replace(/\/+$/, '');
+  const cleanPath = input.path.startsWith('/') ? input.path : `/${input.path}`;
+  const url = new URL(`${safeOrigin}${cleanPath}`);
+  // Strip any sensitive location or auth params if accidentally included
+  for (const key of ['lat', 'lng', 'latitude', 'longitude', 'token', 'password', 'secret', 'cccd']) {
+    url.searchParams.delete(key);
+  }
+  if (input.referralCode && /^[a-zA-Z0-9_-]{3,32}$/.test(input.referralCode.trim())) {
+    url.searchParams.set('ref', input.referralCode.trim());
+  }
+  return url.toString();
+}

@@ -9,10 +9,10 @@
 | Command | Result | Details |
 |---------|--------|---------|
 | `npm run lint` | **PASS** | `tsc --noEmit` — **0 errors** |
-| `npm test` | **PASS** | **`210 / 210` business rules tests PASSED** |
-| `npm run build` | **PASS** | `1832 modules`, built in **`1.96s`**, entry chunk `dist/assets/index-BkOPS-X1.js` = **`408.10 kB`** (gzip **`106.99 kB`**) — reduced from `494.60 kB` (-86.50 kB / -17.5%) |
-| `npx tsx scripts/benchmark.ts` | **PASS** | 500: `0.08 ms` · 2,000: `0.12 ms` · 10,000: `1.25 ms` |
-| Browser E2E (`tests/e2e/flows-a-to-f.spec.ts`) | **BLOCKED** | No Playwright/Chromium binary installed in container (`no-browser-cli`); GitHub Actions CI workflow ready in `.github/workflows/ci.yml` |
+| `npm test` | **PASS** | **`220 / 220` business rules tests PASSED** |
+| `npm run build` | **PASS** | `1832 modules`, built in **`1.81s`**, entry chunk `dist/assets/index-BzXgeq-U.js` = **`408.39 kB`** (gzip **`107.07 kB`**) — well below `450 kB` target |
+| `bun audit` | **INFO** | 1 moderate transitive dev-only advisory (`esbuild <=0.24.2` inside `drizzle-kit`), zero runtime critical/high findings |
+| Browser E2E (`tests/e2e/flows-a-to-f.spec.ts`) | **BLOCKED** | No Chromium binary in container; `@playwright/test` added to `devDependencies` |
 
 ## New V3.1.0-beta.1 Regression Tests (#201–#210)
 - **#201** `[V3.1 Safe Transactions]`: `MutationResult` typed errors (`LOCKED`, `STALE_REVISION`, `STORAGE_ERROR`, `VALIDATION_ERROR`) & `dbRevisionRef` guard.

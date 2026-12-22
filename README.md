@@ -8,20 +8,21 @@ NESTRA is a bilingual (VI/EN) Smart Rental Marketplace & Living Ecosystem built 
 ```bash
 npm run dev       # Local development server (port 3000)
 npm run lint      # TypeScript check (tsc --noEmit) — 0 errors
-npm test          # 210 automated business rule tests
+npm test          # 220 automated business rule tests
 npm run test:e2e  # Playwright E2E Flows A–F (requires Chromium binary)
-npm run build     # Production build -> dist/ (entry 408.10 kB, gzip 106.99 kB)
+npm run build     # Production build -> dist/ (entry 408.39 kB, gzip 107.07 kB)
 ```
 
-## Key Release Docs (`3.1.0-beta.1`)
-- `V31_RELEASE_CHECKLIST.md` — release acceptance gates & honest status flags
-- `NESTRA_PRO_INTEGRATION_CONTRACT.md` — v3.1.0 decoupled integration contract (`MOCK`)
-- `COMMERCIAL_FEATURE_FLAGS.md` — 10 future monetization flags (all `false` in Beta)
-- `DATA_OWNERSHIP_MATRIX.md` — data ownership & isolation rules
-- `TEST_REPORT.md` — automated test & benchmark report (210/210 PASS)
-- `BROWSER_TEST_REPORT.md` — Playwright E2E suite status (`BLOCKED` in container without Chromium)
+## Key Release Docs (`3.1.0-beta.1` / `V3.2 RC`)
+- `V32_RELEASE_CHECKLIST.md` — honest release gate & status flags
+- `CI_FAILURE_ANALYSIS.md` — root cause of CI failure & fix steps
+- `FEATURE_COMPLETION_MATRIX.md` — honest feature audit matrix
+- `DATA_PRIVACY_TEST_REPORT.md` — recursive allowlist & privacy verification
+- `CONNECTED_BETA_SETUP.md` — `DEMO_LOCAL` vs `CONNECTED_BETA` contract
+- `RENTAL_JOURNEY_MATRIX.md` — Universal Rental Journey & mutation audit
+- `NESTRA_PRO_INTEGRATION_CONTRACT.md` — Bridge 2.0 (`v3.2.0` `MOCK_SUCCESS`)
+- `TEST_REPORT.md` & `BROWSER_TEST_REPORT.md` — unit (`220/220`) & E2E status (`BLOCKED`)
 - `CHANGELOG.md` — release history
-- `ROUTE_COVERAGE.md`, `ROLE_PERMISSION_MATRIX.md`, `BETA_LIMITATIONS.md`, `VERCEL_BETA_CHECKLIST.md`, `KNOWN_ISSUES.md`
 
 ## Operating Policy (Beta)
 - `APP_ENV = BETA`

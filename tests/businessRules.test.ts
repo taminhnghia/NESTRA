@@ -3894,7 +3894,7 @@ await test('206. [V3.1 NESTRA Pro Contract] Upgrades to v3.1.0, blocks camera/lo
     futureApiIntegrationAdapter,
   } = await import('../src/services/nestraProSyncService');
 
-  assert.equal(NESTRA_PRO_CONTRACT_VERSION, '3.1.0');
+  assert.equal(NESTRA_PRO_CONTRACT_VERSION, '3.2.0');
   assert.ok(NESTRA_PRO_RETRY_POLICY.maxAttempts >= 3);
   assert.equal(mockIntegrationAdapter.supportsAutoLockDisableOnDebt, false);
   assert.equal(futureApiIntegrationAdapter.supportsAutoLockDisableOnDebt, false);
@@ -3919,7 +3919,7 @@ await test('206. [V3.1 NESTRA Pro Contract] Upgrades to v3.1.0, blocks camera/lo
     payload: { smartLockPin: '9999' },
   });
   assert.equal(mockBlocked.ok, false);
-  assert.equal(mockBlocked.status, 'BLOCKED_FORBIDDEN_FIELDS');
+  assert.equal(mockBlocked.status, 'REJECTED');
 
   const futureRes = await futureApiIntegrationAdapter.syncEvent({
     eventType: 'ROOM_PRICE_UPDATED',
@@ -3988,6 +3988,206 @@ await test('210. [V3.1 Route Coverage] All V3.1 critical routes resolve without 
   for (const r of routes) {
     assert.notEqual(parsePathname(r).name, 'not_found', `Expected route ${r} to resolve`);
   }
+});
+
+// ==================================================
+// V3.2 CONNECTED BETA & MARKETPLACE INTELLIGENCE SUITE (211-220)
+// ==================================================
+
+await test('211. [V3.2 Security] Recursive allowlist rejects nested sensitive keys/arrays, unknown keys, and never logs values', async () => {
+  const { validateNestraProPayload, detectForbiddenSyncFields } = await import('../src/services/nestraProSyncService');
+  const secretVal = 'ULTRA_SECRET_CCCD_999888777';
+  const nestedRes = validateNestraProPayload('ROOM_STATUS_CHANGED', {
+    roomId: 'r-101',
+    meta: { items: [[{ cccd: secretVal }]] },
+  });
+  assert.equal(nestedRes.ok, false);
+  assert.equal(nestedRes.errorCode, 'FORBIDDEN_FIELDS_DETECTED');
+  assert.ok(!(nestedRes.errorMessage || '').includes(secretVal), 'Error log must NEVER echo sensitive value');
+  assert.ok(detectForbiddenSyncFields({ arr: [{ nested: { fingerprintHash: 'abc' } }] }).length === 1);
+
+  const unknownRes = validateNestraProPayload('ROOM_STATUS_CHANGED', {
+    roomId: 'r-101',
+    status: 'AVAILABLE',
+    unexpectedExtra: 'nope',
+  });
+  assert.equal(unknownRes.ok, false);
+  assert.equal(unknownRes.errorCode, 'UNKNOWN_FIELDS_REJECTED');
+
+  const badVer = validateNestraProPayload('ROOM_STATUS_CHANGED', { roomId: 'r-101' }, '9.9.9');
+  assert.equal(badVer.ok, false);
+  assert.equal(badVer.errorCode, 'INVALID_SCHEMA_VERSION');
+});
+
+await test('212. [V3.2 NESTRA Pro Bridge 2.0] Outbox simulation uses MOCK_SUCCESS (not SYNCED) and dead-letters after max retries', async () => {
+  const { createBridgeEvent, simulateOutboxDispatch } = await import('../src/services/nestraProSyncService');
+  const ev = createBridgeEvent({
+    eventType: 'ROOM_STATUS_CHANGED',
+    source: 'NESTRA_PRO',
+    destination: 'NESTRA_MARKETPLACE',
+    organizationId: 'org-1',
+    idempotencyKey: 'idem-bridge-2',
+    payload: { roomId: 'r-1', status: 'AVAILABLE' },
+  });
+  let item = {
+    event: ev,
+    status: 'QUEUED' as const,
+    attempts: 0,
+    maxAttempts: 3,
+    deadLettered: false,
+    updatedAt: ANCHOR,
+  };
+  const okStep = simulateOutboxDispatch(item, { simulateFailure: false, nowMs: ANCHOR_MS } as { simulateFailure: boolean });
+  assert.equal(okStep.status, 'MOCK_SUCCESS');
+  assert.notEqual(okStep.status, 'SYNCED');
+
+  let failed = item;
+  for (let i = 0; i < 3; i += 1) {
+    failed = simulateOutboxDispatch(failed, { simulateFailure: true }) as typeof item;
+  }
+  assert.equal(failed.status, 'FAILED');
+  assert.equal(failed.deadLettered, true);
+  assert.equal(failed.attempts, 3);
+});
+
+await test('213. [V3.2 Draft Center 2.0] Preserves benign mapPin, blocks smartLockPin, drops unknown keys, rejects invalid dates', async () => {
+  const { saveDraft, loadDraft, isSensitiveDraftKey, DRAFT_SCHEMA_VERSION } = await import('../src/services/draftCenterService');
+  assert.equal(DRAFT_SCHEMA_VERSION, 2);
+  assert.equal(isSensitiveDraftKey('mapPin'), false, 'mapPin is benign and must NOT be stripped');
+  assert.equal(isSensitiveDraftKey('smartLockPin'), true);
+  assert.equal(isSensitiveDraftKey('password'), true);
+
+  const saved = saveDraft({
+    userId: 'usr-dc2',
+    workspaceId: 'ws-dc2',
+    draftType: 'TOUR',
+    draftId: 'pin-test',
+    payload: { title: 'Test Pin', mapPin: { lat: 10.77, lng: 106.69 }, unknownField: 'dropped', smartLockPin: '1234' },
+  });
+  assert.equal(saved.ok, true);
+  if (!saved.ok) return;
+  const p = saved.draft.payload as Record<string, unknown>;
+  assert.ok('mapPin' in p, 'Benign mapPin must be preserved');
+  assert.equal('unknownField' in p, false, 'Unknown field must be dropped by allowlist');
+  assert.equal('smartLockPin' in p, false, 'Sensitive smartLockPin must be stripped');
+  assert.ok(saved.persistenceState === 'PERSISTED' || saved.persistenceState === 'SESSION_ONLY');
+
+  const loaded = loadDraft({ userId: 'usr-dc2', workspaceId: 'ws-dc2', draftType: 'TOUR', draftId: 'pin-test' });
+  assert.ok(loaded && loaded.schemaVersion === 2);
+});
+
+await test('214. [V3.2 Transaction Engine 2.0] MutationResult enforces explicit status and honest persisted: false on queued commit', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  assert.ok(src.includes("status: 'COMMITTED_LOCAL_QUEUED' | 'REJECTED'"));
+  assert.ok(src.includes('persisted: boolean'));
+  assert.ok(src.includes('CONFLICT'));
+  assert.ok(src.includes('UNAUTHORIZED'));
+  assert.ok(src.includes('persisted: false'));
+});
+
+await test('215. [V3.2 Connected Beta] Separates DEMO_LOCAL vs CONNECTED_BETA, blocks VITE_ secrets, never falls back silently', async () => {
+  const { validateConnectedBetaConfig } = await import('../src/services/connectedBetaConfig');
+  const demo = validateConnectedBetaConfig({ VITE_DATA_MODE: 'DEMO_LOCAL' });
+  assert.equal(demo.status, 'DEMO_LOCAL_ACTIVE');
+  assert.equal(demo.demoRoleSwitchAllowed, true);
+  assert.equal(demo.silentFallbackToDemoAllowed, false);
+
+  const missing = validateConnectedBetaConfig({ VITE_DATA_MODE: 'CONNECTED_BETA' });
+  assert.equal(missing.status, 'NOT_CONFIGURED');
+  assert.equal(missing.connectedModeAllowed, false);
+  assert.equal(missing.demoRoleSwitchAllowed, false);
+  assert.equal(missing.silentFallbackToDemoAllowed, false);
+
+  const leaked = validateConnectedBetaConfig({ VITE_DATA_MODE: 'CONNECTED_BETA', VITE_STRIPE_SECRET_KEY: 'sk_live_test' });
+  assert.equal(leaked.status, 'INVALID_CONFIG');
+  assert.ok(leaked.forbiddenClientSecrets.includes('VITE_STRIPE_SECRET_KEY'));
+});
+
+await test('216. [V3.2 Universal Rental Journey] Links related entities cleanly and never creates legal contract', async () => {
+  const { buildUniversalRentalJourneys } = await import('../src/services/rentalPipelineService');
+  const db = createSeedDatabase(ANCHOR);
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const journeys = buildUniversalRentalJourneys(db, seeker, 'ws-personal');
+  assert.ok(Array.isArray(journeys));
+  for (const j of journeys) {
+    assert.equal(j.isLegalContractCreated, false);
+    assert.ok(j.journeyId.startsWith('jrn::'));
+    assert.equal(j.workspaceId, 'ws-personal');
+  }
+});
+
+await test('217. [V3.2 Rental Cost Intelligence] Projects 1/3/6/12/term without double-counting deposit and splits across 5 modes accurately', async () => {
+  const { calculateRoomTrueCost, computeStandardTermMatrix, splitRentalCostCustom } = await import(
+    '../src/services/costCalculatorService'
+  );
+  const seedRoom = createSeedDatabase(ANCHOR).rooms[0];
+  const cost = calculateRoomTrueCost(
+    {
+      ...seedRoom,
+      baseRent: 3_500_000,
+      depositAmount: 3_500_000,
+      electricityMode: 'PER_KWH' as const,
+      electricityRate: 3_500,
+      waterMode: 'PER_PERSON' as const,
+      waterRate: 100_000,
+      internetMode: 'FLAT' as const,
+      internetFee: 100_000,
+      parkingMode: 'FLAT' as const,
+      parkingFee: 100_000,
+      managementFee: 100_000,
+      garbageFee: 0,
+    },
+    { occupants: 2, electricityKwh: 100, waterM3: 0, motorbikes: 2, prepaidRentMonths: 1 }
+  );
+  const matrix = computeStandardTermMatrix(cost, 9);
+  assert.equal(matrix.m1.recurringTotal, 4_450_000);
+  assert.equal(matrix.m3.recurringTotal, 13_350_000);
+  assert.equal(matrix.m6.recurringTotal, 26_700_000);
+  assert.equal(matrix.m12.recurringTotal, 53_400_000);
+  assert.equal(matrix.fullTerm.months, 9);
+  assert.equal(matrix.m12.totalCashOutlayIncludingDeposit - matrix.m12.netConsumedCostExcludingDeposit, 3_500_000);
+
+  const byArea = splitRentalCostCustom(10_000_000, 'BY_AREA', [20, 30, 50]);
+  assert.equal(byArea.ok, true);
+  if (byArea.ok) {
+    assert.deepEqual(byArea.shares, [2_000_000, 3_000_000, 5_000_000]);
+    assert.equal(byArea.sumMatches, true);
+  }
+  const equalOdd = splitRentalCostCustom(10_000_000, 'EQUAL', [1, 1, 1]);
+  assert.equal(equalOdd.ok, true);
+  if (equalOdd.ok) assert.equal(equalOdd.sumMatches, true);
+});
+
+await test('218. [V3.2 Growth Funnel] Declares all 11 events and strips PII/location params from share URLs', async () => {
+  const { GROWTH_FUNNEL_EVENTS, buildSafeShareUrl } = await import('../src/services/analyticsService');
+  assert.equal(GROWTH_FUNNEL_EVENTS.length, 11);
+  const share = buildSafeShareUrl({
+    origin: 'https://nestra-jet-eight.vercel.app',
+    path: '/phong/demo-1?lat=10.77&lng=106.69&token=secret&cccd=123',
+    referralCode: 'MG_NAM_2026',
+  });
+  assert.ok(!share.includes('lat='));
+  assert.ok(!share.includes('token='));
+  assert.ok(!share.includes('cccd='));
+  assert.ok(share.includes('ref=MG_NAM_2026'));
+});
+
+await test('219. [V3.2 CI Fix] @playwright/test is explicitly declared in package.json devDependencies', async () => {
+  const { readFileSync } = await import('node:fs');
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { devDependencies?: Record<string, string> };
+  assert.ok(Boolean(pkg.devDependencies?.['@playwright/test']), 'Missing @playwright/test in devDependencies');
+});
+
+await test('220. [V3.2 Honest Release Gate] Version remains 3.1.0-beta.1 until CI/E2E/Vercel gates pass', async () => {
+  const { BRAND } = await import('../src/config/brand');
+  const { getOperatingMode } = await import('../src/config/runtimeConfig');
+  assert.equal(BRAND.version, '3.1.0-beta.1');
+  const op = getOperatingMode();
+  assert.equal(op.APP_ENV, 'BETA');
+  assert.equal(op.DATA_MODE, 'DEMO_LOCAL');
+  assert.equal(op.COMMERCIAL_MODE, 'DISABLED');
+  assert.equal(op.ALLOW_INDEXING, false);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

@@ -165,3 +165,80 @@ export function appendPipelineTransitionLog(
     pipelineTransitionLogs: [log, ...(state.pipelineTransitionLogs || [])],
   };
 }
+
+// ==================================================
+// UNIVERSAL RENTAL JOURNEY (V3.2 — BATCH 07)
+// Links search -> save -> compare -> request -> chat -> viewing -> tour -> offer -> passport -> move-in.
+// Never silently picks the first room when roomId is missing.
+// Never turns an accepted offer into a legal contract.
+// ==================================================
+export interface UniversalRentalJourney {
+  journeyId: string;
+  userId: string;
+  workspaceId: string;
+  listingId: string;
+  propertyId: string;
+  unitId?: string;
+  roomId?: string;
+  bedId?: string;
+  currentStage: PipelineStage;
+  isLegalContractCreated: false;
+  relatedEntityIds: {
+    conversationIds: string[];
+    appointmentIds: string[];
+    tourIds: string[];
+    offerIds: string[];
+    passportGrantIds: string[];
+    checklistIds: string[];
+    serviceRequestIds: string[];
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function buildUniversalRentalJourneys(
+  state: UnifiedDatabaseState,
+  actor: DemoUser,
+  workspaceId = 'default'
+): UniversalRentalJourney[] {
+  const pipelines = buildRentalPipelines(state, actor);
+  const tours = (state.tourItineraries || []).filter((t) => t.userId === actor.id);
+  const serviceReqs = (state.livingServiceRequests || []).filter((s) => s.userId === actor.id);
+
+  return pipelines.map((p) => {
+    const lst = state.listings.find((l) => l.id === p.listingId);
+    const bld = lst ? state.buildings.find((b) => b.id === lst.buildingId) : undefined;
+    const exactUnit = p.roomId
+      ? state.listingUnits.find((lu) => lu.listingId === p.listingId && lu.roomId === p.roomId)
+      : undefined;
+    const relatedTourIds = tours
+      .filter((t) => t.stops.some((s) => s.listingId === p.listingId && (!p.roomId || s.roomId === p.roomId)))
+      .map((t) => t.id);
+    const relatedServiceIds = serviceReqs
+      .filter((s) => !bld || (s.city === bld.city && (!s.district || s.district === bld.district)))
+      .map((s) => s.id);
+
+    return {
+      journeyId: `jrn::${p.renterUserId}::${p.listingId}::${p.roomId || 'UNSELECTED'}`,
+      userId: p.renterUserId,
+      workspaceId,
+      listingId: p.listingId,
+      propertyId: lst?.buildingId || p.listingId,
+      unitId: exactUnit?.id,
+      roomId: p.roomId || undefined,
+      currentStage: p.currentStage,
+      isLegalContractCreated: false,
+      relatedEntityIds: {
+        conversationIds: p.conversationId ? [p.conversationId] : [],
+        appointmentIds: p.appointmentId ? [p.appointmentId] : [],
+        tourIds: relatedTourIds,
+        offerIds: p.offerId ? [p.offerId] : [],
+        passportGrantIds: p.passportGrantId ? [p.passportGrantId] : [],
+        checklistIds: p.checklistId ? [p.checklistId] : [],
+        serviceRequestIds: relatedServiceIds,
+      },
+      createdAt: p.updatedAt,
+      updatedAt: p.updatedAt,
+    };
+  });
+}

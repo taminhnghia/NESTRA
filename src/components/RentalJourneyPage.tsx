@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Compass,
   Heart,
@@ -11,18 +11,32 @@ import {
   ArrowRight,
   Layers,
   Info,
+  FileEdit,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { PIPELINE_STAGE_META, type PipelineStage } from '../types/v16';
-import { buildRentalPipelines } from '../services/rentalPipelineService';
+import { buildRentalPipelines, buildUniversalRentalJourneys } from '../services/rentalPipelineService';
+import { deleteDraft, listDraftsForUser } from '../services/draftCenterService';
 import { getLocalizedListingTitle } from '../i18n/content';
 
 export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { db, currentUser } = useAppStore();
+  const { db, currentUser, activeWorkspace } = useAppStore();
   const { lang, tr } = useLanguage();
+  const [draftTick, setDraftTick] = useState(0);
 
   const pipelines = useMemo(() => buildRentalPipelines(db, currentUser), [db, currentUser]);
+  const universalJourneys = useMemo(
+    () => buildUniversalRentalJourneys(db, currentUser, activeWorkspace.id),
+    [db, currentUser, activeWorkspace.id]
+  );
+  const activeDrafts = useMemo(
+    () => listDraftsForUser({ userId: currentUser.id, workspaceId: activeWorkspace.id }),
+    [currentUser.id, activeWorkspace.id, draftTick]
+  );
+  const hasSessionOnlyDraft = activeDrafts.some((d) => d.persistenceState === 'SESSION_ONLY');
 
   const stageMap = useMemo(() => {
     const map = new Map<PipelineStage, { vi: string; en: string; order: number }>();
@@ -135,6 +149,81 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
           </button>
         </div>
       </div>
+
+      {/* Personal Rental Command Center — Active Drafts (Draft Center 2.0) */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FileEdit className="h-5 w-5 text-brand-primary" />
+            <h2 className="text-base font-extrabold text-slate-900">
+              {tr('Trung tâm bản nháp (Draft Center 2.0)', 'Draft Center 2.0')} ({activeDrafts.length})
+            </h2>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500">
+            {tr('Hành trình hợp nhất:', 'Unified journeys:')} {universalJourneys.length}
+          </span>
+        </div>
+
+        {hasSessionOnlyDraft && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              {tr(
+                'Một số bản nháp chỉ đang lưu tạm trong phiên (SESSION_ONLY) và có thể mất sau khi tải lại trang.',
+                'Some drafts are stored in session memory only (SESSION_ONLY) and may not survive a page reload.'
+              )}
+            </span>
+          </div>
+        )}
+
+        {activeDrafts.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            {tr(
+              'Chưa có bản nháp nào đang lưu cho tài khoản & workspace hiện tại.',
+              'No active drafts for the current account and workspace.'
+            )}
+          </p>
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {activeDrafts.map((d) => (
+              <div
+                key={`${d.draftType}:${d.draftId}`}
+                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded bg-[#E5F8F2] px-1.5 py-0.5 text-[10px] font-bold text-[#007F64]">
+                      {d.draftType}
+                    </span>
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      {d.persistenceState || 'PERSISTED'}
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate text-slate-700">
+                    {d.draftId} · {new Date(d.updatedAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={tr(`Xóa bản nháp ${d.draftId}`, `Delete draft ${d.draftId}`)}
+                  onClick={() => {
+                    deleteDraft({
+                      userId: currentUser.id,
+                      workspaceId: activeWorkspace.id,
+                      draftType: d.draftType,
+                      draftId: d.draftId,
+                    });
+                    setDraftTick((t) => t + 1);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Connected Rental Pipeline (Derived live from Chat / Viewing / Offer / Passport / Move-In) */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">

@@ -578,3 +578,77 @@ export function adaptLegacyListingToRoom(listing: RentalListing): Room {
     updatedAt: new Date().toISOString(),
   };
 }
+
+// ==================================================
+// RENTAL COST INTELLIGENCE (V3.2 — BATCH 10)
+// Projections across 1 / 3 / 6 / 12 / full lease term + 5 splitting modes.
+// Refundable deposit is NEVER counted as recurring consumption or counted twice.
+// ==================================================
+export type CostSplitMode = 'EQUAL' | 'BY_AREA' | 'BY_PEOPLE' | 'BY_ROOM' | 'CUSTOM_RATIO';
+
+export interface TermProjection {
+  months: number;
+  recurringTotal: number; // strictly excludes refundable deposit
+  oneTimeNonRefundable: number;
+  refundableDeposit: number;
+  totalCashOutlayIncludingDeposit: number;
+  netConsumedCostExcludingDeposit: number;
+}
+
+export function computeRentalTermProjection(cost: TrueCostResult, months: number): TermProjection {
+  const safeMonths = Math.max(1, Math.round(months));
+  const recurringPerMonth = Math.max(0, cost.monthlyConsumedLivingCost || cost.monthlyEstimatedTotal);
+  const recurringTotal = recurringPerMonth * safeMonths;
+  const oneTimeNonRefundable = Math.max(0, cost.brokerFee + cost.otherMoveInFees + cost.estimatedMovingCost);
+  const refundableDeposit = Math.max(0, cost.refundableDeposit);
+  const netConsumedCostExcludingDeposit = recurringTotal + oneTimeNonRefundable;
+  const totalCashOutlayIncludingDeposit = netConsumedCostExcludingDeposit + refundableDeposit;
+
+  return {
+    months: safeMonths,
+    recurringTotal,
+    oneTimeNonRefundable,
+    refundableDeposit,
+    totalCashOutlayIncludingDeposit,
+    netConsumedCostExcludingDeposit,
+  };
+}
+
+export function computeStandardTermMatrix(
+  cost: TrueCostResult,
+  leaseTermMonths = 12
+): { m1: TermProjection; m3: TermProjection; m6: TermProjection; m12: TermProjection; fullTerm: TermProjection } {
+  return {
+    m1: computeRentalTermProjection(cost, 1),
+    m3: computeRentalTermProjection(cost, 3),
+    m6: computeRentalTermProjection(cost, 6),
+    m12: computeRentalTermProjection(cost, 12),
+    fullTerm: computeRentalTermProjection(cost, Math.max(1, leaseTermMonths)),
+  };
+}
+
+export function splitRentalCostCustom(
+  totalAmountVnd: number,
+  mode: CostSplitMode,
+  weights: number[]
+): { ok: true; shares: number[]; sumMatches: boolean } | { ok: false; error: string } {
+  if (!Array.isArray(weights) || weights.length === 0) {
+    return { ok: false, error: 'Danh sách thành viên/phòng chia chi phí không hợp lệ.' };
+  }
+  const safeTotal = Math.max(0, Math.round(totalAmountVnd));
+  if (mode === 'EQUAL' || mode === 'BY_ROOM') {
+    const base = Math.floor(safeTotal / weights.length);
+    const remainder = safeTotal - base * weights.length;
+    const shares = weights.map((_, i) => base + (i === 0 ? remainder : 0));
+    return { ok: true, shares, sumMatches: shares.reduce((a, b) => a + b, 0) === safeTotal };
+  }
+  const positiveWeights = weights.map((w) => (Number.isFinite(w) && w > 0 ? w : 0));
+  const weightSum = positiveWeights.reduce((a, b) => a + b, 0);
+  if (weightSum <= 0) {
+    return { ok: false, error: 'Tổng trọng số chia chi phí phải lớn hơn 0.' };
+  }
+  const rawShares = positiveWeights.map((w) => Math.floor((safeTotal * w) / weightSum));
+  const remainder = safeTotal - rawShares.reduce((a, b) => a + b, 0);
+  rawShares[0] += remainder;
+  return { ok: true, shares: rawShares, sumMatches: rawShares.reduce((a, b) => a + b, 0) === safeTotal };
+}

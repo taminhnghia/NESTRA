@@ -89,9 +89,11 @@ export interface ToastNotice {
 
 export interface MutationResult {
   ok: boolean;
-  errorCode?: 'LOCKED' | 'STALE_REVISION' | 'STORAGE_ERROR' | 'VALIDATION_ERROR';
+  status: 'COMMITTED_LOCAL_QUEUED' | 'REJECTED';
+  errorCode?: 'LOCKED' | 'STALE_REVISION' | 'STORAGE_ERROR' | 'VALIDATION_ERROR' | 'CONFLICT' | 'UNAUTHORIZED';
   message?: string;
   revision?: number;
+  persisted: boolean; // Honest: false while async IndexedDB/localStorage flush is queued
   warnings?: string[];
 }
 
@@ -1229,7 +1231,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (importLockRef.current) {
         const message = 'Đang khôi phục hoặc đặt lại dữ liệu. Vui lòng thử lại sau giây lát.';
         showToast(message, 'info');
-        return { ok: false, errorCode: 'LOCKED', message, revision: dbRevisionRef.current };
+        return {
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'LOCKED',
+          message,
+          revision: dbRevisionRef.current,
+          persisted: false,
+        };
       }
       if (
         typeof options?.expectedRevision === 'number' &&
@@ -1237,18 +1246,38 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       ) {
         const message = 'Dữ liệu đã thay đổi ở thao tác khác. Vui lòng tải lại trước khi lưu.';
         showToast(message, 'info');
-        return { ok: false, errorCode: 'STALE_REVISION', message, revision: dbRevisionRef.current };
+        return {
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'STALE_REVISION',
+          message,
+          revision: dbRevisionRef.current,
+          persisted: false,
+        };
       }
       if (!nextState || typeof nextState !== 'object' || !Array.isArray(nextState.listings)) {
         const message = 'Trạng thái dữ liệu không hợp lệ, đã hủy ghi để bảo vệ dữ liệu cũ.';
         showToast(message, 'info');
-        return { ok: false, errorCode: 'VALIDATION_ERROR', message, revision: dbRevisionRef.current };
+        return {
+          ok: false,
+          status: 'REJECTED',
+          errorCode: 'VALIDATION_ERROR',
+          message,
+          revision: dbRevisionRef.current,
+          persisted: false,
+        };
       }
       dbRevisionRef.current += 1;
       const nextRevision = dbRevisionRef.current;
       setDb(nextState);
       if (toastMessage) showToast(toastMessage);
-      return { ok: true, revision: nextRevision };
+      return {
+        ok: true,
+        status: 'COMMITTED_LOCAL_QUEUED',
+        revision: nextRevision,
+        persisted: false, // Honest: actual storage write executes via debounced persistDemoState effect
+        warnings: ['Thay đổi đã ghi vào phiên làm việc và đang xếp hàng lưu cục bộ.'],
+      };
     },
     [showToast]
   );

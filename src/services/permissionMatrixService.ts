@@ -1,13 +1,9 @@
 /**
- * Canonical Permission Matrix 2.0 (Prompt 09 — BATCH 02 & N01)
+ * Canonical Permission Matrix 3.0 (Prompt 10 — BATCH 03–04 / N08 & N09)
  *
- * Strictly DENY-BY-DEFAULT across all 9 actions x 13 entity types.
- * - Rejects malformed actor / action / entityType inputs.
- * - Private entities (DRAFT, FAVORITE, COMPARE_SET) REQUIRE matching ownerUserId
- *   AND workspace match (if target specifies workspaceId, actor MUST match it).
- * - Never grants blanket permission based on shared organization, participant status,
- *   or admin role.
- * - Supports explicit delegation grants with expiry and revocation checks.
+ * Strictly DENY-BY-DEFAULT with ABSOLUTE-DENY invariants evaluated BEFORE
+ * every allow branch (so NO delegation grant, participant entry, org membership,
+ * or admin role can bypass them!).
  *
  * Security boundary notice:
  *  - DEMO_LOCAL: client-side business simulation only (NOT a production boundary).
@@ -54,8 +50,14 @@ export interface PermissionActor {
 }
 
 export interface PermissionDelegationGrant {
+  grantId?: string;
+  grantorUserId?: string;
   granteeUserId: string;
+  entityType?: PermissionEntityType;
+  organizationId?: string;
+  workspaceId?: string;
   actions: readonly PermissionAction[];
+  effectiveAt?: string;
   grantedAt?: string;
   expiresAt?: string;
   revokedAt?: string;
@@ -69,7 +71,7 @@ export interface PermissionTarget {
   workspaceId?: string;
   delegatedToUserIds?: readonly string[];
   delegationGrants?: readonly PermissionDelegationGrant[];
-  /** True when the actor submitted the latest version/offer and tries to self-approve. */
+  /** True when actor submitted the latest version/offer/appointment and tries to self-approve. */
   isLastActor?: boolean;
   /** Optional evaluation clock for grant expiry checks. */
   nowMs?: number;
@@ -102,6 +104,8 @@ const VALID_ACTIONS_SET = new Set<string>(PERMISSION_ACTIONS);
 const VALID_ENTITIES_SET = new Set<string>(PERMISSION_ENTITY_TYPES);
 const PRIVATE_ONLY_ENTITIES = new Set<PermissionEntityType>(['DRAFT', 'FAVORITE', 'COMPARE_SET']);
 const ADMIN_ROLES = new Set<string>(['admin', 'super_admin']);
+const MODERATION_ROLES = new Set<string>(['moderator', 'admin', 'super_admin']);
+
 const KNOWN_ROLES = new Set<string>([
   'guest',
   'seeker',
@@ -121,23 +125,10 @@ const KNOWN_ROLES = new Set<string>([
   'building_manager',
   'accountant',
   'service_provider',
+  'moderator',
   'org_admin',
   'admin',
   'super_admin',
-]);
-
-const MANAGER_ROLES = new Set<string>([
-  'landlord',
-  'owner',
-  'property_owner',
-  'rental_operator',
-  'operator',
-  'master_tenant',
-  'broker_agency',
-  'agency_owner',
-  'agency_manager',
-  'property_manager',
-  'org_admin',
 ]);
 
 const OWNER_ALLOWED_ACTIONS: Record<PermissionEntityType, readonly PermissionAction[]> = {
@@ -147,44 +138,132 @@ const OWNER_ALLOWED_ACTIONS: Record<PermissionEntityType, readonly PermissionAct
   RENTAL_JOURNEY: ['READ', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT'],
   MESSAGE: ['READ', 'CREATE'],
   APPOINTMENT: ['READ', 'CREATE', 'UPDATE', 'REVOKE'],
-  OFFER: ['READ', 'CREATE', 'UPDATE', 'APPROVE', 'REVOKE'], // APPROVE strictly blocked when isLastActor=true (no self-accept!)
+  OFFER: ['READ', 'CREATE', 'UPDATE', 'APPROVE', 'REVOKE'], // Self-approval blocked unconditionally by absolute-deny rule
   RENTAL_REQUEST: ['READ', 'CREATE', 'UPDATE', 'REVOKE', 'SHARE'],
   RENTAL_PASSPORT: ['READ', 'CREATE', 'UPDATE', 'DELETE', 'SHARE', 'REVOKE', 'EXPORT'],
   GROUP: ['READ', 'CREATE', 'UPDATE', 'DELETE', 'SHARE', 'REVOKE'],
   BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
-  COMMISSION_STATEMENT: ['READ', 'EXPORT'], // Owner/broker can read/export own statement; CANNOT self-APPROVE/DELETE
+  COMMISSION_STATEMENT: ['READ', 'EXPORT'], // Owner/broker can never self-approve or delete
   SERVICE_REQUEST: ['READ', 'CREATE', 'UPDATE', 'REVOKE'],
 };
 
 const PARTICIPANT_ALLOWED_ACTIONS: Partial<Record<PermissionEntityType, readonly PermissionAction[]>> = {
   MESSAGE: ['READ', 'CREATE'],
   APPOINTMENT: ['READ', 'UPDATE', 'REVOKE'],
-  OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'], // APPROVE checked against isLastActor!
+  OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'], // Self-approval blocked unconditionally above
   RENTAL_REQUEST: ['READ', 'UPDATE'],
   GROUP: ['READ', 'UPDATE'],
   RENTAL_JOURNEY: ['READ'],
   SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE'],
 };
 
-const ORG_ROLE_ALLOWED_ACTIONS: Partial<Record<PermissionEntityType, readonly PermissionAction[]>> = {
-  APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
-  OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
-  RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
-  BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
-  COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
-  SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+/**
+ * N09 — Explicit role-specific organization permission maps.
+ * Shared organization membership NEVER grants blanket READ/CREATE/UPDATE!
+ */
+const ROLE_ORG_SCOPES: Record<string, Partial<Record<PermissionEntityType, readonly PermissionAction[]>>> = {
+  landlord: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+  },
+  owner: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+  },
+  property_owner: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
+    BROKER_LEAD: ['READ', 'SHARE'],
+    COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+  },
+  rental_operator: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+  },
+  operator: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+  },
+  master_tenant: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
+    BROKER_LEAD: ['READ', 'SHARE'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+  },
+  property_manager: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE'],
+  },
+  building_manager: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE'],
+  },
+  broker: {
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE'],
+    COMMISSION_STATEMENT: ['READ', 'EXPORT'], // Broker CANNOT approve commissions or edit appointments/listings
+  },
+  broker_agency: {
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'EXPORT'],
+  },
+  agency_owner: {
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'EXPORT'],
+  },
+  agency_manager: {
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'EXPORT'],
+  },
+  accountant: {
+    COMMISSION_STATEMENT: ['READ', 'EXPORT'], // Accountant CANNOT read private messages, passports, or leads
+  },
+  service_provider: {
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'], // Service provider CANNOT view passports/commissions/leads
+  },
+  org_admin: {
+    APPOINTMENT: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    OFFER: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+    RENTAL_REQUEST: ['READ', 'APPROVE', 'REVOKE'],
+    BROKER_LEAD: ['READ', 'CREATE', 'UPDATE', 'SHARE', 'REVOKE'],
+    COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
+    SERVICE_REQUEST: ['READ', 'UPDATE', 'APPROVE', 'REVOKE'],
+  },
 };
 
-const ADMIN_ALLOWED_ACTIONS: Partial<Record<PermissionEntityType, readonly PermissionAction[]>> = {
+const MODERATION_ALLOWED_ACTIONS: Partial<Record<PermissionEntityType, readonly PermissionAction[]>> = {
   RENTAL_JOURNEY: ['READ'],
   APPOINTMENT: ['READ', 'REVOKE'],
   OFFER: ['READ', 'REVOKE'],
   RENTAL_REQUEST: ['READ', 'REVOKE'],
   GROUP: ['READ', 'REVOKE'],
   BROKER_LEAD: ['READ', 'REVOKE'],
-  COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'],
   SERVICE_REQUEST: ['READ', 'REVOKE'],
-  // Admin CANNOT read/update/delete private DRAFT/FAVORITE/COMPARE_SET, MESSAGE, or RENTAL_PASSPORT
+};
+
+const ADMIN_ALLOWED_ACTIONS: Partial<Record<PermissionEntityType, readonly PermissionAction[]>> = {
+  ...MODERATION_ALLOWED_ACTIONS,
+  COMMISSION_STATEMENT: ['READ', 'APPROVE', 'REVOKE', 'EXPORT'], // Self-approval blocked unconditionally above!
 };
 
 export function authorizeEntityAction(
@@ -195,7 +274,9 @@ export function authorizeEntityAction(
 ): PermissionDecision {
   const boundary = mode === 'CONNECTED_BETA' ? 'SERVER_REQUIRED' : 'DEMO_LOCAL_SIMULATION';
 
-  // 1. Strict runtime validation (deny malformed input)
+  // ==========================================================
+  // STEP 1: ABSOLUTE-DENY INVARIANTS (N08 — BEFORE every allow branch!)
+  // ==========================================================
   if (
     !actor ||
     typeof actor !== 'object' ||
@@ -221,13 +302,29 @@ export function authorizeEntityAction(
   const hasOwner = typeof target.ownerUserId === 'string' && target.ownerUserId.trim().length > 0;
   const hasTargetWs = typeof target.workspaceId === 'string' && target.workspaceId.trim().length > 0;
   const hasActorWs = typeof actor.workspaceId === 'string' && actor.workspaceId.trim().length > 0;
+  const isOwner = hasOwner && target.ownerUserId === actor.userId;
 
-  // 2. Private entities: strictly require ownerUserId + matching workspace (even admin denied!)
+  // Absolute self-approval prohibition (NO delegation / participant / org / admin bypass!)
+  if (action === 'APPROVE') {
+    if (target.isLastActor) {
+      return { allowed: false, reasonCode: 'DENIED_SELF_APPROVAL', boundary };
+    }
+    if (target.entityType === 'COMMISSION_STATEMENT' && isOwner) {
+      return { allowed: false, reasonCode: 'DENIED_SELF_APPROVAL', boundary };
+    }
+  }
+
+  // Absolute prohibition: non-owner CANNOT re-SHARE a Rental Passport (even via delegation!)
+  if (target.entityType === 'RENTAL_PASSPORT' && action === 'SHARE' && !isOwner) {
+    return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
+  }
+
+  // Absolute private-entity isolation: DRAFT / FAVORITE / COMPARE_SET require valid owner + matching workspace
   if (PRIVATE_ONLY_ENTITIES.has(target.entityType)) {
     if (!hasOwner) {
       return { allowed: false, reasonCode: 'DENIED_MISSING_OWNER', boundary };
     }
-    if (target.ownerUserId !== actor.userId) {
+    if (!isOwner) {
       return { allowed: false, reasonCode: 'DENIED_CROSS_ACCOUNT', boundary };
     }
     if (hasTargetWs) {
@@ -238,68 +335,76 @@ export function authorizeEntityAction(
         return { allowed: false, reasonCode: 'DENIED_SCOPE', boundary };
       }
     }
-    const allowedOwner = OWNER_ALLOWED_ACTIONS[target.entityType];
-    if (!allowedOwner.includes(action)) {
-      return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
-    }
-    return { allowed: true, reasonCode: 'OWNER', boundary };
+    return OWNER_ALLOWED_ACTIONS[target.entityType].includes(action)
+      ? { allowed: true, reasonCode: 'OWNER', boundary }
+      : { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
   }
 
-  // 3. Explicit workspace isolation when target specifies workspaceId
+  // Check explicit delegation grant revocation/expiry BEFORE any fallback allow
+  const matchingGrant = Array.isArray(target.delegationGrants)
+    ? target.delegationGrants.find((g) => g && g.granteeUserId === actor.userId)
+    : undefined;
+  if (matchingGrant) {
+    if (matchingGrant.revokedAt) {
+      return { allowed: false, reasonCode: 'DENIED_GRANT_REVOKED', boundary };
+    }
+    if (matchingGrant.grantorUserId && matchingGrant.grantorUserId === actor.userId) {
+      return { allowed: false, reasonCode: 'DENIED_SELF_APPROVAL', boundary };
+    }
+    if (matchingGrant.expiresAt) {
+      const expMs = Date.parse(matchingGrant.expiresAt);
+      if (!Number.isFinite(expMs) || expMs <= nowMs) {
+        return { allowed: false, reasonCode: 'DENIED_GRANT_EXPIRED', boundary };
+      }
+    }
+    const startTs = matchingGrant.effectiveAt || matchingGrant.grantedAt;
+    if (startTs) {
+      const startMs = Date.parse(startTs);
+      if (!Number.isFinite(startMs) || startMs > nowMs) {
+        return { allowed: false, reasonCode: 'DENIED_GRANT_EXPIRED', boundary };
+      }
+    }
+    if (matchingGrant.entityType && matchingGrant.entityType !== target.entityType) {
+      return { allowed: false, reasonCode: 'DENIED_SCOPE', boundary };
+    }
+    if (matchingGrant.organizationId && target.organizationId && matchingGrant.organizationId !== target.organizationId) {
+      return { allowed: false, reasonCode: 'DENIED_CROSS_ORG', boundary };
+    }
+    if (matchingGrant.workspaceId && target.workspaceId && matchingGrant.workspaceId !== target.workspaceId) {
+      return { allowed: false, reasonCode: 'DENIED_SCOPE', boundary };
+    }
+  }
+
+  // ==========================================================
+  // STEP 2: SCOPED ALLOW PATHS (strictly deny-by-default)
+  // ==========================================================
   if (hasTargetWs && (!hasActorWs || actor.workspaceId !== target.workspaceId)) {
-    // Allow explicit participants across workspaces (e.g., seeker <-> host negotiation)
     const isExplicitParticipant = Array.isArray(target.participantUserIds) && target.participantUserIds.includes(actor.userId);
     const isOrgMember =
       typeof target.organizationId === 'string' &&
       target.organizationId.trim().length > 0 &&
       actor.organizationIds.includes(target.organizationId);
-    if (!isExplicitParticipant && !isOrgMember && !ADMIN_ROLES.has(actor.role)) {
+    if (!isExplicitParticipant && !isOrgMember && !MODERATION_ROLES.has(actor.role)) {
       return { allowed: false, reasonCode: hasActorWs ? 'DENIED_SCOPE' : 'DENIED_MISSING_WORKSPACE', boundary };
     }
   }
 
-  // 4. Owner rules (no self-approval on COMMISSION_STATEMENT or OFFER latest revision)
-  if (hasOwner && target.ownerUserId === actor.userId) {
-    if (action === 'APPROVE' && (target.entityType === 'COMMISSION_STATEMENT' || target.isLastActor)) {
-      return { allowed: false, reasonCode: 'DENIED_SELF_APPROVAL', boundary };
-    }
-    if (OWNER_ALLOWED_ACTIONS[target.entityType].includes(action)) {
-      return { allowed: true, reasonCode: 'OWNER', boundary };
+  // Owner scoped actions
+  if (isOwner) {
+    return OWNER_ALLOWED_ACTIONS[target.entityType].includes(action)
+      ? { allowed: true, reasonCode: 'OWNER', boundary }
+      : { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
+  }
+
+  // Valid, non-revoked, non-expired structured delegation grant
+  if (matchingGrant) {
+    if (Array.isArray(matchingGrant.actions) && matchingGrant.actions.includes(action)) {
+      return { allowed: true, reasonCode: 'DELEGATED', boundary };
     }
     return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
   }
 
-  // 5. Explicit structured delegation grants (checked with revocation & expiry!)
-  if (Array.isArray(target.delegationGrants)) {
-    const grant = target.delegationGrants.find((g) => g && g.granteeUserId === actor.userId);
-    if (grant) {
-      if (grant.revokedAt) {
-        return { allowed: false, reasonCode: 'DENIED_GRANT_REVOKED', boundary };
-      }
-      if (grant.expiresAt) {
-        const expMs = Date.parse(grant.expiresAt);
-        if (!Number.isFinite(expMs) || expMs <= nowMs) {
-          return { allowed: false, reasonCode: 'DENIED_GRANT_EXPIRED', boundary };
-        }
-      }
-      if (grant.grantedAt) {
-        const grMs = Date.parse(grant.grantedAt);
-        if (!Number.isFinite(grMs) || grMs > nowMs) {
-          return { allowed: false, reasonCode: 'DENIED_GRANT_EXPIRED', boundary };
-        }
-      }
-      // Recipients of RENTAL_PASSPORT cannot re-SHARE unless explicitly listed AND owner granted
-      if (Array.isArray(grant.actions) && grant.actions.includes(action)) {
-        if (target.entityType === 'RENTAL_PASSPORT' && action === 'SHARE') {
-          return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
-        }
-        return { allowed: true, reasonCode: 'DELEGATED', boundary };
-      }
-      return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
-    }
-  }
-
-  // Legacy delegatedToUserIds compatibility (least-privilege only; NEVER SHARE on RENTAL_PASSPORT)
+  // Legacy delegatedToUserIds (least-privilege only)
   if (Array.isArray(target.delegatedToUserIds) && target.delegatedToUserIds.includes(actor.userId)) {
     if (
       action === 'READ' ||
@@ -310,42 +415,36 @@ export function authorizeEntityAction(
     return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
   }
 
-  // 6. Explicit participants (strictly action-scoped; no self-approve!)
+  // Explicit participant scoped actions
   if (Array.isArray(target.participantUserIds) && target.participantUserIds.includes(actor.userId)) {
     const allowedParticipant = PARTICIPANT_ALLOWED_ACTIONS[target.entityType] || [];
-    if (action === 'APPROVE' && target.isLastActor) {
-      return { allowed: false, reasonCode: 'DENIED_SELF_APPROVAL', boundary };
-    }
     if (allowedParticipant.includes(action)) {
       return { allowed: true, reasonCode: 'PARTICIPANT', boundary };
     }
     return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
   }
 
-  // 7. Organization-scoped operational records (no blanket org allow; never RENTAL_PASSPORT!)
+  // N09 — Role-specific organization scopes (never blanket org access!)
   if (typeof target.organizationId === 'string' && target.organizationId.trim().length > 0) {
     if (actor.organizationIds.includes(target.organizationId)) {
-      const allowedOrg = ORG_ROLE_ALLOWED_ACTIONS[target.entityType] || [];
-      if (!allowedOrg.includes(action)) {
-        return { allowed: false, reasonCode: 'DENIED_CROSS_ACCOUNT', boundary };
+      const roleScope = ROLE_ORG_SCOPES[actor.role]?.[target.entityType] || [];
+      if (roleScope.includes(action)) {
+        return { allowed: true, reasonCode: 'ORG_SCOPED_ROLE', boundary };
       }
-      if ((action === 'APPROVE' || action === 'REVOKE' || action === 'EXPORT') && !MANAGER_ROLES.has(actor.role) && !ADMIN_ROLES.has(actor.role) && actor.role !== 'accountant') {
+      if (!MODERATION_ROLES.has(actor.role)) {
         return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };
       }
-      if (action === 'APPROVE' && target.isLastActor) {
-        return { allowed: false, reasonCode: 'DENIED_SELF_APPROVAL', boundary };
-      }
-      return { allowed: true, reasonCode: 'ORG_SCOPED_ROLE', boundary };
     }
-    if (!ADMIN_ROLES.has(actor.role)) {
+    if (!MODERATION_ROLES.has(actor.role)) {
       return { allowed: false, reasonCode: 'DENIED_CROSS_ORG', boundary };
     }
   }
 
-  // 8. Scoped Admin moderation (explicit allowlist only — NOT blanket superuser access)
-  if (ADMIN_ROLES.has(actor.role)) {
-    const allowedAdmin = ADMIN_ALLOWED_ACTIONS[target.entityType] || [];
-    if (allowedAdmin.includes(action)) {
+  // Scoped Moderator / Admin actions (NO private entities, NO messages, NO passport!)
+  if (MODERATION_ROLES.has(actor.role)) {
+    const map = ADMIN_ROLES.has(actor.role) ? ADMIN_ALLOWED_ACTIONS : MODERATION_ALLOWED_ACTIONS;
+    const allowedMod = map[target.entityType] || [];
+    if (allowedMod.includes(action)) {
       return { allowed: true, reasonCode: 'ADMIN_MODERATION', boundary };
     }
     return { allowed: false, reasonCode: 'DENIED_ROLE', boundary };

@@ -319,12 +319,19 @@ export function transitionAppointmentStatus(
     };
   }
 
-  // Actor authorization & org isolation check
+  // N07 — Unified authorization decision (NO bypass for isHostSide!)
   const isHostSide =
     hasPermission(actor, 'booking:manage') && canAccessOrganization(actor, target.organizationId);
-  const isBookingOwner =
-    (target.seekerUserId && target.seekerUserId === actor.id) ||
-    (actor.phone && target.visitorPhone.replace(/\D/g, '') === actor.phone.replace(/\D/g, ''));
+  // Strict account ownership: NEVER rely on bare phone-number matching as account proof
+  const isBookingOwner = Boolean(target.seekerUserId && target.seekerUserId === actor.id);
+
+  // Reject date/time mutation outside RESCHEDULED transition
+  if ((options.newDate || options.newTimeSlot) && nextStatus !== 'RESCHEDULED') {
+    return {
+      ok: false,
+      error: 'Chỉ có thể thay đổi ngày hoặc khung giờ khi chuyển sang trạng thái Đề xuất đổi giờ.',
+    };
+  }
 
   const apptAction =
     nextStatus === 'CONFIRMED' || nextStatus === 'COMPLETED'
@@ -340,13 +347,23 @@ export function transitionAppointmentStatus(
       ownerUserId: target.seekerUserId,
       participantUserIds: target.seekerUserId ? [target.seekerUserId] : [],
       organizationId: target.organizationId,
-      isLastActor: apptAction === 'APPROVE' && target.seekerUserId === actor.id,
+      isLastActor: apptAction === 'APPROVE' && isBookingOwner,
     }
   );
-  if (!isHostSide && (!perm.allowed || !isBookingOwner || (nextStatus !== 'CANCELLED' && nextStatus !== 'RESCHEDULED'))) {
+  // Hard gate: deny decision is NEVER bypassed by isHostSide
+  if (!perm.allowed) {
     return {
       ok: false,
-      error: 'Bạn không có quyền thay đổi trạng thái lịch hẹn này.',
+      error:
+        perm.reasonCode === 'DENIED_SELF_APPROVAL'
+          ? 'Bạn không thể tự xác nhận/hoàn tất lịch xem do chính mình đặt.'
+          : 'Bạn không có quyền thay đổi trạng thái lịch hẹn này.',
+    };
+  }
+  if (!isHostSide && (!isBookingOwner || (nextStatus !== 'CANCELLED' && nextStatus !== 'RESCHEDULED'))) {
+    return {
+      ok: false,
+      error: 'Khách đặt lịch chỉ có quyền hủy hoặc đề xuất đổi giờ lịch hẹn của chính mình.',
     };
   }
 
@@ -354,8 +371,15 @@ export function transitionAppointmentStatus(
   let nextSlot = target.timeSlot;
   let nextScheduledStartIso = target.scheduledStartIso;
 
-  // P0.02 — Re-verify room & listing eligibility when confirming or rescheduling
+  // P0.02 + N07 — Re-verify room/listing eligibility AND future datetime when confirming
   if (nextStatus === 'CONFIRMED') {
+    const dtCheck = evaluateBookingDateTimeVN(target.date, target.timeSlot, nowIso);
+    if (!dtCheck.valid) {
+      return {
+        ok: false,
+        error: `Không thể xác nhận lịch hẹn đã quá hạn: ${dtCheck.error}`,
+      };
+    }
     const confirmElig = validateBookingEligibility(state, target.listingId, target.roomId, target.date, nowIso);
     if (!confirmElig.ok) {
       return {
@@ -366,7 +390,7 @@ export function transitionAppointmentStatus(
   }
 
   // FIX 01, FIX 03 & P0.02 — Reschedule validates new datetime, room/listing eligibility, conflicts, and destination slot capacity atomically
-  if (nextStatus === 'RESCHEDULED' || options.newDate || options.newTimeSlot) {
+  if (nextStatus === 'RESCHEDULED') {
     nextDate = options.newDate || target.date;
     nextSlot = options.newTimeSlot || target.timeSlot;
 

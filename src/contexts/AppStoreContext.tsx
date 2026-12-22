@@ -1509,210 +1509,117 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return badRes;
       }
 
-      if (options?.mutationId) {
-        const idemp = checkIdempotencyRecord({
-          actorUserId: actorId,
-          workspaceId: wsId,
-          mutationId,
-          operationType: opType,
-          payloadFingerprint: payloadFp,
-        });
-        if (idemp.outcome === 'REPLAY_COMMITTED') {
-          const replayRes: MutationResult = {
-            ...baseMeta,
-            ok: true,
-            status: idemp.entry.status === 'PERSISTED' ? 'PERSISTED' : 'COMMITTED_LOCAL_QUEUED',
-            revision: idemp.entry.resultRevision,
-            resultRevision: idemp.entry.resultRevision,
-            persisted: idemp.entry.status === 'PERSISTED',
-            warnings: ['Trả về kết quả nhất quán từ Mutation Journal (idempotent replay).'],
-          };
-          setLastMutation(replayRes);
-          return replayRes;
-        }
-        if (idemp.outcome === 'IN_PROGRESS') {
-          const pendingRes: MutationResult = {
-            ...baseMeta,
-            ok: false,
-            status: 'CONFLICT',
-            errorCode: 'LOCKED',
-            message: 'Giao dịch bền vững cùng mã mutationId đang được xử lý.',
-            revision: dbRevisionRef.current,
-            resultRevision: dbRevisionRef.current,
-            persisted: false,
-          };
-          setLastMutation(pendingRes);
-          return pendingRes;
-        }
-        if (idemp.outcome === 'CONFLICT') {
-          const conflictRes: MutationResult = {
-            ...baseMeta,
-            ok: false,
-            status: 'CONFLICT',
-            errorCode: 'CONFLICT',
-            message: idemp.message,
-            revision: dbRevisionRef.current,
-            resultRevision: dbRevisionRef.current,
-            persisted: false,
-          };
-          setLastMutation(conflictRes);
-          return conflictRes;
-        }
-      }
-
-      if (importLockRef.current) {
-        const res: MutationResult = {
-          ...baseMeta,
-          ok: false,
-          status: 'REJECTED',
-          errorCode: 'LOCKED',
-          message: 'Hệ thống đang khóa ghi để khôi phục dữ liệu.',
-          revision: dbRevisionRef.current,
-          resultRevision: dbRevisionRef.current,
-          persisted: false,
-        };
-        setLastMutation(res);
-        return res;
-      }
-      if (
-        typeof options?.expectedRevision === 'number' &&
-        options.expectedRevision !== dbRevisionRef.current
-      ) {
-        const res: MutationResult = {
-          ...baseMeta,
-          ok: false,
-          status: 'CONFLICT',
-          errorCode: 'STALE_REVISION',
-          message: 'Phiên bản dữ liệu đã thay đổi; vui lòng tải lại trước khi lưu.',
-          revision: dbRevisionRef.current,
-          resultRevision: dbRevisionRef.current,
-          persisted: false,
-        };
-        setLastMutation(res);
-        return res;
-      }
-      if (!nextState || typeof nextState !== 'object' || !Array.isArray(nextState.listings)) {
-        const res: MutationResult = {
-          ...baseMeta,
-          ok: false,
-          status: 'REJECTED',
-          errorCode: 'VALIDATION_ERROR',
-          message: 'Trạng thái dữ liệu không hợp lệ, đã hủy ghi.',
-          revision: dbRevisionRef.current,
-          resultRevision: dbRevisionRef.current,
-          persisted: false,
-        };
-        setLastMutation(res);
-        return res;
-      }
-
-      const prevSnapshot = dbLatestRef.current;
-      const prevRevision = dbRevisionRef.current;
-      const nextRevision = prevRevision + 1;
-
-      setLastMutation({
-        ...baseMeta,
-        ok: true,
-        status: 'PERSISTING',
-        revision: nextRevision,
-        resultRevision: nextRevision,
-        persisted: false,
-      });
-
-      recordMutationJournalEntry({
-        mutationId,
-        actorUserId: actorId,
-        workspaceId: wsId,
-        operationType: opType,
-        targetEntityId: options?.targetEntityId,
-        payloadFingerprint: payloadFp,
-        resultRevision: nextRevision,
-        status: 'PENDING',
-        createdAt,
-        updatedAt: createdAt,
-      });
-
-      const runPersist = async (): Promise<StorageBackend> => {
-        const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: { request: <T>(name: string, fn: () => Promise<T>) => Promise<T> } }) : undefined;
-        if (nav?.locks?.request) {
-          return nav.locks.request(`nestra-db-write-${wsId}`, () => persistDemoState(nextState));
-        }
-        return persistDemoState(nextState);
-      };
-
-      try {
-        const backend = await runPersist();
-        setStorageBackend(backend);
-        if (backend === 'memory') {
-          // Storage unavailable — honest warning that persistence is volatile (never claims durable!)
-          recordMutationJournalEntry({
-            mutationId,
+      const runCriticalSection = async (): Promise<MutationResult> => {
+        if (options?.mutationId) {
+          const idemp = checkIdempotencyRecord({
             actorUserId: actorId,
             workspaceId: wsId,
+            mutationId,
             operationType: opType,
-            targetEntityId: options?.targetEntityId,
             payloadFingerprint: payloadFp,
-            resultRevision: nextRevision,
-            status: 'FAILED',
-            createdAt,
-            updatedAt: new Date().toISOString(),
           });
-          dbRevisionRef.current = nextRevision;
-          dbLatestRef.current = nextState;
-          setDb(nextState);
-          const warnRes: MutationResult = {
-            ...baseMeta,
-            ok: true,
-            status: 'FAILED',
-            errorCode: 'STORAGE_ERROR',
-            message: 'Chỉ lưu tạm trên bộ nhớ RAM (trình duyệt chặn IndexedDB/localStorage).',
-            revision: nextRevision,
-            resultRevision: nextRevision,
-            persisted: false,
-            warnings: ['Dữ liệu có thể mất khi tải lại trang.'],
-          };
-          setLastMutation(warnRes);
-          return warnRes;
+          if (idemp.outcome === 'REPLAY_COMMITTED') {
+            const replayRes: MutationResult = {
+              ...baseMeta,
+              ok: true,
+              status: idemp.entry.status === 'PERSISTED' ? 'PERSISTED' : 'COMMITTED_LOCAL_QUEUED',
+              revision: idemp.entry.resultRevision,
+              resultRevision: idemp.entry.resultRevision,
+              persisted: idemp.entry.status === 'PERSISTED',
+              warnings: ['Trả về kết quả nhất quán từ Mutation Journal (idempotent replay).'],
+            };
+            setLastMutation(replayRes);
+            return replayRes;
+          }
+          if (idemp.outcome === 'IN_PROGRESS') {
+            const pendingRes: MutationResult = {
+              ...baseMeta,
+              ok: false,
+              status: 'CONFLICT',
+              errorCode: 'LOCKED',
+              message: 'Giao dịch bền vững cùng mã mutationId đang được xử lý.',
+              revision: dbRevisionRef.current,
+              resultRevision: dbRevisionRef.current,
+              persisted: false,
+            };
+            setLastMutation(pendingRes);
+            return pendingRes;
+          }
+          if (idemp.outcome === 'CONFLICT') {
+            const conflictRes: MutationResult = {
+              ...baseMeta,
+              ok: false,
+              status: 'CONFLICT',
+              errorCode: 'CONFLICT',
+              message: idemp.message,
+              revision: dbRevisionRef.current,
+              resultRevision: dbRevisionRef.current,
+              persisted: false,
+            };
+            setLastMutation(conflictRes);
+            return conflictRes;
+          }
         }
 
-        dbRevisionRef.current = nextRevision;
-        processedMutationIdsRef.current.add(mutationId);
-        if (processedMutationIdsRef.current.size > 500) {
-          const first = processedMutationIdsRef.current.values().next().value;
-          if (first) processedMutationIdsRef.current.delete(first);
+        if (importLockRef.current) {
+          const res: MutationResult = {
+            ...baseMeta,
+            ok: false,
+            status: 'REJECTED',
+            errorCode: 'LOCKED',
+            message: 'Hệ thống đang khóa ghi để khôi phục dữ liệu.',
+            revision: dbRevisionRef.current,
+            resultRevision: dbRevisionRef.current,
+            persisted: false,
+          };
+          setLastMutation(res);
+          return res;
         }
-        const journalWrite = recordMutationJournalEntry({
-          mutationId,
-          actorUserId: actorId,
-          workspaceId: wsId,
-          operationType: opType,
-          targetEntityId: options?.targetEntityId,
-          payloadFingerprint: payloadFp,
-          resultRevision: nextRevision,
-          status: 'PERSISTED',
-          createdAt,
-          updatedAt: new Date().toISOString(),
-        });
-        dbLatestRef.current = nextState;
-        setDb(nextState);
-        if (toastMessage) showToast(toastMessage);
-        const warnings =
-          journalWrite.storage === 'SESSION_ONLY'
-            ? ['Cảnh báo phục hồi: dữ liệu nghiệp vụ đã lưu nhưng Mutation Journal chỉ nằm trên RAM (cần flush lại khi storage rảnh).']
-            : undefined;
-        const persistedRes: MutationResult = {
+        if (
+          typeof options?.expectedRevision === 'number' &&
+          options.expectedRevision !== dbRevisionRef.current
+        ) {
+          const res: MutationResult = {
+            ...baseMeta,
+            ok: false,
+            status: 'CONFLICT',
+            errorCode: 'STALE_REVISION',
+            message: 'Phiên bản dữ liệu đã thay đổi; vui lòng tải lại trước khi lưu.',
+            revision: dbRevisionRef.current,
+            resultRevision: dbRevisionRef.current,
+            persisted: false,
+          };
+          setLastMutation(res);
+          return res;
+        }
+        if (!nextState || typeof nextState !== 'object' || !Array.isArray(nextState.listings)) {
+          const res: MutationResult = {
+            ...baseMeta,
+            ok: false,
+            status: 'REJECTED',
+            errorCode: 'VALIDATION_ERROR',
+            message: 'Trạng thái dữ liệu không hợp lệ, đã hủy ghi.',
+            revision: dbRevisionRef.current,
+            resultRevision: dbRevisionRef.current,
+            persisted: false,
+          };
+          setLastMutation(res);
+          return res;
+        }
+
+        const prevSnapshot = dbLatestRef.current;
+        const prevRevision = dbRevisionRef.current;
+        const nextRevision = prevRevision + 1;
+
+        setLastMutation({
           ...baseMeta,
           ok: true,
-          status: 'PERSISTED',
+          status: 'PERSISTING',
           revision: nextRevision,
           resultRevision: nextRevision,
-          persisted: true,
-          ...(warnings ? { warnings } : {}),
-        };
-        setLastMutation(persistedRes);
-        return persistedRes;
-      } catch {
-        // Record FAILED so retries proceed cleanly (never replayed as success!)
+          persisted: false,
+        });
+
         recordMutationJournalEntry({
           mutationId,
           actorUserId: actorId,
@@ -1720,30 +1627,128 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           operationType: opType,
           targetEntityId: options?.targetEntityId,
           payloadFingerprint: payloadFp,
-          resultRevision: prevRevision,
-          status: 'FAILED',
+          resultRevision: nextRevision,
+          status: 'PENDING',
           createdAt,
-          updatedAt: new Date().toISOString(),
+          updatedAt: createdAt,
         });
-        // Safe rollback: NEVER overwrite a newer revision committed concurrently!
-        if (dbRevisionRef.current === prevRevision) {
-          dbLatestRef.current = prevSnapshot;
-          setDb(prevSnapshot);
+
+        try {
+          const backend = await persistDemoState(nextState);
+          setStorageBackend(backend);
+          if (backend === 'memory') {
+            // Storage unavailable — honest warning that persistence is volatile (never claims durable!)
+            recordMutationJournalEntry({
+              mutationId,
+              actorUserId: actorId,
+              workspaceId: wsId,
+              operationType: opType,
+              targetEntityId: options?.targetEntityId,
+              payloadFingerprint: payloadFp,
+              resultRevision: nextRevision,
+              status: 'FAILED',
+              createdAt,
+              updatedAt: new Date().toISOString(),
+            });
+            dbRevisionRef.current = nextRevision;
+            dbLatestRef.current = nextState;
+            setDb(nextState);
+            const warnRes: MutationResult = {
+              ...baseMeta,
+              ok: true,
+              status: 'FAILED',
+              errorCode: 'STORAGE_ERROR',
+              message: 'Chỉ lưu tạm trên bộ nhớ RAM (trình duyệt chặn IndexedDB/localStorage).',
+              revision: nextRevision,
+              resultRevision: nextRevision,
+              persisted: false,
+              warnings: ['Dữ liệu có thể mất khi tải lại trang.'],
+            };
+            setLastMutation(warnRes);
+            return warnRes;
+          }
+
+          dbRevisionRef.current = nextRevision;
+          processedMutationIdsRef.current.add(mutationId);
+          if (processedMutationIdsRef.current.size > 500) {
+            const first = processedMutationIdsRef.current.values().next().value;
+            if (first) processedMutationIdsRef.current.delete(first);
+          }
+          const journalWrite = recordMutationJournalEntry({
+            mutationId,
+            actorUserId: actorId,
+            workspaceId: wsId,
+            operationType: opType,
+            targetEntityId: options?.targetEntityId,
+            payloadFingerprint: payloadFp,
+            resultRevision: nextRevision,
+            status: 'PERSISTED',
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
+          dbLatestRef.current = nextState;
+          setDb(nextState);
+          if (toastMessage) showToast(toastMessage);
+          const warnings =
+            journalWrite.storage === 'SESSION_ONLY'
+              ? ['Cảnh báo phục hồi: dữ liệu nghiệp vụ đã lưu nhưng Mutation Journal chỉ nằm trên RAM (cần flush lại khi storage rảnh).']
+              : undefined;
+          const persistedRes: MutationResult = {
+            ...baseMeta,
+            ok: true,
+            status: 'PERSISTED',
+            revision: nextRevision,
+            resultRevision: nextRevision,
+            persisted: true,
+            ...(warnings ? { warnings } : {}),
+          };
+          setLastMutation(persistedRes);
+          return persistedRes;
+        } catch {
+          // Record FAILED so retries proceed cleanly (never replayed as success!)
+          recordMutationJournalEntry({
+            mutationId,
+            actorUserId: actorId,
+            workspaceId: wsId,
+            operationType: opType,
+            targetEntityId: options?.targetEntityId,
+            payloadFingerprint: payloadFp,
+            resultRevision: prevRevision,
+            status: 'FAILED',
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
+          // Safe rollback: NEVER overwrite a newer revision committed concurrently!
+          if (dbRevisionRef.current === prevRevision) {
+            dbLatestRef.current = prevSnapshot;
+            setDb(prevSnapshot);
+          }
+          const failRes: MutationResult = {
+            ...baseMeta,
+            ok: false,
+            status: 'FAILED',
+            errorCode: 'STORAGE_ERROR',
+            message: 'Ghi dữ liệu cục bộ thất bại; đã bảo vệ phiên bản mới nhất.',
+            revision: dbRevisionRef.current,
+            resultRevision: dbRevisionRef.current,
+            persisted: false,
+          };
+          setLastMutation(failRes);
+          showToast(failRes.message || 'Lưu dữ liệu thất bại.', 'info');
+          return failRes;
         }
-        const failRes: MutationResult = {
-          ...baseMeta,
-          ok: false,
-          status: 'FAILED',
-          errorCode: 'STORAGE_ERROR',
-          message: 'Ghi dữ liệu cục bộ thất bại; đã bảo vệ phiên bản mới nhất.',
-          revision: dbRevisionRef.current,
-          resultRevision: dbRevisionRef.current,
-          persisted: false,
-        };
-        setLastMutation(failRes);
-        showToast(failRes.message || 'Lưu dữ liệu thất bại.', 'info');
-        return failRes;
+      };
+
+      const nav =
+        typeof navigator !== 'undefined'
+          ? (navigator as Navigator & {
+              locks?: { request: <T>(name: string, fn: () => Promise<T>) => Promise<T> };
+            })
+          : undefined;
+      if (nav?.locks?.request) {
+        return nav.locks.request(`nestra-db-write-${wsId}`, runCriticalSection);
       }
+      return runCriticalSection();
     },
     [showToast, currentUserId, activeWorkspaceId]
   );

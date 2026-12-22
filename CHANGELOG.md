@@ -1,6 +1,14 @@
 # CHANGELOG.md
 
 ## [3.2.0-rc (dev)] — 2026-12-22 (`CONNECTED BETA & FINAL ACCEPTANCE` — package version kept at `3.1.0-beta.1`)
+### Prompt 10 Release Sprint Hardening (Baseline `5635961`, run `51062789405`, N07–N12)
+- **N07 Appointment Authorization & Date Guards**: Removed `isHostSide` bypass over `authorizeEntityAction()` in `src/services/bookingService.ts`; dropped phone-only ownership proof in favor of strict `seekerUserId`; blocked date/time mutations outside `RESCHEDULED` and blocked confirming past-due appointments.
+- **N08–N09 Permission Matrix 3.0 & Role-Specific Org Scopes**: Enforced all absolute-deny invariants (self-approval, self-grant, non-owner `RENTAL_PASSPORT` re-share, private entity isolation, revoked/expired/mismatched delegation grants) before every allow branch; replaced blanket org access with explicit `ROLE_ORG_SCOPES` (`landlord`, `owner`, `operator`, `broker`, `accountant`, `service_provider`, `org_admin`) plus scoped `moderator` role (fixing `MODERATION_ROLES` fall-through when a platform admin also belongs to the target organization).
+- **BATCH 06 Web Locks Commit Serialization**: Wrapped idempotency check, `expectedRevision` check, `PENDING` journal entry, `persistDemoState`, and `PERSISTED`/`FAILED` journal update inside `navigator.locks.request('nestra-db-write-${wsId}', ...)` in `src/contexts/AppStoreContext.tsx`.
+- **N10 Honest Browser Suite Classification**: Relabeled `tests/e2e/flows-i-to-o.spec.ts` truthfully as `UI_CHECK`, `PERSISTENCE_E2E`, and `SMOKE_TEST`, added reload persistence verification in Flow M and mobile `390x844` `/tim-kiem` overflow check in Flow O.
+- **N11 Validated Service Worker Install Caching**: Replaced bare `cache.addAll()` in `public/sw.js` with per-asset `fetch(..., { credentials: 'same-origin' })` + `isCacheableResponse()`, rejecting redirects and unknown destinations and scoping cache matches to `CACHE_NAME`.
+- **N12 Honest Gate Status & Verification**: **`258 / 258` unit tests PASS**, `tsc --noEmit` PASS, production build PASS. External gates remain honestly `CI_LOG_ACCESS_BLOCKED`, `BROWSER_E2E=BLOCKED`, `DEPLOYED_COMMIT_UNVERIFIED`, `LIVE_VERIFICATION_NOT_TESTED`.
+
 ### Prompt 09 Fixes & Hardening (Baseline `b013178`, N01–N06)
 - **N01 Permission Matrix 2.0 & Service Wiring**: Rewrote `src/services/permissionMatrixService.ts` as strictly deny-by-default across 9 actions × 13 entity types with runtime input checks, mandatory owner/workspace checks on private entities, grant expiry/revocation, self-approval denial, and `RENTAL_PASSPORT` re-share denial. Wired `authorizeEntityAction()` into `favoritesService.ts`, `offerService.ts`, `commissionService.ts`, and `bookingService.ts`.
 - **N02 Mutation Journal 5.0**: Deterministic memory-vs-disk merge (never lets stale disk overwrite newer memory), strict persisted record validation, and `flushMutationJournalToStorage()` recovery.

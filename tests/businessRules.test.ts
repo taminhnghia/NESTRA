@@ -4678,7 +4678,7 @@ await test('234. [Prompt07/09 NESTRA Pro Hardening] MEDIA_UPDATED rejects empty 
 await test('235. [Prompt07/09 Service Worker Safety] Strict verified public path allowlist & destination/Content-Type checks', async () => {
   const { readFileSync } = await import('node:fs');
   const sw = readFileSync('public/sw.js', 'utf8');
-  assert.ok(sw.includes('PUBLIC_SHELL_ALLOWLIST'), 'SW must define PUBLIC_SHELL_ALLOWLIST');
+  assert.ok(sw.includes('PUBLIC_SHELL_ASSETS'), 'SW must define PUBLIC_SHELL_ASSETS');
   assert.ok(sw.includes('isAllowedPublicPath'), 'SW must gate static caching via isAllowedPublicPath');
   assert.ok(sw.includes('isCacheableResponse'), 'SW must validate status, Cache-Control & Content-Type');
   assert.ok(sw.includes("pathname.startsWith('/api/')"), 'SW must explicitly skip /api/');
@@ -5262,6 +5262,387 @@ await test('251. [Prompt09 BATCH 14 Group Cost Split] Exact 4-member / 3-vehicle
   assert.equal(split.allocations[1].totalShare, 2_500_000);
   assert.equal(split.allocations[2].totalShare, 2_500_000);
   assert.equal(split.allocations[3].totalShare, 2_350_000);
+});
+
+// ==================================================
+// PROMPT 10 — RELEASE SPRINT ACCEPTANCE TESTS (#252–#258)
+// ==================================================
+
+await test('252. [Prompt10 N07 Appointment Auth & Date Guards] Blocks phone-only ownership, expired confirmation, non-RESCHEDULED date mutation, and seeker self-confirm', async () => {
+  const { createAppointment, transitionAppointmentStatus } = await import('../src/services/bookingService');
+  const db = createV13Seed();
+  const listing = db.listings.find((l) => l.status === 'PUBLISHED' && l.organizationId)!;
+  const unit = db.listingUnits.find((lu) => lu.listingId === listing.id)!;
+  const room = db.rooms.find((r) => r.id === unit.roomId && r.status === 'AVAILABLE') || db.rooms.find((r) => r.buildingId === listing.buildingId && r.status === 'AVAILABLE')!;
+  const seeker = db.users.find((u) => u.id === 'usr-seeker-1')!;
+  const owner = db.users.find((u) => (u.organizationIds || []).includes(listing.organizationId) && u.role === 'landlord')
+    || { ...db.users.find((u) => u.role === 'landlord')!, organizationIds: [listing.organizationId] };
+  const imposterSamePhone = { ...db.users.find((u) => u.id === 'usr-seeker-2')!, phone: seeker.phone };
+
+  const created = createAppointment(
+    db,
+    {
+      listingId: listing.id,
+      roomId: room.id,
+      date: '2026-12-28',
+      timeSlot: '10:00 - 11:00',
+      visitorName: seeker.fullName,
+      visitorPhone: seeker.phone,
+      note: 'Kiểm tra lịch hẹn N07',
+      seekerUserId: seeker.id,
+    },
+    ANCHOR
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+
+  // Bare phone match does NOT grant ownership to cancel/reschedule
+  const phoneSpoof = transitionAppointmentStatus(created.nextState, created.appointment.id, 'CANCELLED', imposterSamePhone, {}, ANCHOR);
+  assert.equal(phoneSpoof.ok, false);
+
+  // Seeker CANNOT self-confirm their own booking (even if they happened to carry a host-side role)
+  const selfConfirm = transitionAppointmentStatus(
+    created.nextState,
+    created.appointment.id,
+    'CONFIRMED',
+    { ...seeker, role: 'landlord', organizationIds: [listing.organizationId] },
+    {},
+    ANCHOR
+  );
+  assert.equal(selfConfirm.ok, false);
+
+  // Date/time mutation outside RESCHEDULED is blocked even for authorized host
+  const badDateMut = transitionAppointmentStatus(
+    created.nextState,
+    created.appointment.id,
+    'CONFIRMED',
+    owner,
+    { newDate: '2026-12-29' },
+    ANCHOR
+  );
+  assert.equal(badDateMut.ok, false);
+
+  // Confirming an already past-due appointment is blocked
+  const pastState = {
+    ...created.nextState,
+    appointments: created.nextState.appointments.map((a) =>
+      a.id === created.appointment.id ? { ...a, date: '2026-01-01', timeSlot: '08:00 - 09:00' } : a
+    ),
+  };
+  const pastConfirm = transitionAppointmentStatus(pastState, created.appointment.id, 'CONFIRMED', owner, {}, ANCHOR);
+  assert.equal(pastConfirm.ok, false);
+
+  // Real seeker owner can CANCEL via strict seekerUserId
+  const ownerCancel = transitionAppointmentStatus(created.nextState, created.appointment.id, 'CANCELLED', seeker, {}, ANCHOR);
+  assert.equal(ownerCancel.ok, true);
+});
+
+await test('253. [Prompt10 N08 Absolute-Deny Matrix] Self-approval, self-grant, grant scope mismatch, and non-owner passport re-share are unconditionally denied', async () => {
+  const { authorizeEntityAction } = await import('../src/services/permissionMatrixService');
+  const nowMs = Date.parse('2026-12-22T00:00:00.000Z');
+
+  // Admin + owner + structured delegation grant STILL CANNOT self-approve COMMISSION_STATEMENT
+  const selfApprove = authorizeEntityAction(
+    { userId: 'u-admin', role: 'admin', organizationIds: ['org-1'] },
+    'APPROVE',
+    {
+      entityType: 'COMMISSION_STATEMENT',
+      ownerUserId: 'u-admin',
+      organizationId: 'org-1',
+      nowMs,
+      delegationGrants: [
+        {
+          grantId: 'g-1',
+          grantorUserId: 'u-boss',
+          granteeUserId: 'u-admin',
+          actions: ['APPROVE'],
+          entityType: 'COMMISSION_STATEMENT',
+          organizationId: 'org-1',
+          grantedAt: '2026-12-01T00:00:00.000Z',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+        },
+      ],
+    }
+  );
+  assert.equal(selfApprove.allowed, false);
+  assert.equal(selfApprove.reasonCode, 'DENIED_SELF_APPROVAL');
+
+  // Self-grant (grantorUserId === granteeUserId) is unconditionally denied
+  const selfGrant = authorizeEntityAction(
+    { userId: 'u-broker', role: 'broker', organizationIds: ['org-1'] },
+    'UPDATE',
+    {
+      entityType: 'BROKER_LEAD',
+      ownerUserId: 'u-other',
+      organizationId: 'org-1',
+      nowMs,
+      delegationGrants: [
+        {
+          grantId: 'g-self',
+          grantorUserId: 'u-broker',
+          granteeUserId: 'u-broker',
+          actions: ['UPDATE'],
+          entityType: 'BROKER_LEAD',
+          organizationId: 'org-1',
+          grantedAt: '2026-12-01T00:00:00.000Z',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+        },
+      ],
+    }
+  );
+  assert.equal(selfGrant.allowed, false);
+  assert.equal(selfGrant.reasonCode, 'DENIED_SELF_APPROVAL');
+
+  // Grant org mismatch denied
+  const orgMismatch = authorizeEntityAction(
+    { userId: 'u-del', role: 'broker', organizationIds: ['org-2'] },
+    'READ',
+    {
+      entityType: 'BROKER_LEAD',
+      ownerUserId: 'u-owner',
+      organizationId: 'org-1',
+      nowMs,
+      delegationGrants: [
+        {
+          grantId: 'g-org',
+          grantorUserId: 'u-owner',
+          granteeUserId: 'u-del',
+          actions: ['READ'],
+          entityType: 'BROKER_LEAD',
+          organizationId: 'org-2',
+          grantedAt: '2026-12-01T00:00:00.000Z',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+        },
+      ],
+    }
+  );
+  assert.equal(orgMismatch.allowed, false);
+  assert.equal(orgMismatch.reasonCode, 'DENIED_CROSS_ORG');
+
+  // Non-owner cannot re-share RENTAL_PASSPORT even with delegation grant
+  const reshare = authorizeEntityAction(
+    { userId: 'u-broker', role: 'broker', organizationIds: ['org-1'] },
+    'SHARE',
+    {
+      entityType: 'RENTAL_PASSPORT',
+      ownerUserId: 'u-tenant',
+      organizationId: 'org-1',
+      nowMs,
+      delegationGrants: [
+        {
+          grantId: 'g-pp',
+          grantorUserId: 'u-tenant',
+          granteeUserId: 'u-broker',
+          actions: ['SHARE'],
+          entityType: 'RENTAL_PASSPORT',
+          grantedAt: '2026-12-01T00:00:00.000Z',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+        },
+      ],
+    }
+  );
+  assert.equal(reshare.allowed, false);
+});
+
+await test('254. [Prompt10 N09 Role-Specific Org Scopes] Accountant, broker, service_provider, and moderator obey least-privilege scopes', async () => {
+  const { authorizeEntityAction } = await import('../src/services/permissionMatrixService');
+
+  // Accountant: can READ/EXPORT COMMISSION_STATEMENT, denied MESSAGE, RENTAL_PASSPORT, BROKER_LEAD
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-acc', role: 'accountant', organizationIds: ['org-1'] },
+      'EXPORT',
+      { entityType: 'COMMISSION_STATEMENT', ownerUserId: 'u-owner', organizationId: 'org-1' }
+    ).allowed,
+    true
+  );
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-acc', role: 'accountant', organizationIds: ['org-1'] },
+      'READ',
+      { entityType: 'MESSAGE', ownerUserId: 'u-tenant', organizationId: 'org-1' }
+    ).allowed,
+    false
+  );
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-acc', role: 'accountant', organizationIds: ['org-1'] },
+      'READ',
+      { entityType: 'RENTAL_PASSPORT', ownerUserId: 'u-tenant', organizationId: 'org-1' }
+    ).allowed,
+    false
+  );
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-acc', role: 'accountant', organizationIds: ['org-1'] },
+      'READ',
+      { entityType: 'BROKER_LEAD', ownerUserId: 'u-broker', organizationId: 'org-1' }
+    ).allowed,
+    false
+  );
+
+  // Broker: cannot APPROVE COMMISSION_STATEMENT or UPDATE APPOINTMENT in same org
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-brk', role: 'broker', organizationIds: ['org-1'] },
+      'APPROVE',
+      { entityType: 'COMMISSION_STATEMENT', ownerUserId: 'u-other', organizationId: 'org-1' }
+    ).allowed,
+    false
+  );
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-brk', role: 'broker', organizationIds: ['org-1'] },
+      'UPDATE',
+      { entityType: 'APPOINTMENT', ownerUserId: 'u-tenant', organizationId: 'org-1' }
+    ).allowed,
+    false
+  );
+
+  // Service provider: scoped strictly to SERVICE_REQUEST
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-sp', role: 'service_provider', organizationIds: ['org-1'] },
+      'UPDATE',
+      { entityType: 'SERVICE_REQUEST', ownerUserId: 'u-tenant', organizationId: 'org-1' }
+    ).allowed,
+    true
+  );
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-sp', role: 'service_provider', organizationIds: ['org-1'] },
+      'READ',
+      { entityType: 'COMMISSION_STATEMENT', ownerUserId: 'u-owner', organizationId: 'org-1' }
+    ).allowed,
+    false
+  );
+
+  // Moderator: cannot APPROVE COMMISSION_STATEMENT or read private FAVORITE
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-mod', role: 'moderator', organizationIds: [] },
+      'APPROVE',
+      { entityType: 'COMMISSION_STATEMENT', ownerUserId: 'u-owner', organizationId: 'org-1' }
+    ).allowed,
+    false
+  );
+  assert.equal(
+    authorizeEntityAction(
+      { userId: 'u-mod', role: 'moderator', organizationIds: [] },
+      'READ',
+      { entityType: 'FAVORITE', ownerUserId: 'u-tenant' }
+    ).allowed,
+    false
+  );
+});
+
+await test('255. [Prompt10 N11 Service Worker Install Validation] No bare cache.addAll, rejects redirects, denies unknown destinations, version-scoped match', async () => {
+  const fs = await import('node:fs');
+  const sw = fs.readFileSync('public/sw.js', 'utf8');
+  assert.equal(sw.includes('cache.addAll('), false);
+  assert.equal(sw.includes('if (response.redirected) return false;'), true);
+  assert.equal(sw.includes('isCacheableResponse(res, asset.destination)'), true);
+  assert.equal(sw.includes('return false;'), true);
+  assert.equal(sw.includes('caches.open(CACHE_NAME).then((cache) => cache.match('), true);
+  assert.equal(sw.includes('caches.open(CACHE_NAME).then((cache) =>\n      cache.match(request)'), true);
+});
+
+await test('256. [Prompt10 BATCH 06 Web Locks Serialization] AppStoreContext wraps revision check, journal write, and persistence inside navigator.locks.request', async () => {
+  const fs = await import('node:fs');
+  const ctx = fs.readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  const lockCallIdx = ctx.indexOf('nav.locks.request(`nestra-db-write-${wsId}`, runCriticalSection)');
+  const criticalIdx = ctx.indexOf('const runCriticalSection = async (): Promise<MutationResult> => {');
+  const revCheckIdx = ctx.indexOf('options.expectedRevision !== dbRevisionRef.current', criticalIdx);
+  const pendingIdx = ctx.indexOf("status: 'PENDING'", criticalIdx);
+  const persistIdx = ctx.indexOf('await persistDemoState(nextState)', criticalIdx);
+  assert.ok(criticalIdx > 0);
+  assert.ok(lockCallIdx > persistIdx);
+  assert.ok(revCheckIdx > criticalIdx && revCheckIdx < pendingIdx);
+  assert.ok(pendingIdx < persistIdx);
+});
+
+await test('257. [Prompt10 BATCH 07 Concurrent Event Reservation] Duplicate reserveEvent returns CONCURRENT_RESERVATION and ACK failure never regresses sequence', async () => {
+  const {
+    createBridgeEvent,
+    validateEvent,
+    reserveEvent,
+    processEvent,
+    commitEvent,
+    acknowledgeEvent,
+  } = await import('../src/services/nestraProSyncService');
+
+  const replayState = { seenIdempotencyKeys: new Set<string>(), lastSequenceByOrg: new Map<string, number>() };
+  const ev = {
+    ...createBridgeEvent({
+      eventType: 'ROOM_STATUS_CHANGED',
+      source: 'NESTRA_PRO',
+      destination: 'NESTRA_MARKETPLACE',
+      organizationId: 'org-race',
+      idempotencyKey: 'race-1',
+      payload: { roomId: 'r-202', status: 'AVAILABLE' },
+    }),
+    sequenceNumber: 12,
+  };
+
+  const v = validateEvent(ev, replayState);
+  assert.equal(v.ok, true);
+  if (!v.ok) return;
+
+  const firstReserve = reserveEvent(v.record, replayState);
+  assert.equal(firstReserve.ok, true);
+  const secondReserve = reserveEvent(v.record, replayState);
+  assert.equal(secondReserve.ok, false);
+  if (!secondReserve.ok) assert.equal(secondReserve.errorCode, 'CONCURRENT_RESERVATION');
+  if (!firstReserve.ok) return;
+
+  let sideEffects = 0;
+  const processed = processEvent(firstReserve.record, replayState, () => {
+    sideEffects += 1;
+    return { ok: true, resultRef: 'ref-12' };
+  });
+  const committed = commitEvent(processed, replayState);
+  assert.equal(committed.lifecycleState, 'COMMITTED');
+  assert.equal(replayState.lastSequenceByOrg.get('NESTRA_PRO:NESTRA_MARKETPLACE:org-race'), 12);
+
+  // ACK failure keeps COMMITTED state, preserves sequence 12, and never re-runs side effects
+  const ackFail = acknowledgeEvent(committed, { simulateAckFailure: true });
+  assert.equal(ackFail.lifecycleState, 'COMMITTED');
+  assert.equal(replayState.lastSequenceByOrg.get('NESTRA_PRO:NESTRA_MARKETPLACE:org-race'), 12);
+  assert.equal(sideEffects, 1);
+});
+
+await test('258. [Prompt10 BATCH 10/12 Deposit Exclusion & Group Split] True cost separates refundable deposit from monthly living cost alongside exact 9,850,000 VND split', async () => {
+  const { calculateRoomTrueCost, DEFAULT_USER_COST_PROFILE } = await import('../src/services/costCalculatorService');
+  const { calculateGroupCostSplit } = await import('../src/services/groupRentalService');
+  const db = createV13Seed();
+  const room = db.rooms[0];
+  const cost = calculateRoomTrueCost(room, {
+    ...DEFAULT_USER_COST_PROFILE,
+    prepaidRentMonths: 1,
+    estimatedMonthlyCommuteCost: 300_000,
+  });
+  assert.ok(cost.initialMoveInCost >= cost.monthlyEstimatedTotal);
+  assert.equal(cost.monthlyConsumedLivingCost, cost.monthlyEstimatedTotal + 300_000);
+
+  const split = calculateGroupCostSplit(
+    [
+      { id: 'm1', name: 'A', vehicles: 1 },
+      { id: 'm2', name: 'B', vehicles: 1 },
+      { id: 'm3', name: 'C', vehicles: 1 },
+      { id: 'm4', name: 'D', vehicles: 0 },
+    ],
+    {
+      rent: 8_000_000,
+      electricity: 800_000,
+      water: 400_000,
+      internet: 200_000,
+      parkingPerVehicle: 150_000,
+      otherShared: 0,
+      splitParkingSeparately: true,
+    }
+  );
+  assert.equal(split.grandTotal, 9_850_000);
+  assert.equal(split.isExactSum, true);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

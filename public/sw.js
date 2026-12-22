@@ -1,31 +1,34 @@
-/* NESTRA Service Worker — Strict Verified Public Asset Caching (Prompt 09 — BATCH 21 / N06).
+/* NESTRA Service Worker — Validated Install & Fetch Public Asset Caching (Prompt 10 — BATCH 16 / N11).
  * Build-specific CACHE_VERSION is stamped into dist/sw.js at build time by vite.config.ts.
- * - NO extension-only fallback caching!
- * - Checks request origin, method, destination, HTTP status, Content-Type, and Cache-Control.
- * - NEVER caches /api/*, private/no-store responses, or HTML fallbacks disguised as JS/CSS/images.
+ * - Shares strict isCacheableResponse() validator across BOTH install and fetch (NO bare cache.addAll!).
+ * - Checks origin, path, method, destination, redirect, HTTP status, Content-Type, and Cache-Control.
+ * - NEVER caches /api/*, private/no-store responses, redirects, unknown destinations, or HTML fallbacks as assets.
  */
 const CACHE_PREFIX = 'nestra-static-';
 const CACHE_VERSION = '__NESTRA_BUILD_ID__';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
-const PUBLIC_SHELL_ALLOWLIST = new Set([
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-]);
+const PUBLIC_SHELL_ASSETS = [
+  { url: '/', destination: 'document' },
+  { url: '/index.html', destination: 'document' },
+  { url: '/manifest.webmanifest', destination: 'manifest' },
+  { url: '/pwa-192x192.png', destination: 'image' },
+  { url: '/pwa-512x512.png', destination: 'image' },
+];
 
+const PUBLIC_SHELL_PATHS = new Set(PUBLIC_SHELL_ASSETS.map((a) => a.url));
 const VERIFIED_PUBLIC_PREFIXES = ['/assets/', '/brand/'];
 
 function isAllowedPublicPath(pathname) {
   if (pathname === '/api' || pathname.startsWith('/api/')) return false;
-  if (PUBLIC_SHELL_ALLOWLIST.has(pathname)) return true;
+  if (PUBLIC_SHELL_PATHS.has(pathname)) return true;
   return VERIFIED_PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
 function isCacheableResponse(response, destination) {
   if (!response || !response.ok || response.status !== 200) return false;
+  if (response.redirected) return false;
+
   const cc = (response.headers.get('cache-control') || '').toLowerCase();
   if (cc.includes('no-store') || cc.includes('private')) return false;
 
@@ -33,18 +36,33 @@ function isCacheableResponse(response, destination) {
   if (destination === 'document') {
     return ct.includes('text/html');
   }
-  // Never cache HTML fallback as a script, stylesheet, font, or image!
+  // Never cache HTML fallback as a script, stylesheet, font, image, or manifest!
   if (ct.includes('text/html')) return false;
   if (destination === 'script') return ct.includes('javascript') || ct.includes('ecmascript');
   if (destination === 'style') return ct.includes('text/css');
   if (destination === 'image') return ct.startsWith('image/');
   if (destination === 'font') return ct.includes('font') || ct.includes('octet-stream');
-  return true;
+  if (destination === 'manifest') return ct.includes('manifest') || ct.includes('json');
+  // Strict deny-by-default for unknown request destinations!
+  return false;
 }
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(Array.from(PUBLIC_SHELL_ALLOWLIST))).catch(() => undefined)
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        PUBLIC_SHELL_ASSETS.map(async (asset) => {
+          try {
+            const res = await fetch(asset.url, { credentials: 'same-origin' });
+            if (isCacheableResponse(res, asset.destination)) {
+              await cache.put(asset.url, res.clone());
+            }
+          } catch {
+            // Never block SW install on transient single-asset offline failure
+          }
+        })
+      )
+    )
   );
   // Wait for explicit SKIP_WAITING message so active forms never reload mid-edit.
 });
@@ -92,26 +110,27 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.open(CACHE_NAME).then((cache) => cache.match('/index.html')))
     );
     return;
   }
 
-  // Strictly verified public paths only (no extension-only caching!)
+  // Strictly verified public paths & known destinations only
   if (!isAllowedPublicPath(url.pathname)) return;
   if (request.destination === 'document') return;
 
   event.respondWith(
-    caches.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((res) => {
-          if (isCacheableResponse(res, request.destination)) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return res;
-        })
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((res) => {
+            if (isCacheableResponse(res, request.destination)) {
+              cache.put(request, res.clone());
+            }
+            return res;
+          })
+      )
     )
   );
 });

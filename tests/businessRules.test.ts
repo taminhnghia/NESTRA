@@ -6107,8 +6107,15 @@ await test('276. [Mega 12 Vercel Payment Endpoints] Rejects wrong methods and re
   await webhookHandler({ method: 'GET' }, r3);
   assert.equal(r3.get().statusCode, 405);
 
+  const r4Malformed = mockRes();
+  await webhookHandler({ method: 'POST', body: {} }, r4Malformed);
+  assert.equal(r4Malformed.get().statusCode, 400);
+
   const r4 = mockRes();
-  await webhookHandler({ method: 'POST', body: {} }, r4);
+  await webhookHandler(
+    { method: 'POST', body: { code: '00', data: { orderCode: 123 }, signature: 'placeholder' } },
+    r4
+  );
   assert.equal(r4.get().statusCode, 503);
 
   const r5 = mockRes();
@@ -6586,6 +6593,124 @@ await test('296. [Mega 15 & 15A Reports + Local Image Assets] All 6 new reports 
   const homeSrc = fs.readFileSync('src/components/HomeSections.tsx', 'utf8');
   assert.ok(homeSrc.includes('lifestyle_student_1797951381373.jpg'));
   assert.ok(homeSrc.includes('lifestyle_corporate_1797951383085.jpg'));
+});
+
+await test('297. [P0 Hotfix 16B] Minimal api/health.ts has zero imports/dependencies and responds 200 JSON / 405 non-GET', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync('api/health.ts', 'utf8');
+  assert.equal(/\bimport\s+/.test(src), false, 'api/health.ts must have zero imports');
+  assert.equal(/\brequire\(/.test(src), false, 'api/health.ts must have zero require() calls');
+
+  const healthHandler = (await import('../api/health')).default;
+  let statusCode = 0;
+  let body: Record<string, unknown> = {};
+  const mockRes = {
+    status(c: number) { statusCode = c; return mockRes; },
+    json(p: unknown) { body = p as Record<string, unknown>; },
+    setHeader() {},
+  };
+  healthHandler({ method: 'GET' }, mockRes);
+  assert.equal(statusCode, 200);
+  assert.equal(body.service, 'NESTRA');
+  assert.equal(body.status, 'OK');
+  assert.equal(typeof body.timestamp, 'string');
+
+  healthHandler({ method: 'POST' }, mockRes);
+  assert.equal(statusCode, 405);
+});
+
+await test('298. [P0 Hotfix 16B] api/payment/health.ts is isolated from payosService/supabaseServer/SDKs and returns safe 200 JSON', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync('api/payment/health.ts', 'utf8');
+  const codeOnly = src
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('*') && !line.trim().startsWith('//'))
+    .join('\n');
+  assert.equal(codeOnly.includes('payosService'), false);
+  assert.equal(codeOnly.includes('supabaseServer'), false);
+  assert.equal(codeOnly.includes('@payos/node'), false);
+  assert.equal(codeOnly.includes('@supabase/supabase-js'), false);
+  assert.ok(codeOnly.includes('../_lib/paymentEnv.js'));
+  assert.ok(codeOnly.includes('../_lib/paymentLogger.js'));
+
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { engines?: { node?: string }; packageManager?: string };
+  assert.equal(pkg.engines?.node, '22.x');
+  assert.ok(pkg.packageManager?.startsWith('bun@'));
+});
+
+await test('299. [P0 Hotfix 16B] Webhook strict sample check, lazy SDK loading, safe logging, and explicit .js ESM extensions', async () => {
+  const fs = await import('node:fs');
+  const { computePayosWebhookSignature, isPayosSampleWebhookPayload } = await import('../api/_lib/payosWebhook');
+  const { sanitizeLogMeta } = await import('../api/_lib/paymentLogger');
+
+  // Must NEVER classify solely by orderCode 123 OR description VQRIO123
+  assert.equal(isPayosSampleWebhookPayload({ orderCode: 123, amount: 299000, currency: 'VND', description: 'REAL ORDER' }), false);
+  assert.equal(isPayosSampleWebhookPayload({ orderCode: 999999, amount: 3000, currency: 'VND', description: 'VQRIO123' }), false);
+  assert.equal(
+    isPayosSampleWebhookPayload(
+      { orderCode: 123, amount: 3000, currency: 'VND', description: 'VQRIO123' },
+      { code: '00', success: true }
+    ),
+    true
+  );
+
+  // Safe logger must strip secrets & banking details
+  const safe = sanitizeLogMeta({
+    orderCode: 123,
+    apiKey: 'secret',
+    checksumKey: 'secret',
+    counterAccountNumber: '00001111',
+    signature: 'abcdef',
+  });
+  assert.equal(safe.orderCode, 123);
+  assert.equal('apiKey' in safe, false);
+  assert.equal('checksumKey' in safe, false);
+  assert.equal('counterAccountNumber' in safe, false);
+  assert.equal('signature' in safe, false);
+
+  // Verify genuine signed sample succeeds with HTTP 200 even when Supabase env vars are missing
+  const prevChecksum = process.env.PAYOS_CHECKSUM_KEY;
+  const prevSbUrl = process.env.SUPABASE_URL;
+  const prevViteSbUrl = process.env.VITE_SUPABASE_URL;
+  const prevSbSecret = process.env.SUPABASE_SECRET_KEY;
+  try {
+    process.env.PAYOS_CHECKSUM_KEY = 'hotfix-test-checksum-only';
+    delete process.env.SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.SUPABASE_SECRET_KEY;
+
+    const webhookHandler = (await import('../api/payment/webhook')).default;
+    const sampleData = { orderCode: 123, amount: 3000, currency: 'VND', description: 'VQRIO123' };
+    const sampleSig = computePayosWebhookSignature(sampleData, process.env.PAYOS_CHECKSUM_KEY);
+    let statusCode = 0;
+    let body: Record<string, unknown> = {};
+    const mockRes = {
+      status(c: number) { statusCode = c; return mockRes; },
+      json(p: unknown) { body = p as Record<string, unknown>; },
+      setHeader() {},
+    };
+    await webhookHandler({ method: 'POST', headers: {}, body: { code: '00', success: true, data: sampleData, signature: sampleSig } }, mockRes);
+    assert.equal(statusCode, 200);
+    assert.equal(body.status, 'SAMPLE_VERIFIED');
+
+    await webhookHandler({ method: 'POST', headers: {}, body: { code: '00', success: true, data: sampleData, signature: 'a'.repeat(64) } }, mockRes);
+    assert.equal(statusCode, 401);
+  } finally {
+    if (prevChecksum === undefined) delete process.env.PAYOS_CHECKSUM_KEY; else process.env.PAYOS_CHECKSUM_KEY = prevChecksum;
+    if (prevSbUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = prevSbUrl;
+    if (prevViteSbUrl === undefined) delete process.env.VITE_SUPABASE_URL; else process.env.VITE_SUPABASE_URL = prevViteSbUrl;
+    if (prevSbSecret === undefined) delete process.env.SUPABASE_SECRET_KEY; else process.env.SUPABASE_SECRET_KEY = prevSbSecret;
+  }
+
+  // Ensure every relative import inside api/payment/*.ts ends with .js
+  for (const file of ['api/payment/health.ts', 'api/payment/webhook.ts', 'api/payment/create.ts', 'api/payment/status.ts', 'api/payment/cancel.ts']) {
+    const content = fs.readFileSync(file, 'utf8');
+    const relImports = [...content.matchAll(/from\s+['"](\.[^'"]+)['"]/g)].map((m) => m[1]);
+    for (const imp of relImports) {
+      assert.ok(imp.endsWith('.js'), `${file} has ESM-unsafe extensionless import: ${imp}`);
+    }
+  }
+  assert.ok(fs.existsSync('HOTFIX_16B_VERCEL_RUNTIME_REPORT.md'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

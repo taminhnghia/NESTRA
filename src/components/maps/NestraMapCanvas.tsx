@@ -145,11 +145,18 @@ export function NestraMapCanvas({
       emitState('OPENFREEMAP_VECTOR', 'LOADING_STYLE');
       setErrorMessage(null);
       try {
-        const [maplibregl] = await Promise.all([
+        const [maplibregl, workerUrlMod] = await Promise.all([
           import('maplibre-gl'),
+          import('maplibre-gl/dist/maplibre-gl-worker.mjs?url'),
           import('maplibre-gl/dist/maplibre-gl.css'),
         ]);
         if (cancelled || !containerRef.current) return;
+
+        // Explicitly register the bundled module worker URL so Vite dev (.vite/deps) and prod never 404
+        const workerUrl = workerUrlMod.default;
+        if (workerUrl && typeof maplibregl.setWorkerUrl === 'function') {
+          maplibregl.setWorkerUrl(workerUrl);
+        }
 
         const styleDef = OPENFREEMAP_STYLES[styleKey] || OPENFREEMAP_STYLES.standard;
         const map = new maplibregl.Map({

@@ -1,12 +1,13 @@
 # NESTRA — Changelog
 
-## 3.1.0-beta.1 (V3.2 Stable Beta Certification Audit — Run `51332449165`, Held Pending Run #2 & Live Checks)
-- Recorded verified external CI Run **`51332449165`** (baseline commit `cadd8acbb4543eec824a51681a818368d8dc6e83`): **`320/320`** unit/security tests **PASS**, **`147/147`** Browser E2E **PASS** (`0` failed, `0` flaky), TypeScript **PASS**, Serverless **PASS**, Production Build **PASS**, Vercel deployment **PASS**, and all responsive viewport checks **PASS**.
+## 3.1.0-beta.1 (V3.2 Stable Beta Certification Audit — Runs `51332449165` & `51337920860`, Live HTTP/API Verified)
+- Recorded **2 consecutive clean external GitHub Actions CI runs**: Run #1 **`51332449165`** (`cadd8acbb4`: `320/320` unit, `147/147` Browser E2E, `0` failed, `0` flaky) and Run #2 **`51337920860`** (`fecac25416`: `QUALITY_CHECK` `158601511050`, `BUILD_CHECK` `158601761604`, `BROWSER_E2E` `158601957055` all `completed / success`).
+- Verified both live domains (`https://nestra.asia/` and `https://nestra-jet-eight.vercel.app/`, deployment **`dpl_DY85oWT6avAz48BKgSv8qHPpGnor`**): `/api/health` HTTP `200`, `/api/payment/health` HTTP `200` (`DISABLED`, all 6 flags `false`, `payosConfigStatus: "CONFIG_PRESENT"` safely disabled, `serverSupabaseStatus: "NOT_CONFIGURED"` missing `SUPABASE_SECRET_KEY`), security headers, `/robots.txt` (`Disallow: /`), `noindex, nofollow`, all 14 routes HTTP `200`, identical JS/CSS hashes (`/assets/index-gZm7m0hx.js`, `/assets/index--avusQDK.css`), live bundle version `3.1.0-beta.1`, and `/assets/aistudio/` HTTP `404`.
 - Audited single canonical version source across `package.json`, `src/config/releasePolicy.json`, `src/config/brand.ts`, `server.ts`, and admin panels; fixed duplicate `-beta` display in `src/components/AdminV22Panel.tsx:511` (`{BRAND.version}-beta` → `{BRAND.version}`).
 - Audited Supabase connected-readiness (`001`–`015` migrations, `NESTRA_MASTER_INIT.sql`, RLS across exposed tables, `009_storage_policies.sql`, optional catalog-only `013_demo_seed_optional.sql`), Google OAuth PKCE flow, `noindex` / `Disallow: /`, and commercial/payment/NESTRA Pro safety defaults.
 - Added regression test **`#321`** (`321/321` local suite) enforcing canonical version sync, `noindex` safety, and migration completeness.
 - Created/updated `STABLE_BETA_CERTIFICATION.md`, `CONNECTED_BETA_SETUP_GUIDE_VI.md`, `FINAL_STABILIZATION_REPORT.md`, `BROWSER_TEST_REPORT.md`, `RELEASE_GATE_EVIDENCE.md`, `NESTRA_RELEASE_STATUS.md`, `OWNER_ACTIONS.md`, and `CHANGELOG.md`.
-- Retained version **`3.1.0-beta.1`** until CI Run #2 and live verification of `nestra.asia` and `nestra-jet-eight.vercel.app` complete.
+- Retained version **`3.1.0-beta.1`** pending owner's quick interactive real-browser/OAuth verification before bumping to `3.2.0-beta.1`.
 
 ## 3.1.0-beta.1 (Final Patch — Owner & Host RBAC, Run `51323809724`, Unreleased to Live)
 - Verified Run **`51323809724`** / Job **`158554064609`** (baseline commit `cc37ff1a7f2bf533da38b07032212d26c6260d8f`): `QUALITY_CHECK` **PASS**, `BUILD_CHECK` **PASS**, Vercel deployment **PASS**, `BROWSER_E2E` **`141 PASS, 6 FAIL, 147 total`** (all 11 responsive widths passed; only `FLOW C` and `FLOW I` × 3 failed).

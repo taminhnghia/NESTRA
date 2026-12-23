@@ -1,3 +1,9 @@
+/**
+ * Independent minimal Vercel Node.js health check function (NESTRA DEMO /demo).
+ * - ZERO external dependencies
+ * - ZERO secret reads (permanently locked to DEMO_LOCAL)
+ */
+
 interface MinimalApiReq {
   method?: string;
 }
@@ -14,7 +20,6 @@ export default function handler(req: MinimalApiReq, res: MinimalApiRes): void {
   if (req.method !== 'GET') {
     res.status(405).json({
       service: 'NESTRA-DEMO',
-      profile: 'DEMO',
       status: 'METHOD_NOT_ALLOWED',
       error: 'Method Not Allowed. Use GET.',
     });
@@ -23,9 +28,12 @@ export default function handler(req: MinimalApiReq, res: MinimalApiRes): void {
 
   res.status(200).json({
     service: 'NESTRA-DEMO',
-    profile: 'DEMO',
-    dataMode: 'DEMO_LOCAL',
     status: 'OK',
+    deploymentProfile: 'DEMO',
+    dataMode: 'DEMO_LOCAL',
+    authReadiness: 'DEMO_LOCAL_ONLY',
+    databaseReadiness: 'DISABLED_IN_DEMO',
+    buildVersion: '3.1.0-beta.1-demo',
     timestamp: new Date().toISOString(),
   });
 }

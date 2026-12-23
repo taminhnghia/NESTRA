@@ -40,3 +40,11 @@ Every role entry in `src/config/accountMaster.ts` explicitly defines `verificati
 - `guest`: phiên khách chưa đăng nhập (chỉ xem tin `PUBLISHED`).
 - `store_manager`, `store_staff`, `delivery_staff`, `supplier`: vai trò mở rộng thương mại V3.3+ (chưa kích hoạt ở BETA).
 - `iot_admin`: vai trò khóa cứng khi `IOT_MODE=DISABLED` / `NESTRA_PRO_MODE=MOCK` (tuyệt đối không truy cập sinh trắc học, khóa thông minh, camera riêng tư, không tự động khóa cửa khi nợ).
+
+## Account Center 360 & SQL `018` Addendum
+- **Migration**: `supabase/migrations/018_public_auth_account_center.sql` (additive, idempotent; **pending live execution** on Supabase).
+- **Workflow Tables**: `public.role_applications` (`PENDING` / `APPROVED` / `REJECTED` / `SUSPENDED`), `public.organization_requests`, and `public.security_audit_logs` (all RLS-enabled).
+- **Self-Service Enforcement**: `validateRoleApplicationRequest()` (`src/services/accountCenterService.ts`) and PostgreSQL RLS both reject `INVITE_ONLY_ORG` and privileged roles (`org_admin`, `moderator`, `admin`, `super_admin`) from public self-application.
+- **Server-Side Approval**: `public.nestra_review_role_application(UUID, TEXT, TEXT)` requires `admin` / `super_admin`, blocks self-approval, blocks privileged targets, and records an audit log entry.
+- **Trigger Hardening**: `nestra_guard_profile_privilege_escalation()` now also guards `account_status`, `suspended_at`, and `suspension_reason`.
+

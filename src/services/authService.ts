@@ -24,6 +24,7 @@ export const ROLE_LABELS: Record<RoleKey, string> = {
   service_provider: 'Đơn vị dịch vụ',
   iot_admin: 'Quản trị IoT',
   org_admin: 'Quản trị tổ chức',
+  moderator: 'Kiểm duyệt viên',
   admin: 'Admin nền tảng',
   super_admin: 'Super Admin',
 };
@@ -119,6 +120,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, PermissionKey[]> = {
   service_provider: ['marketplace:read'],
   iot_admin: ['marketplace:read', 'host:access'],
   org_admin: ['marketplace:read', 'booking:create', 'owner:access', ...ALL_HOST_PERMS],
+  moderator: ['marketplace:read', 'admin:access', 'verify:moderate'],
   admin: [
     'marketplace:read',
     'booking:create',

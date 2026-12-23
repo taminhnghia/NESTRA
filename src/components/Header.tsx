@@ -164,7 +164,7 @@ export function Header({
             </div>
           ) : getOperatingMode().AUTH_MODE === 'SUPABASE' ? (
             <div className="hidden md:block">
-              <CloudAccountButton />
+              <CloudAccountButton onNavigatePath={onNavigatePath} />
             </div>
           ) : null}
 
@@ -196,7 +196,12 @@ export function Header({
               {isDemoModeAllowed() ? (
                 <DemoAccountSwitcher compact />
               ) : getOperatingMode().AUTH_MODE === 'SUPABASE' ? (
-                <CloudAccountButton />
+                <CloudAccountButton
+                  onNavigatePath={(path) => {
+                    setMobileMenuOpen(false);
+                    onNavigatePath(path);
+                  }}
+                />
               ) : null}
               <LanguageToggle compact />
             </div>
@@ -214,6 +219,7 @@ export function Header({
           {[
             { label: t.navFind, action: () => onNavigate('home'), active: currentView === 'home' },
             { label: t.navMap, action: () => onNavigate('map'), active: currentView === 'map' },
+            { label: lang === 'en' ? 'Account Center 360' : 'Tài khoản 360', action: () => onNavigatePath('/account'), active: false },
             { label: t.navRoommate, action: () => onNavigate('roommates'), active: currentView === 'roommates' },
             { label: lang === 'en' ? 'My Journey (6 steps)' : 'Hành trình thuê (6 bước)', action: () => onNavigatePath('/hanh-trinh-thue'), active: false },
             { label: lang === 'en' ? 'Messages' : 'Tin nhắn', action: () => onNavigatePath('/tin-nhan'), active: false },

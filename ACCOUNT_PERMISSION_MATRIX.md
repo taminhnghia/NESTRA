@@ -39,4 +39,13 @@
 ## Regression Verification
 - `tests/businessRules.test.ts` Test `#320`: Owner vs Direct Landlord RBAC isolation (`property_owner` has `owner:access`, denied `host:access`).
 - `tests/businessRules.test.ts` Test `#323`: Account Master reconciliation & zero self-registration of privileged roles.
+- `tests/businessRules.test.ts` Test `#326`: `moderator` strictly scoped to `['admin:access', 'marketplace:read', 'verify:moderate']` (no finance/payment/super_admin powers).
+- `tests/businessRules.test.ts` Test `#327`: Public Auth routes, safe redirects, error localization, rate limiting, 9 onboarding activities, `validateRoleApplicationRequest`, and SQL `018` RLS/RPC/trigger hardening.
 - GitHub Actions Runs `51332449165` & `51337920860`: `FLOW C` & `FLOW I` pass across Desktop, Tablet, and Mobile.
+
+## Account Center 360 & Role Application Enforcement (SQL `018`)
+- `public.role_applications`: users may only insert `status = 'PENDING'` rows for their own `user_id` and non-privileged, non-invite-only roles; only `admin` / `super_admin` may approve/reject/suspend via `public.nestra_review_role_application`.
+- `public.organization_requests`: users may submit and read their own requests; only `admin` / `super_admin` may review.
+- `public.security_audit_logs`: users read only their own entries; `admin` / `super_admin` read all entries.
+- `public.profiles`: trigger guards `platform_role`, `role_approved`, `is_verified`, `account_status`, `suspended_at`, and `suspension_reason` against direct client tampering.
+

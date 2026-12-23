@@ -71,7 +71,36 @@ export function UnauthorizedPanel({
           </div>
         )}
 
-        <div className="pt-2">
+        <div className="pt-2 flex flex-wrap justify-center gap-2">
+          {!demoMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = typeof window !== 'undefined' ? window.location.pathname : '/';
+                  if (typeof window !== 'undefined') {
+                    window.history.pushState(null, '', `/login?next=${encodeURIComponent(next)}`);
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }
+                }}
+                className="h-10 px-4 rounded-lg bg-[#123D35] hover:bg-[#167F5E] text-sm font-semibold text-white cursor-pointer"
+              >
+                {lang === 'en' ? 'Sign in' : 'Đăng nhập'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined') {
+                    window.history.pushState(null, '', '/register');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }
+                }}
+                className="h-10 px-4 rounded-lg border border-[#C9DBD2] bg-white hover:bg-[#E4EEE9] text-sm font-semibold text-[#123D35] cursor-pointer"
+              >
+                {lang === 'en' ? 'Create account' : 'Đăng ký'}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={onGoHome}

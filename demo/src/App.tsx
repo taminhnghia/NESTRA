@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { SlidersHorizontal, RotateCcw, Phone, Mail, Map as MapIcon } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppStoreProvider, useAppStore } from './contexts/AppStoreContext';
+import { AuthProvider } from './contexts/AuthContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { RoleGuard } from './components/auth/Guards';
 import { Header, type AppView } from './components/Header';
@@ -17,7 +18,7 @@ import { Toast } from './components/Toast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { BRAND } from './config/brand';
-import { getPublicBuildMetadata } from './config/runtimeConfig';
+import { getPublicBuildMetadata, isDemoModeAllowed } from './config/runtimeConfig';
 import type { GuideTopic } from './data/guideContent';
 import type { AmenityKey, AutoSearchAlert, RentalCategory, RentalListing } from './types/rental';
 import type { Landmark, MarketplaceListingView, SearchFilter, SearchSortOption } from './types/domain';
@@ -84,6 +85,9 @@ const LandlordProfilePage = lazy(() => import('./components/LandlordProfilePage'
 const PostListingModal = lazy(() => import('./components/PostListingModal').then((m) => ({ default: m.PostListingModal })));
 const PaymentCenterPage = lazy(() => import('./components/PaymentCenterPage'));
 const AuthCallbackPage = lazy(() => import('./components/AuthCallbackPage'));
+const PublicAuthPage = lazy(() => import('./components/auth/PublicAuthPage'));
+const OnboardingPage = lazy(() => import('./components/auth/OnboardingPage'));
+const AccountCenterPage = lazy(() => import('./components/auth/AccountCenterPage'));
 
 const RouteFallback = () => <RouteLoadingSkeleton />;
 
@@ -807,11 +811,13 @@ function NestraShell() {
         onOpenDemoCenter={() => setDemoCenterOpen(true)}
       />
 
-      <div className="bg-[#123D35] text-[#E4EEE9] text-center text-[10px] sm:text-[11px] font-medium px-2 sm:px-3 py-0.5 sm:py-1 leading-tight">
-        {lang === 'en'
-          ? 'Beta preview – Sample illustration data (no real transactions)'
-          : 'Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)'}
-      </div>
+      {isDemoModeAllowed() && (
+        <div className="bg-[#123D35] text-[#E4EEE9] text-center text-[10px] sm:text-[11px] font-medium px-2 sm:px-3 py-0.5 sm:py-1 leading-tight">
+          {lang === 'en'
+            ? 'Beta preview – Sample illustration data (no real transactions)'
+            : 'Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)'}
+        </div>
+      )}
 
       <main className="flex-1">
         <div key={loadState === 'READY' ? route.path : loadState} className="nestra-route-enter">
@@ -1197,6 +1203,31 @@ function NestraShell() {
               query={route.query}
               onNavigate={navigatePath}
             />
+          </Suspense>
+        ) : route.name === 'auth_login' ||
+          route.name === 'auth_register' ||
+          route.name === 'auth_forgot_password' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <PublicAuthPage
+              mode={
+                route.name === 'auth_register'
+                  ? 'register'
+                  : route.name === 'auth_forgot_password'
+                  ? 'forgot'
+                  : 'login'
+              }
+              query={route.query}
+              onNavigate={navigatePath}
+              onOpenDemoCenter={isDemoModeAllowed() ? () => setDemoCenterOpen(true) : undefined}
+            />
+          </Suspense>
+        ) : route.name === 'onboarding' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <OnboardingPage onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'account' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <AccountCenterPage initialSection={route.section} onNavigate={navigatePath} />
           </Suspense>
         ) : route.name === 'auth_callback' || route.name === 'auth_reset_password' ? (
           <Suspense fallback={<RouteFallback />}>
@@ -1628,7 +1659,7 @@ function NestraShell() {
           <PostListingModal isOpen={postModalOpen} onClose={() => setPostModalOpen(false)} onCreateListing={handleCreateListingFromModal} />
         </Suspense>
       )}
-      {demoCenterOpen && (
+      {demoCenterOpen && isDemoModeAllowed() && (
         <Suspense fallback={null}>
           <DemoCenterModal open={demoCenterOpen} onClose={() => setDemoCenterOpen(false)} onNavigate={navigatePath} />
         </Suspense>
@@ -1678,9 +1709,11 @@ export default function App() {
   return (
     <ErrorBoundary>
       <LanguageProvider>
-        <AppStoreProvider>
-          <NestraShell />
-        </AppStoreProvider>
+        <AuthProvider>
+          <AppStoreProvider>
+            <NestraShell />
+          </AppStoreProvider>
+        </AuthProvider>
       </LanguageProvider>
     </ErrorBoundary>
   );

@@ -14,9 +14,11 @@ import { getSystemActivationFlagsSnapshot, SYSTEM_ACTIVATION_FLAG_CATALOG } from
 import { getSystemIntegrationsCatalog, type IntegrationStatus } from '../services/futureAdapters';
 import { runSupabaseDiagnostics, type SupabaseDiagnosticReport } from '../services/supabaseService';
 
+import { AdminAccountsPanel } from './admin/AdminAccountsPanel';
+
 const AdminV22Panel = lazy(() => import('./AdminV22Panel'));
 
-type AdminTab = 'system' | 'v22' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
+type AdminTab = 'system' | 'accounts' | 'v22' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
 
 const FLAG_LABELS_I18N: Record<'vi' | 'en', Record<keyof FeatureFlags, string>> = {
   vi: {
@@ -236,6 +238,7 @@ export function AdminPortalPage() {
           {(
             [
               { id: 'system', label: t.adminTabSystem },
+              { id: 'accounts', label: lang === 'en' ? 'Accounts & Roles' : 'Tài khoản & Vai trò' },
               { id: 'v22', label: lang === 'en' ? 'V2.2 Operations' : 'Vận hành V2.2' },
               { id: 'marketplace', label: t.adminTabMarketplace },
               { id: 'verify', label: t.adminTabVerify },
@@ -293,6 +296,8 @@ export function AdminPortalPage() {
             </div>
           </div>
         </div>
+
+        {tab === 'accounts' && <AdminAccountsPanel />}
 
         {tab === 'v22' && (
           <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading V2.2 operations…</div>}>

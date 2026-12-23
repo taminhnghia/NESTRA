@@ -1,4 +1,4 @@
-name: NESTRA CI (Quality, Build & Browser E2E)
+name: NESTRA CI (Dual Deployment — OFFICIAL & DEMO)
 
 on:
   push:
@@ -26,9 +26,13 @@ env:
 
 jobs:
   QUALITY_CHECK:
-    name: QUALITY_CHECK (TypeCheck, Serverless Check & Unit Tests)
+    name: QUALITY_CHECK (TypeCheck, Drift Check, Serverless Check & 326+ Unit Tests)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      VITE_DEPLOYMENT_PROFILE: DEMO
+      VITE_DATA_MODE: DEMO_LOCAL
+      VITE_AUTH_MODE: DEMO
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,30 +42,31 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      - name: Environment diagnostics
-        run: |
-          echo "cwd=$(pwd)"
-          echo "git_sha=${GITHUB_SHA:-unknown}"
-          bun --version
-          node --version
-
-      - name: Install dependencies (frozen lockfile)
+      - name: Install root dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
 
       - name: TypeScript type check (app)
         run: bun run lint
 
-      - name: TypeScript NodeNext check (Vercel serverless API)
+      - name: TypeScript NodeNext check (OFFICIAL Vercel serverless API)
         run: npx tsc --ignoreConfig --types node --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck --esModuleInterop --noEmit api/health.ts api/payment/*.ts
 
-      - name: Business rules & security regression tests
+      - name: Deterministic source-drift & DEMO security invariants
+        run: bun scripts/check-demo-drift.ts --strict
+
+      - name: Business rules & security regression tests (326+ tests)
         run: bun run test:unit
 
   BUILD_CHECK:
-    name: BUILD_CHECK (Production Vite Beta Build & Hygiene)
+    name: BUILD_CHECK (Production OFFICIAL Zero-Data Build & Hygiene)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [QUALITY_CHECK]
+    env:
+      VITE_DEPLOYMENT_PROFILE: OFFICIAL
+      DEPLOYMENT_PROFILE: OFFICIAL
+      VITE_DATA_MODE: CONNECTED_SUPABASE
+      VITE_AUTH_MODE: SUPABASE
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -71,47 +76,193 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      - name: Install dependencies (frozen lockfile)
+      - name: Install root dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
 
-      - name: Build production bundle
+      - name: Build OFFICIAL production bundle
         run: bun run build
 
-      - name: Verify production build artifact contents & security hygiene
+      - name: Verify OFFICIAL artifact contents & security hygiene
         run: |
           set -euo pipefail
           test -f dist/index.html
           test -d dist/assets
           test -f dist/sw.js
           test -f dist/manifest.webmanifest
-          if [ -d dist/assets/aistudio ]; then
-            echo "ERROR: dist/assets/aistudio must not be published" >&2
+          test ! -d dist/assets/aistudio
+          if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
+            echo "ERROR: dist/sw.js missing build stamp" >&2
             exit 1
           fi
-          if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
-            echo "ERROR: dist/sw.js still contains unstamped __NESTRA_BUILD_ID__" >&2
+          if grep -q 'Beta Demo' dist/index.html; then
+            echo "ERROR: OFFICIAL dist/index.html must not contain Beta Demo branding" >&2
+            exit 1
+          fi
+          if ! grep -q 'noindex, nofollow' dist/index.html; then
+            echo "ERROR: OFFICIAL dist/index.html must keep noindex, nofollow until launch approval" >&2
             exit 1
           fi
           if grep -rnE 'sb_secret_[A-Za-z0-9_-]{12,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|sk_live_[A-Za-z0-9]{16,}' dist/ 2>/dev/null; then
-            echo "ERROR: potential server-only secret credential value detected in dist/" >&2
+            echo "ERROR: potential secret detected in OFFICIAL dist/" >&2
             exit 1
           fi
           echo "commit=${GITHUB_SHA:-unknown}" > dist/.build-artifact-meta
-          echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> dist/.build-artifact-meta
-          ls -lah dist/
-          ls -lah dist/assets/ | head -n 30
+          echo "profile=OFFICIAL" >> dist/.build-artifact-meta
 
-      - name: Upload built dist artifact
+      - name: Upload OFFICIAL dist artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nestra-beta-dist
+          name: nestra-official-dist
           path: dist/
           retention-days: 7
 
+  QUALITY_AND_BUILD_DEMO:
+    name: QUALITY_AND_BUILD_DEMO (Standalone /demo Isolation & Hostile Env Lockout)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: demo
+    # Deliberately pass OFFICIAL/LIVE/INDEXING env vars to prove /demo locks them out!
+    env:
+      VITE_DEPLOYMENT_PROFILE: OFFICIAL
+      DEPLOYMENT_PROFILE: OFFICIAL
+      VITE_DATA_MODE: CONNECTED_SUPABASE
+      VITE_PAYMENT_MODE: LIVE
+      VITE_COMMERCIAL_MODE: ENABLED
+      VITE_ALLOW_INDEXING: "true"
+      REAL_PAYMENT_ENABLED: "true"
+      COMMERCIAL_ENABLED: "true"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install /demo dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript type check (/demo)
+        run: bun run lint
+
+      - name: TypeScript NodeNext check (/demo serverless API)
+        run: npx tsc --ignoreConfig --types node --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck --esModuleInterop --noEmit api/health.ts api/payment/health.ts
+
+      - name: Build standalone /demo bundle under hostile env vars
+        run: bun run build
+
+      - name: Verify /demo lockout & security hygiene
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          test -d dist/assets
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          test ! -d dist/assets/aistudio
+          test ! -f src/lib/firebase-admin.ts
+          grep -q 'NESTRA DEMO' dist/index.html
+          grep -q 'noindex, nofollow' dist/index.html
+          grep -q 'Disallow: /' dist/robots.txt
+          if grep -q 'supabase\.co' vercel.json; then
+            echo "ERROR: DEMO vercel.json must not allow supabase.co" >&2
+            exit 1
+          fi
+          if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
+            echo "ERROR: DEMO dist/sw.js missing build stamp" >&2
+            exit 1
+          fi
+          if grep -rnE 'sb_secret_[A-Za-z0-9_-]{12,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|sk_live_[A-Za-z0-9]{16,}' dist/ 2>/dev/null; then
+            echo "ERROR: potential secret detected in DEMO dist/" >&2
+            exit 1
+          fi
+          echo "commit=${GITHUB_SHA:-unknown}" > dist/.build-artifact-meta
+          echo "profile=DEMO" >> dist/.build-artifact-meta
+
+      - name: Upload DEMO dist artifact (nestra-beta-dist)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nestra-beta-dist
+          path: demo/dist/
+          retention-days: 7
+
   BROWSER_E2E:
-    name: BROWSER_E2E (Playwright Desktop, Tablet & Mobile)
+    name: BROWSER_E2E (Playwright Desktop, Tablet & Mobile — Standalone /demo)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    needs: [QUALITY_CHECK, QUALITY_AND_BUILD_DEMO]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install root & /demo dependencies (frozen lockfile)
+        run: |
+          bun install --frozen-lockfile
+          (cd demo && bun install --frozen-lockfile)
+
+      - name: Download standalone /demo build
+        uses: actions/download-artifact@v4
+        with:
+          name: nestra-beta-dist
+          path: dist/
+
+      - name: Verify downloaded /demo build artifact
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          test -d dist/assets
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          test ! -d dist/assets/aistudio
+          if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
+            echo "ERROR: downloaded dist/sw.js is missing build stamp" >&2
+            exit 1
+          fi
+          mkdir -p demo/dist
+          cp -r dist/. demo/dist/
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E suite against standalone /demo (147 scenarios)
+        shell: bash
+        run: |
+          set -eu
+          set -o pipefail
+          mkdir -p test-results
+          (cd demo && bun run preview -- --host 127.0.0.1 --port 4173 --strictPort) > test-results/demo-server.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill ${SERVER_PID} 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4173/ >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          E2E_BASE_URL=http://127.0.0.1:4173 bun run test:e2e 2>&1 | tee test-results/playwright-run.log
+
+      - name: Upload Playwright HTML report, JSON results & diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/results.json
+            test-results/playwright-run.log
+            test-results/overflow-diagnostics.json
+            test-results/demo-server.log
+          retention-days: 7
+
+  BROWSER_SMOKE_OFFICIAL:
+    name: BROWSER_SMOKE_OFFICIAL (Zero-Data & Zero Demo-Leak Smoke Check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [BUILD_CHECK]
     steps:
       - name: Checkout repository
@@ -122,63 +273,45 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      - name: Environment diagnostics
-        run: |
-          echo "cwd=$(pwd)"
-          echo "git_sha=${GITHUB_SHA:-unknown}"
-          bun --version
-          node --version
-
-      - name: Install dependencies (frozen lockfile)
+      - name: Install root dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
 
-      - name: Playwright version diagnostic
-        run: bunx playwright --version
-
-      - name: Download production build
+      - name: Download OFFICIAL build
         uses: actions/download-artifact@v4
         with:
-          name: nestra-beta-dist
+          name: nestra-official-dist
           path: dist/
-
-      - name: Verify production build
-        run: |
-          test -f dist/index.html
-          test -d dist/assets
-          test -f dist/sw.js
-          test -f dist/manifest.webmanifest
-          if [ -d dist/assets/aistudio ]; then
-            echo "ERROR: downloaded dist/assets/aistudio must not be published" >&2
-            exit 1
-          fi
-          if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
-            echo "ERROR: downloaded dist/sw.js is missing build stamp" >&2
-            exit 1
-          fi
-          if [ -f dist/.build-artifact-meta ]; then
-            echo "--- Artifact Metadata ---"
-            cat dist/.build-artifact-meta
-          fi
-          ls -lah dist/
 
       - name: Install Playwright Chromium
         run: bunx playwright install --with-deps chromium
 
-      - name: Run Playwright E2E suite (SMOKE, UI_CHECK, BUSINESS, SECURITY, PERSISTENCE)
+      - name: Verify OFFICIAL boots cleanly with zero demo data, accounts, or controls
         shell: bash
         run: |
-          set -o pipefail
-          mkdir -p test-results
-          bun run test:e2e 2>&1 | tee test-results/playwright-run.log
-
-      - name: Upload Playwright HTML report, JSON results & failure screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/results.json
-            test-results/playwright-run.log
-            test-results/overflow-diagnostics.json
-          retention-days: 7
+          set -euo pipefail
+          bun run preview -- --host 127.0.0.1 --port 4174 --strictPort > official-server.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill ${SERVER_PID} 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4174/ >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          bun -e "
+            import { chromium } from '@playwright/test';
+            const browser = await chromium.launch();
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', (e) => errors.push(e.message));
+            await page.goto('http://127.0.0.1:4174/', { waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => document.documentElement.getAttribute('data-app-ready') === 'true', { timeout: 15000 });
+            const role = await page.getAttribute('html', 'data-current-role');
+            const user = await page.getAttribute('html', 'data-current-user');
+            const body = await page.textContent('body');
+            if (role !== 'guest' || user !== 'guest') throw new Error('Expected guest identity, got ' + user + '/' + role);
+            if (/Bản thử nghiệm – Dữ liệu minh họa|Demo Center|Chuyển tài khoản thử nghiệm/i.test(body || '')) {
+              throw new Error('OFFICIAL rendered forbidden demo banner/controls!');
+            }
+            if (errors.length > 0) throw new Error('OFFICIAL page errors: ' + errors.join('; '));
+            console.log('OFFICIAL_ZERO_DATA_SMOKE_OK', { role, user });
+            await browser.close();
+          "

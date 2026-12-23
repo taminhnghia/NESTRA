@@ -18,15 +18,16 @@ import { useLanguage } from '../contexts/LanguageContext';
 
 interface CloudAccountButtonProps {
   onAuthChange?: (user: FirebaseUser | null, orgId?: string) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 /**
  * Provider-isolated Cloud Account Button (prevents dual Firebase/Supabase session conflicts).
- *  - AUTH_MODE === 'SUPABASE' (OFFICIAL): uses Supabase Auth PKCE Google OAuth ONLY.
+ *  - AUTH_MODE === 'SUPABASE' (OFFICIAL): uses Supabase Auth PKCE ONLY.
  *  - AUTH_MODE === 'FIREBASE' (legacy API proxy): uses Firebase Google Auth ONLY.
  *  - AUTH_MODE === 'DEMO' (DEMO_LOCAL): stays local and refuses silent real OAuth popups.
  */
-export function CloudAccountButton({ onAuthChange }: CloudAccountButtonProps) {
+export function CloudAccountButton({ onAuthChange, onNavigatePath }: CloudAccountButtonProps) {
   const { tr } = useLanguage();
   const op = getOperatingMode();
   const authMode = op.AUTH_MODE;
@@ -98,10 +99,16 @@ export function CloudAccountButton({ onAuthChange }: CloudAccountButtonProps) {
       return (
         <div
           data-testid="cloud-account-supabase-active"
-          className="inline-flex items-center gap-2 rounded-lg bg-[#123D35] px-2.5 py-1.5 text-xs text-white"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#123D35] px-2.5 py-1.5 text-xs text-white"
         >
-          <UserCheck className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
-          <span className="max-w-[160px] truncate font-medium">{supabaseEmail}</span>
+          <button
+            type="button"
+            onClick={() => onNavigatePath?.('/account')}
+            className="inline-flex items-center gap-1.5 hover:text-[#5EEAD4] cursor-pointer whitespace-nowrap"
+          >
+            <UserCheck className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
+            <span className="max-w-[130px] truncate font-medium">{supabaseEmail}</span>
+          </button>
           <button
             type="button"
             onClick={async () => {
@@ -109,6 +116,7 @@ export function CloudAccountButton({ onAuthChange }: CloudAccountButtonProps) {
               try {
                 await signOutSupabase();
                 setSupabaseEmail(null);
+                onNavigatePath?.('/');
               } finally {
                 setBusy(false);
               }
@@ -118,6 +126,28 @@ export function CloudAccountButton({ onAuthChange }: CloudAccountButtonProps) {
             className="inline-flex items-center justify-center rounded p-1 hover:bg-white/15 cursor-pointer disabled:opacity-50"
           >
             <LogOut className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      );
+    }
+
+    if (onNavigatePath) {
+      return (
+        <div className="inline-flex items-center gap-1.5" data-testid="cloud-account-supabase-signin">
+          <button
+            type="button"
+            onClick={() => onNavigatePath('/login')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#C9DBD2] bg-white hover:bg-[#E4EEE9] text-[#123D35] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            {tr('Đăng nhập', 'Sign in')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigatePath('/register')}
+            className="inline-flex items-center px-3 py-1.5 rounded-xl bg-[#20A47B] hover:bg-[#167F5E] text-white text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          >
+            {tr('Đăng ký', 'Register')}
           </button>
         </div>
       );

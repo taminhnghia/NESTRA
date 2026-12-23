@@ -22,6 +22,10 @@
 | **20-Role Account Master & SQL 016 (`#323`)** | 20 canonical roles reconciled; privileged roles blocked from self-registration; additive idempotent `016_account_master_roles.sql` | **VERIFIED_PASS** | Local unit test `#323` (`324/324` suite) |
 | **Auth Conflict & UI Demo Guards (`#324`)** | `CloudAccountButton` routes by `AUTH_MODE` (Supabase on `OFFICIAL`); `DemoAccountSwitcher`, `DemoCenterModal`, `Guards`, `Header`, `AppStoreContext` enforce `isDemoModeAllowed()` | **VERIFIED_PASS** | Local unit test `#324` (`324/324` suite) |
 | **External `NESTRA-DEMO` Project & DNS (`demo.nestra.asia`)** | Separate Vercel project + DNS CNAME for `demo.nestra.asia` | **PENDING_VERIFICATION** | Owner action required (see `OWNER_ACTIONS.md` & `VERCEL_ENVIRONMENT_MATRIX.md`) |
+| **Dual Deployment CI Run (`51372439714`, `d7b8ae6a`)** | 5-job workflow (`QUALITY_CHECK`, `BUILD_CHECK`, `QUALITY_AND_BUILD_DEMO`, `BROWSER_E2E`, `BROWSER_SMOKE_OFFICIAL`) | **IN_PROGRESS** | `QUALITY_CHECK` & `BUILD_CHECK` `success`; `BROWSER_E2E` was `in_progress` at last check (`2026-12-23T15:45:22Z`) |
+| **Public Auth Gateway & Account Center 360 (`#327`)** | `/login`, `/register`, `/forgot-password`, `/auth/reset-password`, `/auth/callback`, `/onboarding` (9 activities), `/account/*`, 20-role application flow, Admin Accounts panel, SQL `018`, DEMO/OFFICIAL isolation | **VERIFIED_PASS (Code & Unit)** | Implemented in code & verified by local Test `#327`; push commit & run SQL `016`/`017`/`018` for live verification |
+| **Live SQL `016`/`017`/`018` Execution on Supabase** | Apply additive migrations on `OFFICIAL` without resetting data | **PENDING_VERIFICATION** | Owner action required in Supabase SQL Editor |
 | **Local Sandbox Chromium E2E** | Playwright Chromium inside container | **BLOCKED** | `/root/.cache/ms-playwright/b` empty |
 | **Commercial / PayOS / SEO Indexing** | Kept disabled until launch approval | **VERIFIED_PASS** | `DISABLED` / `false` / `MOCK` / `noindex, nofollow` |
+
 

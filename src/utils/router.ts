@@ -46,8 +46,13 @@ export type RouteName =
   | 'payment_return'
   | 'payment_cancel'
   | 'payment_history'
+  | 'auth_login'
+  | 'auth_register'
+  | 'auth_forgot_password'
   | 'auth_callback'
   | 'auth_reset_password'
+  | 'onboarding'
+  | 'account'
   | 'not_found';
 
 export interface ParsedRoute {
@@ -140,8 +145,18 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/payment/return') return { name: 'payment_return', query, path: clean };
   if (clean === '/payment/cancel') return { name: 'payment_cancel', query, path: clean };
   if (clean === '/lich-su-thanh-toan') return { name: 'payment_history', query, path: clean };
+  if (clean === '/login' || clean === '/dang-nhap') return { name: 'auth_login', query, path: '/login' };
+  if (clean === '/register' || clean === '/dang-ky') return { name: 'auth_register', query, path: '/register' };
+  if (clean === '/forgot-password' || clean === '/quen-mat-khau') return { name: 'auth_forgot_password', query, path: '/forgot-password' };
   if (clean === '/auth/callback') return { name: 'auth_callback', query, path: clean };
   if (clean === '/auth/reset-password') return { name: 'auth_reset_password', query, path: clean };
+  if (clean === '/onboarding' || clean === '/bat-dau') return { name: 'onboarding', query, path: '/onboarding' };
+  if (clean === '/account' || clean === '/tai-khoan') return { name: 'account', section: 'profile', query, path: '/account' };
+  if (clean === '/account/roles') return { name: 'account', section: 'roles', query, path: clean };
+  if (clean === '/account/security') return { name: 'account', section: 'security', query, path: clean };
+  if (clean === '/account/notifications') return { name: 'account', section: 'notifications', query, path: clean };
+  if (clean === '/account/organizations') return { name: 'account', section: 'organizations', query, path: clean };
+  if (clean === '/account/activity') return { name: 'account', section: 'activity', query, path: clean };
 
   // V1.3 Owner Portal routes
   if (clean === '/owner' || clean === '/owner/dashboard') {

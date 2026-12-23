@@ -13,6 +13,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import type { HousingAudienceSegment } from '../types/domain';
 import { createCorporateHousingRequest } from '../services/groupRentalService';
 import { formatVND } from '../utils/format';
+import { isDemoModeAllowed } from '../config/runtimeConfig';
 
 interface HousingHubPageProps {
   segment: HousingAudienceSegment;
@@ -126,7 +127,9 @@ export default function HousingHubPage({
         <div className="flex flex-wrap items-center gap-3 mb-3">
           <span className="inline-flex items-center gap-2 rounded-full bg-[#00A982]/20 text-[#5FE3C3] px-3 py-1 text-xs font-medium">
             <Icon className="h-4 w-4" />
-            {isVi ? 'Dữ liệu minh họa Beta' : 'Beta Demo Data'}
+            {isDemoModeAllowed()
+              ? isVi ? 'Dữ liệu minh họa Beta' : 'Beta Demo Data'
+              : isVi ? 'NESTRA Official' : 'NESTRA Official'}
           </span>
         </div>
         <h1 className="text-2xl md:text-3xl font-bold mb-2">

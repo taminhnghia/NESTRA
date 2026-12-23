@@ -188,7 +188,146 @@ export async function updatePassword(newPassword: string): Promise<SupabaseAuthR
   }
 }
 
-export async function signOutSupabase(): Promise<SupabaseAuthResult<true>> {
+export function isValidSafeRedirectPath(rawPath: string | null | undefined): string {
+  if (!rawPath) return '/';
+  const trimmed = rawPath.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/';
+  if (/^\/(https?:|javascript:|data:)/i.test(trimmed)) return '/';
+  return trimmed;
+}
+
+export function getCaptchaSiteKey(): string {
+  try {
+    return String((import.meta.env?.VITE_TURNSTILE_SITE_KEY as string | undefined) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+const CLIENT_RATE_LIMIT_BUCKETS = new Map<string, number[]>();
+
+/**
+ * Lightweight client-side burst throttle (defense-in-depth alongside Supabase server rate limits).
+ */
+export function checkClientAuthRateLimit(
+  actionKey: string,
+  maxAttempts: number = 5,
+  windowMs: number = 60_000
+): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const recent = (CLIENT_RATE_LIMIT_BUCKETS.get(actionKey) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxAttempts) {
+    const oldest = recent[0];
+    const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
+    CLIENT_RATE_LIMIT_BUCKETS.set(actionKey, recent);
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  CLIENT_RATE_LIMIT_BUCKETS.set(actionKey, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export function resetClientAuthRateLimitsForTests(): void {
+  CLIENT_RATE_LIMIT_BUCKETS.clear();
+}
+
+export function localizeAuthError(rawError: string | undefined, lang: 'vi' | 'en' = 'vi'): string {
+  const msg = (rawError || '').trim();
+  const lower = msg.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return lang === 'en'
+      ? 'Email or password is incorrect. Please check and try again.'
+      : 'Email hoặc mật khẩu chưa chính xác. Vui lòng kiểm tra lại.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return lang === 'en'
+      ? 'Please verify your email address before signing in. You can resend the verification link below.'
+      : 'Vui lòng xác thực email trước khi đăng nhập. Bạn có thể gửi lại email xác thực bên dưới.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already exists')) {
+    return lang === 'en'
+      ? 'If this email is registered, try signing in or resetting your password.'
+      : 'Email này đã có tài khoản trên hệ thống. Vui lòng đăng nhập hoặc dùng chức năng quên mật khẩu.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return lang === 'en'
+      ? 'Too many requests in a short time. Please wait a minute and try again.'
+      : 'Bạn thao tác quá nhanh. Vui lòng chờ khoảng 1 phút rồi thử lại.';
+  }
+  if (lower.includes('weak password') || lower.includes('password should be at least')) {
+    return lang === 'en'
+      ? 'Password must be at least 8 characters and avoid common patterns.'
+      : 'Mật khẩu cần tối thiểu 8 ký tự và không quá dễ đoán.';
+  }
+  if (lower.includes('expired') || lower.includes('invalid token') || lower.includes('otp_expired')) {
+    return lang === 'en'
+      ? 'This verification link has expired or is invalid. Please request a new link.'
+      : 'Liên kết xác thực đã hết hạn hoặc không hợp lệ. Vui lòng yêu cầu gửi lại liên kết mới.';
+  }
+  if (lower.includes('provider is not enabled')) {
+    return lang === 'en'
+      ? 'Google sign-in is not yet activated on this Supabase project.'
+      : 'Đăng nhập Google chưa được kích hoạt trên dự án Supabase này.';
+  }
+  if (lower.includes('network') || lower.includes('failed to fetch')) {
+    return lang === 'en'
+      ? 'Network connection issue. Please check your internet and try again.'
+      : 'Không thể kết nối máy chủ xác thực. Vui lòng kiểm tra mạng và thử lại.';
+  }
+  return msg || (lang === 'en' ? 'Authentication request failed.' : 'Yêu cầu xác thực chưa thành công.');
+}
+
+export async function resendVerificationEmail(
+  email: string
+): Promise<SupabaseAuthResult<true>> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { ok: false, error: 'Email không hợp lệ.' };
+  }
+  try {
+    const supabase = requireSupabaseClient();
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: cleanEmail,
+      options: {
+        emailRedirectTo: getAuthRedirectUrl('/auth/callback'),
+      },
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể gửi lại email xác thực.' };
+  }
+}
+
+export async function changeAuthenticatedPassword(
+  currentPassword: string,
+  newPassword: string,
+  email?: string
+): Promise<SupabaseAuthResult<true>> {
+  if (!newPassword || newPassword.length < 8) {
+    return { ok: false, error: 'Mật khẩu mới cần tối thiểu 8 ký tự.' };
+  }
+  try {
+    const supabase = requireSupabaseClient();
+    if (email && currentPassword) {
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password: currentPassword,
+      });
+      if (verifyErr) {
+        return { ok: false, error: 'Mật khẩu hiện tại chưa chính xác.' };
+      }
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể đổi mật khẩu.' };
+  }
+}
+
+export async function signOutSupabase(scope: 'local' | 'global' = 'local'): Promise<SupabaseAuthResult<true>> {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     try {
       const reg = await navigator.serviceWorker.getRegistration();
@@ -199,7 +338,7 @@ export async function signOutSupabase(): Promise<SupabaseAuthResult<true>> {
   }
   const client = getSupabaseClient();
   if (!client) return { ok: true, data: true };
-  const { error } = await client.auth.signOut();
+  const { error } = await client.auth.signOut({ scope });
   if (error) return { ok: false, error: error.message };
   return { ok: true, data: true };
 }
@@ -209,6 +348,236 @@ export async function getCurrentSupabaseSession(): Promise<Session | null> {
   if (!client) return null;
   const { data } = await client.auth.getSession();
   return data.session ?? null;
+}
+
+// ==================================================
+// ACCOUNT CENTER 360 & ROLE APPLICATIONS (SUPABASE)
+// ==================================================
+
+export async function fetchAccountProfileRow(userId: string): Promise<SupabaseAuthResult<Record<string, unknown> | null>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await client.from('profiles').select('*').eq('id', userId).maybeSingle();
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown> | null) ?? null };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể tải hồ sơ.' };
+  }
+}
+
+export async function updateAccountProfileRow(
+  userId: string,
+  patch: Record<string, unknown>
+): Promise<SupabaseAuthResult<true>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  // Never permit client-side privilege field mutation
+  const forbiddenKeys = ['platform_role', 'role_approved', 'is_verified', 'account_status', 'suspended_at', 'suspension_reason'];
+  const sanitized: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (!forbiddenKeys.includes(k)) sanitized[k] = v;
+  }
+  try {
+    const { error } = await client.from('profiles').update(sanitized).eq('id', userId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể cập nhật hồ sơ.' };
+  }
+}
+
+export async function submitRoleApplicationRow(input: {
+  userId: string;
+  requestedRole: string;
+  organizationName?: string;
+  summary: string;
+  supportingDocuments?: string[];
+}): Promise<SupabaseAuthResult<Record<string, unknown>>> {
+  if ((PRIVILEGED_ROLES as readonly string[]).includes(input.requestedRole.toLowerCase())) {
+    return { ok: false, error: 'Không thể gửi yêu cầu cho vai trò đặc quyền.' };
+  }
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await client
+      .from('role_applications')
+      .insert({
+        user_id: input.userId,
+        requested_role: input.requestedRole,
+        organization_name: input.organizationName?.trim() || null,
+        summary: input.summary.trim(),
+        supporting_documents: input.supportingDocuments || [],
+        status: 'PENDING',
+      })
+      .select('*')
+      .single();
+    if (error || !data) return { ok: false, error: error?.message || 'Không thể gửi yêu cầu vai trò.' };
+    return { ok: true, data: data as Record<string, unknown> };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Lỗi gửi yêu cầu vai trò.' };
+  }
+}
+
+export async function listRoleApplicationsRows(
+  userId?: string
+): Promise<SupabaseAuthResult<Record<string, unknown>[]>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    let q = client.from('role_applications').select('*').order('created_at', { ascending: false }).limit(100);
+    if (userId) q = q.eq('user_id', userId);
+    const { data, error } = await q;
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown>[]) || [] };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể tải danh sách yêu cầu vai trò.' };
+  }
+}
+
+export async function submitOrganizationRequestRow(input: {
+  requesterUserId: string;
+  organizationName: string;
+  organizationType: string;
+  taxCode?: string;
+  city?: string;
+  phone?: string;
+  note?: string;
+}): Promise<SupabaseAuthResult<Record<string, unknown>>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await client
+      .from('organization_requests')
+      .insert({
+        requester_user_id: input.requesterUserId,
+        organization_name: input.organizationName.trim(),
+        organization_type: input.organizationType,
+        tax_code: input.taxCode?.trim() || null,
+        city: input.city?.trim() || null,
+        phone: input.phone?.trim() || null,
+        note: input.note?.trim() || null,
+        status: 'PENDING',
+      })
+      .select('*')
+      .single();
+    if (error || !data) return { ok: false, error: error?.message || 'Không thể gửi yêu cầu tổ chức.' };
+    return { ok: true, data: data as Record<string, unknown> };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Lỗi gửi yêu cầu tổ chức.' };
+  }
+}
+
+export async function listOrganizationRequestRows(
+  userId?: string
+): Promise<SupabaseAuthResult<Record<string, unknown>[]>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    let q = client.from('organization_requests').select('*').order('created_at', { ascending: false }).limit(100);
+    if (userId) q = q.eq('requester_user_id', userId);
+    const { data, error } = await q;
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown>[]) || [] };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể tải yêu cầu tổ chức.' };
+  }
+}
+
+export async function listSecurityAuditRows(
+  userId?: string
+): Promise<SupabaseAuthResult<Record<string, unknown>[]>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    let q = client.from('security_audit_logs').select('*').order('created_at', { ascending: false }).limit(50);
+    if (userId) q = q.or(`actor_user_id.eq.${userId},target_user_id.eq.${userId}`);
+    const { data, error } = await q;
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown>[]) || [] };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể tải nhật ký bảo mật.' };
+  }
+}
+
+export async function requestAccountDeletionRow(
+  userId: string,
+  reason: string
+): Promise<SupabaseAuthResult<true>> {
+  const clean = reason.trim();
+  if (clean.length < 5) return { ok: false, error: 'Vui lòng nhập lý do tối thiểu 5 ký tự.' };
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { error } = await client
+      .from('profiles')
+      .update({
+        account_status: 'DELETION_REQUESTED',
+        deletion_requested_at: new Date().toISOString(),
+        deletion_reason: clean.slice(0, 500),
+      })
+      .eq('id', userId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể gửi yêu cầu xóa tài khoản.' };
+  }
+}
+
+export async function adminReviewRoleApplicationRpc(
+  applicationId: string,
+  decision: 'APPROVED' | 'REJECTED' | 'SUSPENDED',
+  reviewerNote: string
+): Promise<SupabaseAuthResult<Record<string, unknown>>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await client.rpc('nestra_review_role_application', {
+      p_application_id: applicationId,
+      p_decision: decision,
+      p_reviewer_note: reviewerNote,
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown>) || {} };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể xử lý yêu cầu vai trò.' };
+  }
+}
+
+export async function adminListAllProfilesRows(): Promise<SupabaseAuthResult<Record<string, unknown>[]>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await client
+      .from('profiles')
+      .select('id,email,full_name,phone,platform_role,requested_role,role_approved,is_verified,account_status,onboarding_completed,created_at,updated_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown>[]) || [] };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể tải danh bạ tài khoản.' };
+  }
+}
+
+export async function adminUpdateUserAccountStatus(
+  targetUserId: string,
+  status: 'ACTIVE' | 'SUSPENDED',
+  reason: string
+): Promise<SupabaseAuthResult<true>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const patch =
+      status === 'SUSPENDED'
+        ? { account_status: 'SUSPENDED', suspended_at: new Date().toISOString(), suspension_reason: reason.slice(0, 500) }
+        : { account_status: 'ACTIVE', suspended_at: null, suspension_reason: null };
+    const { error } = await client.from('profiles').update(patch).eq('id', targetUserId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể cập nhật trạng thái tài khoản.' };
+  }
 }
 
 // ==================================================

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { SlidersHorizontal, RotateCcw, Phone, Mail, Map as MapIcon } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppStoreProvider, useAppStore } from './contexts/AppStoreContext';
+import { AuthProvider } from './contexts/AuthContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { RoleGuard } from './components/auth/Guards';
 import { Header, type AppView } from './components/Header';
@@ -84,6 +85,9 @@ const LandlordProfilePage = lazy(() => import('./components/LandlordProfilePage'
 const PostListingModal = lazy(() => import('./components/PostListingModal').then((m) => ({ default: m.PostListingModal })));
 const PaymentCenterPage = lazy(() => import('./components/PaymentCenterPage'));
 const AuthCallbackPage = lazy(() => import('./components/AuthCallbackPage'));
+const PublicAuthPage = lazy(() => import('./components/auth/PublicAuthPage'));
+const OnboardingPage = lazy(() => import('./components/auth/OnboardingPage'));
+const AccountCenterPage = lazy(() => import('./components/auth/AccountCenterPage'));
 
 const RouteFallback = () => <RouteLoadingSkeleton />;
 
@@ -1200,6 +1204,31 @@ function NestraShell() {
               onNavigate={navigatePath}
             />
           </Suspense>
+        ) : route.name === 'auth_login' ||
+          route.name === 'auth_register' ||
+          route.name === 'auth_forgot_password' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <PublicAuthPage
+              mode={
+                route.name === 'auth_register'
+                  ? 'register'
+                  : route.name === 'auth_forgot_password'
+                  ? 'forgot'
+                  : 'login'
+              }
+              query={route.query}
+              onNavigate={navigatePath}
+              onOpenDemoCenter={isDemoModeAllowed() ? () => setDemoCenterOpen(true) : undefined}
+            />
+          </Suspense>
+        ) : route.name === 'onboarding' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <OnboardingPage onNavigate={navigatePath} />
+          </Suspense>
+        ) : route.name === 'account' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <AccountCenterPage initialSection={route.section} onNavigate={navigatePath} />
+          </Suspense>
         ) : route.name === 'auth_callback' || route.name === 'auth_reset_password' ? (
           <Suspense fallback={<RouteFallback />}>
             <AuthCallbackPage
@@ -1680,9 +1709,11 @@ export default function App() {
   return (
     <ErrorBoundary>
       <LanguageProvider>
-        <AppStoreProvider>
-          <NestraShell />
-        </AppStoreProvider>
+        <AuthProvider>
+          <AppStoreProvider>
+            <NestraShell />
+          </AppStoreProvider>
+        </AuthProvider>
       </LanguageProvider>
     </ErrorBoundary>
   );

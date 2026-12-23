@@ -31,6 +31,7 @@ export type ExtendedRoleKey =
   | 'service_provider' // U21
   | 'iot_admin' // U22
   | 'org_admin' // U23
+  | 'moderator' // U23b Content & Verification Moderator
   | 'admin' // U24 Platform Admin
   | 'super_admin'; // U25
 

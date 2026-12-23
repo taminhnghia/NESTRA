@@ -7726,4 +7726,227 @@ await test('325. [Official Clean Reset & Super Admin Bootstrap] Zero-data OFFICI
   assert.ok(demoRuntime.includes('ALLOW_INDEXING: false'));
 });
 
+await test('326. [Dual Deployment Certification] 20/20 DEMO role fixtures, health endpoints, misconfig fail-closed, drift script & dual CI jobs', async () => {
+  const fs = await import('node:fs');
+  const { ACCOUNT_MASTER_ROLES } = await import('../src/config/accountMaster');
+  const { ROLE_PERMISSIONS } = await import('../src/services/authService');
+  const { resolveDeploymentProfile, evaluateDualDeploymentIsolation } = await import('../src/config/deploymentProfile');
+
+  // 20/20 canonical role fixtures exist in standalone /demo seed
+  const seed1 = fs.readFileSync('demo/src/data/seed/nestraSeed.ts', 'utf8');
+  const seed2 = fs.readFileSync('demo/src/data/seed/v13Seed.ts', 'utf8');
+  const combined = `${seed1}\n${seed2}`;
+  const rolesPresent = new Set([...combined.matchAll(/role:\s*'([^']+)'/g)].map((m) => m[1]));
+  assert.equal(ACCOUNT_MASTER_ROLES.length, 20);
+  for (const entry of ACCOUNT_MASTER_ROLES) {
+    assert.ok(rolesPresent.has(entry.code), `Standalone /demo missing fixture for canonical role: ${entry.code}`);
+  }
+
+  // Moderator permissions stay strictly scoped (no finance/payment/super_admin powers)
+  const modPerms = ROLE_PERMISSIONS.moderator;
+  assert.deepEqual([...modPerms].sort(), ['admin:access', 'marketplace:read', 'verify:moderate']);
+
+  // Misconfigured env vars fail closed
+  const invalid = resolveDeploymentProfile({ VITE_DEPLOYMENT_PROFILE: 'BOGUS_MODE' });
+  assert.equal(invalid.isValid, false);
+  assert.equal(invalid.demoModeAllowed, false);
+  assert.equal(invalid.realPaymentAllowed, false);
+  const officialBad = resolveDeploymentProfile({ VITE_DEPLOYMENT_PROFILE: 'OFFICIAL', VITE_DATA_MODE: 'DEMO_LOCAL' });
+  assert.equal(officialBad.isValid, false);
+  assert.equal(officialBad.demoModeAllowed, false);
+  const demoBad = resolveDeploymentProfile({ VITE_DEPLOYMENT_PROFILE: 'DEMO', VITE_DATA_MODE: 'CONNECTED_SUPABASE' });
+  assert.equal(demoBad.isValid, false);
+  assert.equal(demoBad.demoModeAllowed, false);
+  const demoSecretLeak = evaluateDualDeploymentIsolation({
+    VITE_DEPLOYMENT_PROFILE: 'DEMO',
+    VITE_DATA_MODE: 'DEMO_LOCAL',
+    SUPABASE_SECRET_KEY: 'sb_secret_test_value',
+  });
+  assert.equal(demoSecretLeak.demoSafe, false);
+
+  // Health endpoints report required non-secret fields
+  const { default: officialHealth } = await import('../api/health');
+  const { default: demoHealth } = await import('../demo/api/health');
+  const invoke = (fn: typeof officialHealth, method = 'GET') => {
+    let statusCode = 0;
+    let body: Record<string, unknown> = {};
+    fn(
+      { method },
+      {
+        status(c: number) { statusCode = c; return this; },
+        json(p: unknown) { body = p as Record<string, unknown>; },
+        setHeader() {},
+      }
+    );
+    return { statusCode, body };
+  };
+  const offRes = invoke(officialHealth);
+  assert.equal(offRes.statusCode, 200);
+  for (const k of ['deploymentProfile', 'dataMode', 'authReadiness', 'databaseReadiness', 'buildVersion']) {
+    assert.ok(k in offRes.body, `api/health.ts missing field: ${k}`);
+  }
+  assert.equal(invoke(officialHealth, 'POST').statusCode, 405);
+
+  const demoRes = invoke(demoHealth);
+  assert.equal(demoRes.statusCode, 200);
+  assert.equal(demoRes.body.deploymentProfile, 'DEMO');
+  assert.equal(demoRes.body.dataMode, 'DEMO_LOCAL');
+  assert.equal(demoRes.body.authReadiness, 'DEMO_LOCAL_ONLY');
+  assert.equal(demoRes.body.databaseReadiness, 'DISABLED_IN_DEMO');
+  assert.equal(invoke(demoHealth, 'POST').statusCode, 405);
+
+  // Dedicated CI jobs & drift tooling present
+  const ciYml = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  for (const job of [
+    'QUALITY_CHECK:',
+    'BUILD_CHECK:',
+    'QUALITY_AND_BUILD_DEMO:',
+    'BROWSER_E2E:',
+    'BROWSER_SMOKE_OFFICIAL:',
+  ]) {
+    assert.ok(ciYml.includes(job), `ci.yml missing job: ${job}`);
+  }
+  assert.ok(fs.existsSync('scripts/check-demo-drift.ts'));
+  assert.ok(fs.readFileSync('scripts/sync-demo-from-root.sh', 'utf8').includes('check-demo-drift.ts'));
+});
+
+await test('327. [Public Auth & Account Center 360] Routes, safe redirects, error localization, rate limit, 9 onboarding activities, 20-role application validation, SQL 018 & DEMO/OFFICIAL isolation', async () => {
+  const fs = await import('node:fs');
+  const { parsePathname } = await import('../src/utils/router');
+  const {
+    ONBOARDING_ACTIVITIES,
+    validateRoleApplicationRequest,
+    computePasswordStrength,
+  } = await import('../src/services/accountCenterService');
+  const {
+    isValidSafeRedirectPath,
+    localizeAuthError,
+    checkClientAuthRateLimit,
+    resetClientAuthRateLimitsForTests,
+  } = await import('../src/services/supabaseService');
+
+  // 1. Auth, onboarding & Account Center 360 routes (+ Vietnamese aliases)
+  assert.equal(parsePathname('/login').name, 'auth_login');
+  assert.equal(parsePathname('/dang-nhap').name, 'auth_login');
+  assert.equal(parsePathname('/register').name, 'auth_register');
+  assert.equal(parsePathname('/dang-ky').name, 'auth_register');
+  assert.equal(parsePathname('/forgot-password').name, 'auth_forgot_password');
+  assert.equal(parsePathname('/quen-mat-khau').name, 'auth_forgot_password');
+  assert.equal(parsePathname('/auth/reset-password').name, 'auth_reset_password');
+  assert.equal(parsePathname('/auth/callback').name, 'auth_callback');
+  assert.equal(parsePathname('/onboarding').name, 'onboarding');
+  assert.equal(parsePathname('/bat-dau').name, 'onboarding');
+  assert.equal(parsePathname('/account').name, 'account');
+  assert.equal(parsePathname('/tai-khoan').name, 'account');
+  assert.equal(parsePathname('/account/roles').name, 'account');
+  assert.equal(parsePathname('/account/security').name, 'account');
+  assert.equal(parsePathname('/account/notifications').name, 'account');
+  assert.equal(parsePathname('/account/organizations').name, 'account');
+  assert.equal(parsePathname('/account/activity').name, 'account');
+
+  // 2. Open redirect protection
+  assert.equal(isValidSafeRedirectPath('/account/roles'), '/account/roles');
+  assert.equal(isValidSafeRedirectPath('//evil.com'), '/');
+  assert.equal(isValidSafeRedirectPath('https://evil.com/phish'), '/');
+  assert.equal(isValidSafeRedirectPath('/\\evil.com'), '/');
+  assert.equal(isValidSafeRedirectPath('/javascript:alert(1)'), '/');
+  assert.equal(isValidSafeRedirectPath(null), '/');
+
+  // 3. VI/EN enumeration-safe error localization
+  assert.ok(localizeAuthError('Invalid login credentials', 'vi').includes('Email hoặc mật khẩu'));
+  assert.ok(localizeAuthError('Invalid login credentials', 'en').includes('Email or password'));
+  assert.ok(localizeAuthError('User already registered', 'en').toLowerCase().includes('if this email'));
+  assert.ok(localizeAuthError('Email not confirmed', 'vi').includes('xác thực email'));
+
+  // 4. Client burst rate limiter
+  resetClientAuthRateLimitsForTests();
+  for (let i = 0; i < 3; i++) {
+    assert.equal(checkClientAuthRateLimit('test_login', 3, 60_000).allowed, true);
+  }
+  const blocked = checkClientAuthRateLimit('test_login', 3, 60_000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSec >= 1);
+  resetClientAuthRateLimitsForTests();
+
+  // 5. Onboarding activities (all 9 required)
+  assert.equal(ONBOARDING_ACTIVITIES.length, 9);
+  assert.ok(ONBOARDING_ACTIVITIES.every((a) => a.titleVi.length > 0 && a.titleEn.length > 0));
+
+  // 6. Role application validation strictly blocks privileged, invite-only & default roles
+  for (const priv of ['admin', 'super_admin', 'org_admin', 'moderator']) {
+    const res = validateRoleApplicationRequest({
+      roleCode: priv,
+      summary: 'I want full administrative access to manage everything.',
+      currentRole: 'seeker',
+    });
+    assert.equal(res.ok, false, `Must reject privileged role: ${priv}`);
+    if (!res.ok) assert.equal(res.code, 'PRIVILEGED_ROLE_DENIED');
+  }
+  for (const inv of ['property_manager', 'accountant', 'security_staff', 'roommate']) {
+    const res = validateRoleApplicationRequest({
+      roleCode: inv,
+      summary: 'I am applying for an internal operations staff account.',
+      currentRole: 'seeker',
+    });
+    assert.equal(res.ok, false, `Must reject invite-only role: ${inv}`);
+    if (!res.ok) assert.equal(res.code, 'INVITE_ONLY_ROLE');
+  }
+  assert.equal(
+    validateRoleApplicationRequest({
+      roleCode: 'seeker',
+      summary: 'Requesting default rental seeker role for my profile.',
+      currentRole: 'guest',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateRoleApplicationRequest({
+      roleCode: 'landlord',
+      summary: 'Short note',
+      currentRole: 'seeker',
+    }).ok,
+    false
+  );
+  for (const allowed of ['landlord', 'broker', 'service_provider']) {
+    const res = validateRoleApplicationRequest({
+      roleCode: allowed,
+      summary: 'I manage verified residential listings in Ho Chi Minh City.',
+      currentRole: 'seeker',
+    });
+    assert.equal(res.ok, true, `Should allow self-service approval request for: ${allowed}`);
+  }
+
+  // 7. Password strength helper
+  assert.ok(computePasswordStrength('12345').score < computePasswordStrength('Nestra!2026Strong').score);
+
+  // 8. SQL 018 migration integrity (additive, RLS, trigger hardening, RPC safety)
+  const sql018 = fs.readFileSync('supabase/migrations/018_public_auth_account_center.sql', 'utf8');
+  for (const snippet of [
+    'CREATE TABLE IF NOT EXISTS public.role_applications',
+    'CREATE TABLE IF NOT EXISTS public.organization_requests',
+    'CREATE TABLE IF NOT EXISTS public.security_audit_logs',
+    'ALTER TABLE public.role_applications ENABLE ROW LEVEL SECURITY',
+    'ALTER TABLE public.organization_requests ENABLE ROW LEVEL SECURITY',
+    'ALTER TABLE public.security_audit_logs ENABLE ROW LEVEL SECURITY',
+    'nestra_guard_profile_privilege_escalation',
+    'account_status',
+    'suspended_at',
+    'nestra_review_role_application',
+    'Self-approval',
+    'Privileged roles',
+  ]) {
+    assert.ok(sql018.includes(snippet), `SQL 018 missing required safeguard: ${snippet}`);
+  }
+
+  // 9. DEMO / OFFICIAL isolation & zero Firebase imports in OFFICIAL AuthContext
+  const authCtx = fs.readFileSync('src/contexts/AuthContext.tsx', 'utf8');
+  assert.ok(authCtx.includes("authMode === 'SUPABASE'"));
+  assert.ok(!/from\s+['"][^'"]*firebase|import\s+.*firebase/i.test(authCtx));
+  const publicAuthPage = fs.readFileSync('src/components/auth/PublicAuthPage.tsx', 'utf8');
+  assert.ok(publicAuthPage.includes('DEMO_CANONICAL_DOMAIN'));
+  assert.ok(publicAuthPage.includes('`${OFFICIAL_CANONICAL_DOMAIN}/register`'));
+  const demoModal = fs.readFileSync('src/components/DemoCenterModal.tsx', 'utf8');
+  assert.ok(demoModal.includes('https://nestra.asia/register'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

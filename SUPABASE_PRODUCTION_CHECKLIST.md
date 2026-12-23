@@ -12,10 +12,12 @@
 - `011_rls_policies.sql` — RLS enabled across all exposed public tables (deny-by-default).
 - `012_database_functions.sql` — Helper functions.
 - `013_demo_seed_optional.sql` — Optional catalog reference rows ONLY (`NO fake user accounts`, all `commercial_plans.active = false`).
-- **`016_account_master_roles.sql`** *(NEW, additive & idempotent)* — Reconciles the remaining 14 role keys in `public.roles` using `INSERT ... ON CONFLICT (key) DO NOTHING`. Run in SQL Editor on `OFFICIAL` without resetting anything.
+- **`016_account_master_roles.sql`** *(additive & idempotent)* — Reconciles the remaining 14 role keys in `public.roles` using `INSERT ... ON CONFLICT (key) DO NOTHING`. Run in SQL Editor on `OFFICIAL` without resetting anything.
+- **`017_official_super_admin_bootstrap.sql`** *(additive & idempotent)* — Safely promotes verified `taminhnghia.com@gmail.com` (`email_confirmed_at IS NOT NULL`) to `super_admin` after first verified sign-in. Zero hardcoded passwords or frontend bypasses.
+- **`018_public_auth_account_center.sql`** *(additive & idempotent)* — Extends `public.profiles` for Account Center 360 & Onboarding, hardens `nestra_guard_profile_privilege_escalation()` (`account_status`, `suspended_*`), creates RLS-protected `role_applications`, `organization_requests`, and `security_audit_logs`, and adds `nestra_review_role_application` RPC.
 
 ## 2. Environment Variables on `NESTRA-OFFICIAL`
-- Browser-safe (build/client): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (must NOT start with `sb_secret_`).
+- Browser-safe (build/client): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (must NOT start with `sb_secret_`), and optional `VITE_TURNSTILE_SITE_KEY` (Cloudflare Turnstile site key for Auth CAPTCHA readiness).
 - Server-only (Vercel Serverless Functions ONLY): **`SUPABASE_SECRET_KEY`** *(currently **missing** on live `/api/payment/health` → `serverSupabaseStatus: "NOT_CONFIGURED"`)* and `DATABASE_URL`.
 - Never place `SUPABASE_SECRET_KEY`, `DATABASE_URL`, or Google Client Secret in `VITE_*`, GitHub commits, or browser bundles.
 

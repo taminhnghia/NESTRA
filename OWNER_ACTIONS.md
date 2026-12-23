@@ -12,17 +12,19 @@
 - Giữ nguyên DNS hiện tại của `nestra.asia` trên `NESTRA-OFFICIAL`.
 
 ## 3. Supabase, Super Admin & Resend SMTP (`OFFICIAL` only)
-- Chạy migration bổ sung không phá hủy dữ liệu: **`supabase/migrations/016_account_master_roles.sql`** trong Supabase SQL Editor (KHÔNG reset database, KHÔNG seed user giả).
-- **Kích hoạt tài khoản Admin cấp cao nhất (`super_admin`) cho `taminhnghia.com@gmail.com`**:
-  1. Đăng nhập lần đầu trên `https://nestra.asia` bằng email đã xác thực **`taminhnghia.com@gmail.com`** (Google OAuth PKCE hoặc Email/Password có xác thực).
-  2. Chạy **`supabase/migrations/017_official_super_admin_bootstrap.sql`** trong Supabase SQL Editor (script kiểm tra email đã xác thực `email_confirmed_at IS NOT NULL`, sau đó nâng quyền lên `super_admin` và cấp `admin:super` an toàn).
-  3. Đăng xuất rồi đăng nhập lại trên `https://nestra.asia`.
+- Chạy lần lượt 3 migration bổ sung không phá hủy dữ liệu trong Supabase SQL Editor (KHÔNG reset database, KHÔNG seed user giả):
+  1. **`supabase/migrations/016_account_master_roles.sql`**
+  2. Đăng nhập lần đầu trên `https://nestra.asia` bằng email đã xác thực **`taminhnghia.com@gmail.com`** (Google OAuth PKCE hoặc Email/Password có xác thực), sau đó chạy **`supabase/migrations/017_official_super_admin_bootstrap.sql`** (script kiểm tra `email_confirmed_at IS NOT NULL`, rồi nâng quyền lên `super_admin` và cấp `admin:super` an toàn).
+  3. **`supabase/migrations/018_public_auth_account_center.sql`** (bổ sung bảng `role_applications`, `organization_requests`, `security_audit_logs`, mở rộng `profiles`, gia cố trigger chống leo thang quyền và tạo RPC duyệt vai trò `nestra_review_role_application`).
+  4. Đăng xuất rồi đăng nhập lại trên `https://nestra.asia`.
 - Trong Supabase Auth → URL Configuration: đặt Site URL `https://nestra.asia` và thêm Redirect URLs `/auth/callback`, `/auth/reset-password` cho `nestra.asia` & `nestra-jet-eight.vercel.app`.
 - Bật Google Provider (PKCE) và chỉ dán Google Client Secret trong Supabase Dashboard (KHÔNG đưa vào `VITE_*`).
 - Cấu hình Resend SMTP trong Supabase Auth cho email xác thực và đặt lại mật khẩu (tên miền gửi thuộc `nestra.asia`).
-- Chi tiết từng bước xem **`SUPABASE_PRODUCTION_CHECKLIST.md`**.
+- *(Tùy chọn khuyến nghị)* Bật CAPTCHA (Cloudflare Turnstile) trong Supabase Auth và thêm khóa công khai `VITE_TURNSTILE_SITE_KEY` trên Vercel `NESTRA-OFFICIAL`.
+- Chi tiết từng bước xem **`SUPABASE_PRODUCTION_CHECKLIST.md`**, **`PUBLIC_AUTHENTICATION_GUIDE.md`** và **`ACCOUNT_CENTER_360_GUIDE.md`**.
 
 ## 4. Kiểm tra thực tế trước khi nâng phiên bản `3.1.0-beta.1` → `3.2.0-beta.1`
+- Đẩy bản cập nhật mới nhất lên GitHub để kích hoạt đủ 5 job CI độc lập cho `OFFICIAL` và `/demo`.
 - Bản **`OFFICIAL` (`/`)** hiện khởi tạo sạch ở mức **0** (0 dữ liệu mẫu, 0 tài khoản đăng nhập mẫu, không banner/switcher demo); toàn bộ dữ liệu huấn luyện & tài khoản mẫu nằm riêng trong **`/demo`**.
-- Mở trình duyệt thật kiểm tra `https://nestra.asia` (và `https://demo.nestra.asia` sau khi gắn DNS): lỗi console, đăng ký email thật, xác thực email, Google OAuth PKCE, khôi phục phiên, đăng xuất, xác nhận `taminhnghia.com@gmail.com` có quyền `super_admin`, và xác nhận `OFFICIAL` **không** hiển thị Demo Center / chuyển vai trò demo.
+- Mở trình duyệt thật kiểm tra `https://nestra.asia` (và `https://demo.nestra.asia` sau khi gắn DNS): lỗi console, nút Đăng nhập/Đăng ký trên header & mobile, đăng ký email thật, xác thực email, Google OAuth PKCE, quên/đổi mật khẩu, onboarding `/onboarding`, Account Center 360 `/account/*`, tab **Tài khoản & Vai trò** trong `/admin` với `taminhnghia.com@gmail.com`, và xác nhận `OFFICIAL` **không** hiển thị Demo Center / chuyển vai trò demo.
 - Giữ nguyên các khóa an toàn cho đến khi bạn chính thức phê duyệt thương mại: `PAYMENT_MODE=DISABLED`, `REAL_PAYMENT_ENABLED=false`, `COMMERCIAL_ENABLED=false`, `VITE_ALLOW_INDEXING=false`, `VITE_NESTRA_PRO_MODE=MOCK` (không chạm repo `NESTRA-Pro`, cấm chia sẻ sinh trắc học/khóa thông minh/camera riêng tư, cấm tự khóa cửa khi nợ phí).

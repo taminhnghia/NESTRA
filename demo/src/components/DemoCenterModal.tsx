@@ -211,9 +211,17 @@ export function DemoCenterModal({
               </button>
             </div>
           )}
-          <button type="button" onClick={onClose} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white">
-            {tr('Đóng', 'Close')}
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href="https://nestra.asia/register"
+              className="rounded-xl border border-[#C9DBD2] px-3.5 py-2 text-xs font-bold text-[#123D35] hover:bg-[#E4EEE9]"
+            >
+              {tr('Đăng ký tài khoản thật', 'Register OFFICIAL')}
+            </a>
+            <button type="button" onClick={onClose} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white cursor-pointer">
+              {tr('Đóng', 'Close')}
+            </button>
+          </div>
         </div>
       </div>
     </div>

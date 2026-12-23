@@ -22,8 +22,15 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
     },
     {
       label: t.navAccount,
-      path: '/tenant',
-      active: currentRoute === 'tenant' || currentRoute === 'host' || currentRoute === 'admin',
+      path: '/account',
+      active:
+        currentRoute === 'account' ||
+        currentRoute === 'auth_login' ||
+        currentRoute === 'auth_register' ||
+        currentRoute === 'onboarding' ||
+        currentRoute === 'tenant' ||
+        currentRoute === 'host' ||
+        currentRoute === 'admin',
       icon: User,
     },
   ];

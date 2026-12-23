@@ -71,7 +71,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Privacy & Persistence E2E Suites (G–H)
     await page.getByRole('button', { name: /Thử lại|Retry/i }).click();
     await expect(page.getByRole('status')).toContainText(/Đã lưu bản nháp|Draft saved/i);
 
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /Khôi phục nháp|Restore draft/i }).click();
     await expect(page.getByPlaceholder(/Tên hành trình|Tour title/i)).toHaveValue('Quota Simulation Draft B');
     expect(errors).toEqual([]);

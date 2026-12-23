@@ -1242,7 +1242,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nestra-v3.0.0-beta.1-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `nestra-v${BRAND.version}-backup-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Đã xuất bản sao lưu JSON đầy đủ.');

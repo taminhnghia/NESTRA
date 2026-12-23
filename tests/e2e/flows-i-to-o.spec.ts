@@ -110,7 +110,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     );
 
     // Reload to verify real browser storage durability and actor isolation
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     const result = await page.evaluate(
       ({ kA, kB }) => {
         const rawA = window.localStorage.getItem(kA) || '';
@@ -166,7 +166,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     expect(overflowBefore).toBe(false);
 
     // Reload preserves route without crash or horizontal overflow
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: /Hành trình thuê nhà|My Rental Journey/i })).toBeVisible();
     const overflowAfter = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 4

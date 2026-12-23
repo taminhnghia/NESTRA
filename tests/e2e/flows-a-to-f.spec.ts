@@ -49,7 +49,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     expect(storedDraft.schemaVersion).toBe(2);
     expect(storedDraft.payload.title).toBe('Tour E2E Multi-Room V3.2');
 
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /Khôi phục nháp|Restore draft/i }).click();
     await expect(page.getByPlaceholder(/Tên hành trình|Tour title/i)).toHaveValue('Tour E2E Multi-Room V3.2');
     expect(errors).toEqual([]);

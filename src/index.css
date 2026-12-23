@@ -75,6 +75,15 @@
   padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
 }
 
+/* Clean horizontal chip/tab scroll strips on mobile */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Map marker & popup styling (Leaflet fallback + MapLibre overlays) */
 .nestra-price-marker {
   background: transparent;

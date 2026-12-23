@@ -215,24 +215,24 @@ export function AdminPortalPage() {
   };
 
   return (
-    <div className="bg-[#F6F8FB] min-h-[calc(100vh-4rem)] py-8 md:py-10">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6">
+    <div className="bg-[#F6F8FB] min-h-[calc(100vh-4rem)] py-4 sm:py-8 md:py-10">
+      <div className="max-w-[1200px] mx-auto px-3 sm:px-6 space-y-4 sm:space-y-6">
         <div>
           {(() => {
             const meta = getPublicBuildMetadata();
             return (
-              <div className="text-xs font-medium text-[#64748B] mb-1">
+              <div className="text-[11px] sm:text-xs font-medium text-[#64748B] mb-0.5 sm:mb-1 break-words">
                 {db.brandSettings.name} {t.adminBadge} · v{meta.version} ({meta.commitSha}) · {meta.dataMode} · {storageBackend.toUpperCase()} · {lang === 'en' ? 'Schema' : 'Cấu trúc'} v{db.schemaVersion}
               </div>
             );
           })()}
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
+          <h1 className="font-display text-xl sm:text-3xl font-bold text-[#0F172A] tracking-tight leading-tight">
             {t.adminTitle}
           </h1>
         </div>
 
         {/* Navigation tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[#E2E8F0]">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 border-b border-[#E2E8F0]">
           {(
             [
               { id: 'system', label: t.adminTabSystem },
@@ -249,7 +249,7 @@ export function AdminPortalPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`px-4 py-2.5 text-sm font-medium rounded-t-lg border-b-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-medium rounded-t-lg border-b-2 whitespace-nowrap shrink-0 cursor-pointer ${
                 tab === item.id
                   ? 'border-[#0057C2] text-[#0057C2] bg-white font-semibold'
                   : 'border-transparent text-[#475569] hover:text-[#0F172A]'
@@ -261,34 +261,34 @@ export function AdminPortalPage() {
         </div>
 
         {/* Platform KPIs strictly derived live from state */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">{t.adminKpiOrgs}</div>
-            <div className="mt-1 font-display text-2xl font-bold text-[#0F172A] tabular-nums">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-4">
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4">
+            <div className="text-[11px] sm:text-xs text-[#64748B] truncate">{t.adminKpiOrgs}</div>
+            <div className="mt-0.5 sm:mt-1 font-display text-lg sm:text-2xl font-bold text-[#0F172A] tabular-nums">
               {db.organizations.length} / {db.buildings.length}
             </div>
           </div>
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">{t.adminKpiRooms}</div>
-            <div className="mt-1 font-display text-2xl font-bold text-[#0F172A] tabular-nums">
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4">
+            <div className="text-[11px] sm:text-xs text-[#64748B] truncate">{t.adminKpiRooms}</div>
+            <div className="mt-0.5 sm:mt-1 font-display text-lg sm:text-2xl font-bold text-[#0F172A] tabular-nums">
               {db.rooms.length}
             </div>
           </div>
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">{t.adminKpiContracts}</div>
-            <div className="mt-1 font-display text-2xl font-bold text-[#0F172A] tabular-nums">
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4">
+            <div className="text-[11px] sm:text-xs text-[#64748B] truncate">{t.adminKpiContracts}</div>
+            <div className="mt-0.5 sm:mt-1 font-display text-lg sm:text-2xl font-bold text-[#0F172A] tabular-nums">
               {db.contracts.length}
             </div>
           </div>
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">{t.adminKpiVerified}</div>
-            <div className="mt-1 font-display text-2xl font-bold text-[#0057C2] tabular-nums">
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4">
+            <div className="text-[11px] sm:text-xs text-[#64748B] truncate">{t.adminKpiVerified}</div>
+            <div className="mt-0.5 sm:mt-1 font-display text-lg sm:text-2xl font-bold text-[#0057C2] tabular-nums">
               {allListingsIncludingStale.filter((l) => l.verified).length}/{allListingsIncludingStale.length}
             </div>
           </div>
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="text-xs text-[#64748B]">{t.adminKpiPayments}</div>
-            <div className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums">
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4">
+            <div className="text-[11px] sm:text-xs text-[#64748B] truncate">{t.adminKpiPayments}</div>
+            <div className="mt-0.5 sm:mt-1 font-display text-lg sm:text-2xl font-bold text-emerald-700 tabular-nums">
               {db.payments.length}
             </div>
           </div>

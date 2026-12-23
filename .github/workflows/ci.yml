@@ -109,7 +109,7 @@ jobs:
           retention-days: 7
 
   BROWSER_E2E:
-    name: BROWSER_E2E (Playwright Desktop & Mobile)
+    name: BROWSER_E2E (Playwright Desktop, Tablet & Mobile)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [BUILD_CHECK]
@@ -171,12 +171,13 @@ jobs:
           mkdir -p test-results
           bun run test:e2e 2>&1 | tee test-results/playwright-run.log
 
-      - name: Upload Playwright report, JSON results & failure diagnostics
+      - name: Upload Playwright HTML report, JSON results & failure screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
           path: |
             playwright-report/
-            test-results/
-          retention-days: 14
+            test-results/results.json
+            test-results/playwright-run.log
+          retention-days: 7

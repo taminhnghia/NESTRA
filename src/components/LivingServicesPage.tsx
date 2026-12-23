@@ -104,35 +104,35 @@ export function LivingServicesPage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
+      <div className="mb-3.5 sm:mb-6 flex flex-col justify-between gap-2.5 sm:gap-4 sm:flex-row sm:items-end">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
             NESTRA Living Services • V1.5
           </span>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-            <Wrench className="h-7 w-7 text-brand-primary" />
+          <h1 className="mt-0.5 sm:mt-1 flex items-center gap-1.5 sm:gap-2 text-xl font-extrabold text-slate-900 sm:text-3xl leading-tight">
+            <Wrench className="h-5 w-5 sm:h-7 sm:w-7 shrink-0 text-brand-primary" />
             {tr('Dịch vụ sinh hoạt & chuyển nhà', 'Living Services Marketplace')}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-snug line-clamp-2 sm:line-clamp-none">
             {tr(
               'Theo dõi đầy đủ quy trình Yêu cầu → Báo giá → Chấp nhận → Hẹn lịch → Hoàn tất → Đánh giá. Không thu tiền giả trực tuyến.',
               'Track Request → Quote → Accept → Schedule → Complete → Review. No fake online payments.'
             )}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setTab('PROVIDERS')}
-            className={`rounded-xl px-4 py-2 text-xs font-bold ${tab === 'PROVIDERS' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'}`}
+            className={`rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${tab === 'PROVIDERS' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'}`}
           >
             {tr('Danh sách đối tác', 'Providers')} ({providers.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('MY_REQUESTS')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${tab === 'MY_REQUESTS' ? 'bg-brand-primary text-white' : 'border border-slate-200 bg-white text-slate-700'}`}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${tab === 'MY_REQUESTS' ? 'bg-brand-primary text-white' : 'border border-slate-200 bg-white text-slate-700'}`}
           >
             <ClipboardList className="h-3.5 w-3.5" />
             {tr('Yêu cầu của tôi', 'My requests')} ({myRequests.length})
@@ -142,22 +142,22 @@ export function LivingServicesPage({
 
       {tab === 'PROVIDERS' && (
         <>
-          <div className="mb-6 flex flex-wrap gap-2">
+          <div className="mb-3.5 sm:mb-6 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 sm:gap-2 pb-1 sm:pb-0">
             <button
               type="button"
               onClick={() => setSelectedCat('ALL')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:px-3 text-xs font-semibold cursor-pointer ${
                 selectedCat === 'ALL' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
               }`}
             >
-              {tr('Tất cả (12 nhóm)', 'All (12 categories)')}
+              {tr('Tất cả (12)', 'All (12)')}
             </button>
             {LIVING_SERVICE_CATEGORIES.map((c) => (
               <button
                 key={c.key}
                 type="button"
                 onClick={() => setSelectedCat(c.key)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:px-3 text-xs font-semibold cursor-pointer ${
                   selectedCat === c.key ? 'bg-brand-primary text-white' : 'border border-slate-200 bg-white text-slate-700'
                 }`}
               >
@@ -166,7 +166,7 @@ export function LivingServicesPage({
             ))}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {providers.map((p) => {
               const cat = LIVING_SERVICE_CATEGORIES.find((c) => c.key === p.category);
               const reviews = (db.livingServiceReviews || []).filter((r) => r.providerId === p.id);
@@ -175,14 +175,14 @@ export function LivingServicesPage({
                   ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1)
                   : null;
               return (
-                <div key={p.id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                <div key={p.id} className="min-w-0 flex flex-col rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 truncate">
                       {lang === 'vi' ? cat?.vi : cat?.en}
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       {p.verified && (
-                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700">
+                        <span className="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold text-emerald-700 whitespace-nowrap">
                           <ShieldCheck className="h-3.5 w-3.5" /> {tr('Xác minh mẫu', 'Demo verified')}
                         </span>
                       )}
@@ -191,8 +191,8 @@ export function LivingServicesPage({
                       )}
                     </div>
                   </div>
-                  <h3 className="mt-2 text-base font-extrabold text-slate-900">{p.name}</h3>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <h3 className="mt-1.5 sm:mt-2 text-sm sm:text-base font-extrabold text-slate-900">{p.name}</h3>
+                  <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500">
                     {p.cities.map((c) => getCityLabel(c, lang)).join(', ')} • {p.phoneMasked}
                   </p>
                   {avg && (
@@ -200,26 +200,26 @@ export function LivingServicesPage({
                       <Star className="h-3.5 w-3.5 fill-amber-400" /> {avg} ({reviews.length})
                     </p>
                   )}
-                  <p className="mt-2 text-xs text-slate-700">{lang === 'vi' ? p.descriptionVi : p.descriptionEn}</p>
-                  <div className="mt-3 rounded-xl bg-slate-50 p-2.5 text-xs">
+                  <p className="mt-1.5 text-xs text-slate-700 line-clamp-2">{lang === 'vi' ? p.descriptionVi : p.descriptionEn}</p>
+                  <div className="mt-2.5 rounded-xl bg-slate-50 px-2.5 py-2 text-xs">
                     <span className="text-slate-500">{tr('Giá tham khảo:', 'Ref. price:')} </span>
                     <span className="font-bold text-slate-900">
                       {formatCurrencyLocalized(p.referencePriceMin, lang)} – {formatCurrencyLocalized(p.referencePriceMax, lang)}
                     </span>
                     <span className="text-slate-500"> / {lang === 'vi' ? p.priceUnitVi : p.priceUnitEn}</span>
                   </div>
-                  <div className="mt-auto pt-4 flex gap-2">
+                  <div className="mt-auto pt-3 flex gap-2">
                     <button
                       type="button"
                       onClick={() => setDetailProvider(p)}
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      className="rounded-xl border border-slate-200 px-3 py-1.5 sm:py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                     >
                       {tr('Chi tiết', 'Details')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setRequestProvider(p)}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-1.5 sm:py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
                     >
                       <Send className="h-3.5 w-3.5" />
                       {tr('Gửi yêu cầu', 'Request quote')}

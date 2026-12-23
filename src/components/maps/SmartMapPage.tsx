@@ -237,24 +237,24 @@ export default function SmartMapPage({
   return (
     <div className={`bg-[#F7F6F2] flex flex-col ${fullscreen ? 'fixed inset-0 z-50' : 'min-h-[calc(100vh-4rem)]'}`}>
       {/* Top sticky filter & map controls toolbar */}
-      <div className="bg-white border-b border-[#E4EEE9] px-4 py-3 space-y-2.5 shrink-0">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center gap-2 justify-between">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+      <div className="bg-white border-b border-[#E4EEE9] px-2.5 py-2 sm:px-4 sm:py-3 space-y-1.5 sm:space-y-2.5 shrink-0">
+        <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-1.5 sm:gap-2 justify-between">
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar lg:flex-wrap items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
             <button
               type="button"
               onClick={onBackToList}
-              className="h-9 px-3 rounded-lg border border-[#D8E1DC] text-xs font-semibold text-[#123D35] hover:bg-[#E4EEE9]/60 cursor-pointer whitespace-nowrap"
+              className="shrink-0 h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#D8E1DC] text-xs font-semibold text-[#123D35] hover:bg-[#E4EEE9]/60 cursor-pointer whitespace-nowrap"
             >
               ← {tr('Danh sách', 'List')}
             </button>
-            <div className="relative flex-1 min-w-[170px] max-w-xs">
-              <Search className="w-3.5 h-3.5 text-[#5A6B70] absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 min-w-[160px] max-w-xs shrink-0 sm:shrink">
+              <Search className="w-3.5 h-3.5 text-[#5A6B70] absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={filter.keyword || ''}
                 onChange={(e) => updateFilter({ keyword: e.target.value || undefined })}
                 placeholder={tr('Tìm quận, đường, tòa nhà...', 'Search district, street, building...')}
-                className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#F7F6F2] border border-[#D8E1DC] text-xs text-[#202C33] focus:outline-none focus:border-[#20A47B]"
+                className="w-full h-8 sm:h-9 pl-8 pr-2.5 sm:pr-3 rounded-lg bg-[#F7F6F2] border border-[#D8E1DC] text-xs text-[#202C33] focus:outline-none focus:border-[#20A47B]"
               />
             </div>
 
@@ -279,7 +279,7 @@ export default function SmartMapPage({
                 }
               }}
               aria-label={tr('Chọn trường đại học hoặc mốc vị trí', 'Select landmark')}
-              className="h-9 px-2.5 rounded-lg bg-[#F7F6F2] border border-[#D8E1DC] text-xs text-[#202C33] max-w-[200px] cursor-pointer"
+              className="shrink-0 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#F7F6F2] border border-[#D8E1DC] text-xs text-[#202C33] max-w-[145px] sm:max-w-[200px] cursor-pointer"
             >
               <option value="">{tr('Mọi địa điểm mốc', 'All landmarks')}</option>
               {landmarks.map((lm) => (
@@ -294,7 +294,7 @@ export default function SmartMapPage({
                 value={filter.radiusKm || 3}
                 onChange={(e) => updateFilter({ radiusKm: Number(e.target.value) })}
                 aria-label={tr('Bán kính đường chim bay', 'Straight-line radius')}
-                className="h-9 px-2.5 rounded-lg bg-[#E4EEE9] border border-[#20A47B]/30 text-xs font-semibold text-[#123D35] cursor-pointer"
+                className="shrink-0 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#E4EEE9] border border-[#20A47B]/30 text-xs font-semibold text-[#123D35] cursor-pointer"
               >
                 {MAP_CONFIG.allowedRadiusKm.map((km) => (
                   <option key={km} value={km}>
@@ -307,20 +307,20 @@ export default function SmartMapPage({
             <button
               type="button"
               onClick={() => setShowFilters((p) => !p)}
-              className="h-9 px-3 rounded-lg border border-[#D8E1DC] text-xs font-semibold text-[#123D35] hover:bg-[#E4EEE9]/60 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="shrink-0 h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border border-[#D8E1DC] text-xs font-semibold text-[#123D35] hover:bg-[#E4EEE9]/60 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               {tr('Bộ lọc', 'Filters')}
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center justify-between lg:justify-end gap-1.5 sm:gap-2 text-xs">
             {/* Mobile Map/List toggle */}
             <div className="inline-flex lg:hidden rounded-lg bg-[#F7F6F2] p-0.5 border border-[#D8E1DC]">
               <button
                 type="button"
                 onClick={() => setMobileMode('map')}
-                className={`h-8 px-2.5 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                className={`h-7 sm:h-8 px-2.5 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
                   mobileMode === 'map' ? 'bg-white text-[#123D35] shadow-xs' : 'text-[#5A6B70]'
                 }`}
               >
@@ -330,7 +330,7 @@ export default function SmartMapPage({
               <button
                 type="button"
                 onClick={() => setMobileMode('list')}
-                className={`h-8 px-2.5 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                className={`h-7 sm:h-8 px-2.5 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
                   mobileMode === 'list' ? 'bg-white text-[#123D35] shadow-xs' : 'text-[#5A6B70]'
                 }`}
               >
@@ -339,23 +339,25 @@ export default function SmartMapPage({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleGeolocate}
-              className="h-9 px-3 rounded-lg bg-[#E4EEE9] text-[#123D35] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#123D35] hover:text-white transition-colors whitespace-nowrap"
-            >
-              <LocateFixed className="w-3.5 h-3.5" />
-              {tr('Gần tôi', 'Near me')}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleGeolocate}
+                className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-[#E4EEE9] text-[#123D35] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[#123D35] hover:text-white transition-colors whitespace-nowrap"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                {tr('Gần tôi', 'Near me')}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setFullscreen((p) => !p)}
-              aria-label={fullscreen ? tr('Thu gọn bản đồ', 'Exit fullscreen') : tr('Mở toàn màn hình', 'Fullscreen')}
-              className="h-9 w-9 rounded-lg border border-[#D8E1DC] text-[#123D35] flex items-center justify-center hover:bg-[#E4EEE9]/60 cursor-pointer"
-            >
-              {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={() => setFullscreen((p) => !p)}
+                aria-label={fullscreen ? tr('Thu gọn bản đồ', 'Exit fullscreen') : tr('Mở toàn màn hình', 'Fullscreen')}
+                className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg border border-[#D8E1DC] text-[#123D35] flex items-center justify-center hover:bg-[#E4EEE9]/60 cursor-pointer"
+              >
+                {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -538,10 +540,10 @@ export default function SmartMapPage({
             focusTarget={focusTarget}
           />
 
-          {/* Top-left floating style switcher & provider attribution */}
-          <div className="absolute top-3 left-3 z-[400] flex flex-col gap-2 max-w-[320px]">
-            <div className="bg-white/95 backdrop-blur-sm border border-[#E4EEE9] rounded-xl p-1 shadow-sm inline-flex items-center gap-1 text-[11px]">
-              <Layers className="w-3.5 h-3.5 text-[#123D35] ml-1.5 mr-0.5 shrink-0" />
+          {/* Top-left floating style switcher */}
+          <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-[400] flex flex-col gap-1.5 max-w-[calc(100%-20px)] sm:max-w-[320px]">
+            <div className="bg-white/95 backdrop-blur-sm border border-[#E4EEE9] rounded-xl p-0.5 sm:p-1 shadow-sm inline-flex items-center gap-0.5 sm:gap-1 text-[10px] sm:text-[11px] overflow-x-auto no-scrollbar">
+              <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#123D35] ml-1.5 mr-0.5 shrink-0" />
               {(['standard', 'minimal', 'bright'] as MapStyleKey[]).map((key) => (
                 <button
                   key={key}
@@ -568,9 +570,14 @@ export default function SmartMapPage({
                 </button>
               )}
             </div>
-            <div className="bg-white/90 border border-[#E4EEE9] rounded-lg px-2.5 py-1 text-[11px] text-[#5A6B70] w-fit">
+            <div className="hidden sm:block bg-white/90 border border-[#E4EEE9] rounded-lg px-2.5 py-1 text-[11px] text-[#5A6B70] w-fit">
               {mapOverlayNotice}
             </div>
+          </div>
+
+          {/* Mobile compact bottom-left map notice (avoids colliding with style switcher) */}
+          <div className="sm:hidden absolute bottom-3 left-2.5 z-[390] bg-white/90 backdrop-blur-xs border border-[#E4EEE9] rounded-md px-2 py-0.5 text-[10px] text-[#5A6B70] max-w-[calc(100%-64px)] truncate pointer-events-none">
+            {mapOverlayNotice}
           </div>
 
           {/* Search this area button */}

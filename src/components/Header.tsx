@@ -63,7 +63,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 bg-[#FCFBF8]/95 backdrop-blur-md border-b border-[#E2E0D8]">
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 lg:gap-6">
+      <div className="max-w-[1280px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 lg:gap-6">
         {/* Zone 1: Flat geometric logo */}
         <button
           type="button"

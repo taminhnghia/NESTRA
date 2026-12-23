@@ -20,9 +20,9 @@ const config = {
   ],
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:4173',
-    trace: 'retain-on-failure',
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: 'off',
     viewport: { width: 1440, height: 900 },
   },
   projects: [

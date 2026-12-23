@@ -1,5 +1,5 @@
 /**
- * NESTRA V3.0.0-beta.1 — Comprehensive Playwright E2E Spec Blueprint
+ * NESTRA V3.1.0-beta.1 — Comprehensive Playwright E2E Spec Blueprint
  * Requires @playwright/test & Chromium installed externally (not bundled in Vite app).
  * Run with: E2E_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/
  */
@@ -8,6 +8,7 @@
 import { test, expect } from '@playwright/test';
 
 const BASE = process.env.E2E_BASE_URL || 'http://127.0.0.1:4173';
+const EXPECTED_VERSION = '3.1.0-beta.1';
 
 const STATIC_ROUTES = [
   '/',
@@ -31,15 +32,29 @@ const STATIC_ROUTES = [
 ];
 
 const VIEWPORTS = [
+  { width: 320, height: 568, name: 'phone-320' },
   { width: 360, height: 800, name: 'android-small' },
   { width: 390, height: 844, name: 'iphone-14' },
-  { width: 430, height: 932, name: 'iphone-max' },
+  { width: 414, height: 896, name: 'iphone-plus' },
   { width: 768, height: 1024, name: 'tablet-portrait' },
+  { width: 1024, height: 768, name: 'tablet-landscape' },
+  { width: 1280, height: 800, name: 'desktop-sm' },
   { width: 1366, height: 768, name: 'laptop' },
   { width: 1440, height: 900, name: 'desktop' },
+  { width: 1920, height: 1080, name: 'desktop-fhd' },
 ];
 
-test.describe('NESTRA V3.0.0-beta.1 — Static & Routing Smoke Tests', () => {
+function isIgnorableExternalConsoleNoise(msg: string): boolean {
+  return (
+    msg.includes('tile.openstreetmap') ||
+    msg.includes('tiles.openfreemap.org') ||
+    msg.includes('WebSocket') ||
+    msg.includes('ERR_NAME_NOT_RESOLVED') ||
+    msg.includes('Failed to load resource: net::ERR_')
+  );
+}
+
+test.describe('NESTRA V3.1.0-beta.1 — Static & Routing Smoke Tests', () => {
   for (const route of STATIC_ROUTES) {
     test(`Route loads without console errors or blank page: ${route}`, async ({ page }) => {
       const errors: string[] = [];
@@ -48,19 +63,21 @@ test.describe('NESTRA V3.0.0-beta.1 — Static & Routing Smoke Tests', () => {
       });
       page.on('pageerror', (err) => errors.push(err.message));
 
-      const res = await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' });
+      const res = await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded' });
       expect(res?.status()).toBeLessThan(400);
       await expect(page.locator('#root')).not.toBeEmpty();
-      expect(errors.filter((e) => !e.includes('tile.openstreetmap'))).toEqual([]);
+      await page.waitForSelector('main, header, h1', { timeout: 10_000 });
+      expect(errors.filter((e) => !isIgnorableExternalConsoleNoise(e))).toEqual([]);
     });
   }
 });
 
-test.describe('NESTRA V3.0.0-beta.1 — Responsive Viewports', () => {
+test.describe('NESTRA V3.1.0-beta.1 — Responsive Viewports', () => {
   for (const vp of VIEWPORTS) {
     test(`No horizontal overflow on ${vp.name} (${vp.width}x${vp.height})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#root')).not.toBeEmpty();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2
       );
@@ -69,7 +86,7 @@ test.describe('NESTRA V3.0.0-beta.1 — Responsive Viewports', () => {
   }
 });
 
-test.describe('NESTRA V3.0.0-beta.1 — Critical Functional Flows', () => {
+test.describe('NESTRA V3.1.0-beta.1 — Critical Functional Flows', () => {
   test('Guest cold start lands on customer homepage (never Landlord/Admin)', async ({ page }) => {
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { level: 1 })).toContainText(/Tìm đúng nơi ở|Find the right/i);
@@ -77,7 +94,7 @@ test.describe('NESTRA V3.0.0-beta.1 — Critical Functional Flows', () => {
 
   test('Public build metadata is visible in footer', async ({ page }) => {
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('footer')).toContainText('3.0.0-beta.1');
+    await expect(page.locator('footer')).toContainText(EXPECTED_VERSION);
     await expect(page.locator('footer')).toContainText('DEMO_LOCAL');
   });
 

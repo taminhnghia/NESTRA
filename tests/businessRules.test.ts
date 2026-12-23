@@ -7126,6 +7126,64 @@ await test('310. [Mega 19 Batch 04/05/07/08/15/18] Master init syncs 015, CI cer
   assert.ok(adminSrc.includes('BLOCKED_IN_SANDBOX_CI_REQUIRED'));
 });
 
+await test('311. [Mega 20 Batch 01/08/09/12] E2E spec checks 3.1.0-beta.1 + 10 viewports, avoids networkidle, trims CI artifact bloat & uses dynamic backup version', async () => {
+  const fs = await import('node:fs');
+  const betaSpec = fs.readFileSync('tests/e2e/nestra-beta.spec.ts', 'utf8');
+  assert.ok(betaSpec.includes("3.1.0-beta.1"));
+  assert.ok(!betaSpec.includes("3.0.0-beta.1"), 'Stale 3.0.0-beta.1 assertion must be removed');
+  for (const w of [320, 360, 390, 414, 768, 1024, 1280, 1366, 1440, 1920]) {
+    assert.ok(betaSpec.includes(`width: ${w}`), `Missing viewport width ${w}`);
+  }
+  assert.ok(!betaSpec.includes("waitUntil: 'networkidle'"), 'Smoke spec must not rely on fragile networkidle');
+  assert.ok(betaSpec.includes('tiles.openfreemap.org'), 'Must filter external OpenFreeMap tile noise');
+
+  const helpers = fs.readFileSync('tests/e2e/helpers.ts', 'utf8');
+  assert.ok(!helpers.includes("waitUntil: 'networkidle'"), 'E2E helpers must not rely on fragile networkidle');
+  assert.ok(helpers.includes('window.caches.delete'), 'resetBrowserStorage should clear SW runtime caches');
+
+  const pwConfig = fs.readFileSync('playwright.config.ts', 'utf8');
+  assert.ok(pwConfig.includes("video: 'off'"), 'Video retention should be disabled by default to avoid ~1GB artifacts');
+  assert.ok(pwConfig.includes("trace: 'on-first-retry'"));
+
+  const ciYml = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.ok(ciYml.includes('Desktop, Tablet & Mobile'));
+  assert.ok(ciYml.includes('test-results/results.json'));
+  assert.ok(ciYml.includes('test-results/playwright-run.log'));
+
+  const appStoreSrc = fs.readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  assert.ok(appStoreSrc.includes('nestra-v${BRAND.version}-backup-'));
+  assert.ok(!appStoreSrc.includes('nestra-v3.0.0-beta.1-backup-'));
+});
+
+await test('312. [Mega 20 Batch 07/10] Mobile overflow fixes (RentalJourney min-w-0, NestraAI flex-col input) and compact horizontal chip strips', async () => {
+  const fs = await import('node:fs');
+  const journey = fs.readFileSync('src/components/RentalJourneyPage.tsx', 'utf8');
+  assert.ok(journey.includes('grid min-w-0 grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2'));
+  assert.ok(journey.includes('min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60'));
+
+  const ai = fs.readFileSync('src/components/NestraAIPage.tsx', 'utf8');
+  assert.ok(ai.includes('w-full sm:flex-1 h-11 sm:h-12 shrink-0 sm:shrink'));
+
+  const services = fs.readFileSync('src/components/LivingServicesPage.tsx', 'utf8');
+  assert.ok(services.includes('flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap'));
+
+  const roommates = fs.readFileSync('src/components/RoommateMarketplacePage.tsx', 'utf8');
+  assert.ok(roommates.includes('LIFESTYLE_TAG_LABELS'));
+  assert.ok(roommates.includes('flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap'));
+
+  const offers = fs.readFileSync('src/components/OffersPage.tsx', 'utf8');
+  assert.ok(offers.includes('flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap'));
+
+  const requests = fs.readFileSync('src/components/RentalRequestsPage.tsx', 'utf8');
+  assert.ok(requests.includes('flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap'));
+
+  const tenant = fs.readFileSync('src/components/TenantPortalPage.tsx', 'utf8');
+  assert.ok(tenant.includes('grid-cols-2 lg:grid-cols-4'));
+
+  const css = fs.readFileSync('src/index.css', 'utf8');
+  assert.ok(css.includes('.no-scrollbar'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
 
 

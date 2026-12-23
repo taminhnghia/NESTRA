@@ -269,17 +269,17 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8 space-y-3.5 sm:space-y-6">
+      <div className="flex flex-col justify-between gap-2.5 sm:gap-4 sm:flex-row sm:items-end">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
             NESTRA Tour • V1.6 (Unified)
           </span>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-            <Route className="h-7 w-7 text-brand-primary" />
+          <h1 className="mt-0.5 sm:mt-1 flex items-center gap-1.5 sm:gap-2 text-xl font-extrabold text-slate-900 sm:text-3xl leading-tight">
+            <Route className="h-5 w-5 sm:h-7 sm:w-7 shrink-0 text-brand-primary" />
             {tr('Hành trình xem nhiều phòng trong ngày', 'Unified Multi-Stop Viewing Tour Planner')}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-snug line-clamp-2 sm:line-clamp-none">
             {tr(
               'Hợp nhất kế hoạch xem phòng & lộ trình V1.5: chọn 1–10 phòng từ toàn bộ kho tin, gửi lịch xem thật không trùng lặp, giữ nguyên lịch đã xác nhận khi chủ khác từ chối, ghi chú riêng tư & bảng kiểm tra 15 điểm.',
               'Unified planner: pick 1–10 rooms across all listings, send real non-duplicate booking requests, preserve confirmed slots on decline, keep private notes & 15-point checklist.'
@@ -287,7 +287,7 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
           </p>
           {isLegacyAlias && (
             <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-blue-50 border border-blue-200 px-2.5 py-1 text-[11px] font-semibold text-blue-800">
-              <Info className="h-3.5 w-3.5" />
+              <Info className="h-3.5 w-3.5 shrink-0" />
               {tr(
                 'Đã tự động chuyển hướng từ /lich-xem/ke-hoach sang trình lập hành trình hợp nhất — toàn bộ ghi chú cũ được bảo toàn.',
                 'Redirected from /lich-xem/ke-hoach to the unified tour planner — all legacy notes preserved.'
@@ -295,13 +295,13 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
             </div>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 sm:gap-2 shrink-0 pb-0.5 sm:pb-0">
           <button
             type="button"
             onClick={() => setShowCreate(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-primary px-4 py-2 text-xs font-bold text-white cursor-pointer"
+            className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl bg-brand-primary px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold text-white cursor-pointer"
           >
-            <Plus className="h-4 w-4" /> {tr('Tạo hành trình mới', 'New tour')}
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> {tr('Tạo hành trình mới', 'New tour')}
           </button>
           {activeTour && activeTour.stops.length >= 2 && (
             <button
@@ -312,18 +312,18 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
                   tr('Đã tối ưu thứ tự theo khoảng cách đường chim bay.', 'Optimized order by straight-line distance.')
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#E5F8F2] px-3.5 py-2 text-xs font-bold text-[#007F64] cursor-pointer"
+              className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl bg-[#E5F8F2] px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-bold text-[#007F64] cursor-pointer"
             >
-              <Compass className="h-4 w-4" /> {tr('Tối ưu thứ tự', 'Optimize order')}
+              <Compass className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> {tr('Tối ưu thứ tự', 'Optimize order')}
             </button>
           )}
           {activeTour && (
             <button
               type="button"
               onClick={handleExportIcs}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer"
+              className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold text-slate-700 cursor-pointer"
             >
-              <Download className="h-4 w-4" /> {tr('Xuất .ics', 'Export .ics')}
+              <Download className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> {tr('Xuất .ics', 'Export .ics')}
             </button>
           )}
         </div>
@@ -331,8 +331,8 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
 
       {/* Draft Restore Banner (Universal Draft Center V3.1) */}
       {pendingDraft && !showCreate && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00A982]/30 bg-[#E5F8F2] px-4 py-3 text-xs text-[#102A43]">
-          <div className="flex items-center gap-2 font-medium">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#00A982]/30 bg-[#E5F8F2] px-3 py-2.5 sm:px-4 sm:py-3 text-xs text-[#102A43]">
+          <div className="flex items-center gap-2 font-medium min-w-0">
             <Info className="h-4 w-4 shrink-0 text-[#007F64]" />
             <span>
               {tr(
@@ -341,7 +341,7 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
               )}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleRestoreDraft}
@@ -360,14 +360,14 @@ export function TourPlannerV15Page({ tourId, isLegacyAlias }: { tourId?: string;
         </div>
       )}
 
-      {/* Tour Selector */}
-      <div className="flex flex-wrap gap-2">
+      {/* Tour Selector (single-line scrollable on mobile) */}
+      <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 sm:gap-2 pb-1 sm:pb-0">
         {itineraries.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSelectedId(t.id)}
-            className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 sm:py-2 text-xs font-bold cursor-pointer ${
               activeTour?.id === t.id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
             }`}
           >

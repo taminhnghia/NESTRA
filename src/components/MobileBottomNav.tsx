@@ -31,7 +31,7 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
   return (
     <nav
       aria-label={tr('Điều hướng di động', 'Mobile navigation')}
-      className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white border-t border-[#E2E8F0] grid grid-cols-5 h-16 pb-[env(safe-area-inset-bottom)]"
+      className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 h-14 pb-[env(safe-area-inset-bottom)]"
     >
       {items.map((item) => {
         const Icon = item.icon;
@@ -40,11 +40,11 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
             key={item.path}
             type="button"
             onClick={() => onNavigate(item.path)}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer transition-colors ${
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors min-w-0 ${
               item.active ? 'text-[#007F64] font-semibold' : 'text-[#64748B]'
             }`}
           >
-            <Icon className="w-5 h-5" />
+            <Icon className="w-[18px] h-[18px] shrink-0" />
             <span className="truncate max-w-full px-0.5">{item.label}</span>
           </button>
         );

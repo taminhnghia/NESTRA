@@ -133,17 +133,17 @@ export function OffersPage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
+      <div className="mb-3.5 sm:mb-6 flex flex-col justify-between gap-2.5 sm:gap-4 sm:flex-row sm:items-end">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
             NESTRA Offer • V1.5
           </span>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-            <Handshake className="h-7 w-7 text-brand-primary" />
+          <h1 className="mt-0.5 sm:mt-1 flex items-center gap-1.5 sm:gap-2 text-xl font-extrabold text-slate-900 sm:text-3xl leading-tight">
+            <Handshake className="h-5 w-5 sm:h-7 sm:w-7 shrink-0 text-brand-primary" />
             {tr('Đề nghị & thương lượng giá thuê', 'Rental Offers & Negotiation')}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-snug line-clamp-2 sm:line-clamp-none">
             {tr(
               'Lưu đầy đủ lịch sử từng vòng thương lượng. Đề nghị đã chấp nhận được khóa bất biến (chưa tự tạo hợp đồng hay đặt cọc).',
               'Full versioned negotiation history. Accepted offers are immutable (no lease or deposit auto-created).'
@@ -153,20 +153,20 @@ export function OffersPage({
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-bold text-white"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           {tr('Tạo đề nghị giá mới', 'New offer')}
         </button>
       </div>
 
-      <div className="mb-5 flex flex-wrap gap-2">
+      <div className="mb-3.5 sm:mb-5 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 sm:gap-2 pb-1 sm:pb-0">
         {(['ALL', 'SUBMITTED', 'COUNTERED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'] as const).map((s) => (
           <button
             key={s}
             type="button"
             onClick={() => setStatusFilter(s)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+            className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:px-3 text-xs font-bold cursor-pointer ${
               statusFilter === s ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600'
             }`}
           >
@@ -175,9 +175,9 @@ export function OffersPage({
         ))}
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-3 sm:space-y-4">
         {offers.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 sm:p-10 text-center text-xs sm:text-sm text-slate-500">
             {tr(
               'Chưa có đề nghị giá nào cho tài khoản hiện tại. Hãy tạo mới hoặc đổi sang tài khoản Demo Người tìm thuê / Chủ nhà.',
               'No offers for this account yet. Create one or switch role in Demo Center.'
@@ -195,10 +195,10 @@ export function OffersPage({
             const lst = db.listings.find((l) => l.id === o.listingId);
 
             return (
-              <div key={o.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div key={o.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${STATUS_STYLE[o.status] || 'bg-slate-100'}`}>
                         {o.status}
                       </span>

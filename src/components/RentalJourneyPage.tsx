@@ -121,43 +121,43 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 sm:gap-4 min-w-0">
+        <div className="min-w-0">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
             NESTRA Journey • V1.6
           </span>
-          <h1 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+          <h1 className="mt-0.5 text-xl font-extrabold text-slate-900 sm:mt-1 sm:text-3xl leading-tight">
             {tr('Hành trình thuê nhà của tôi', 'My Rental Journey')}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-snug">
             {tr(
               'Theo dõi trọn vẹn 6 bước từ tìm phòng đến ngày dọn vào ở cùng pipeline kết nối trực tiếp từng phòng.',
               'Track all 6 steps from search to move-in with live connected room pipelines.'
             )}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onNavigate('/tin-nhan')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
           >
-            <MessageSquare className="h-4 w-4 text-brand-primary" /> {tr('Tin nhắn', 'Messages')} ({convCount})
+            <MessageSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-brand-primary" /> {tr('Tin nhắn', 'Messages')} ({convCount})
           </button>
           <button
             type="button"
             onClick={() => onNavigate('/ho-so-thue')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
           >
-            <ShieldCheck className="h-4 w-4" /> Rental Passport
+            <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> Rental Passport
           </button>
         </div>
       </div>
 
       {/* Personal Rental Command Center — Active Drafts (Draft Center 2.0) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs space-y-2.5 sm:space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2">
             <FileEdit className="h-5 w-5 text-brand-primary" />
             <h2 className="text-base font-extrabold text-slate-900">
@@ -237,29 +237,29 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
       </section>
 
       {/* Connected Rental Pipeline (Derived live from Chat / Viewing / Offer / Passport / Move-In) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Layers className="h-5 w-5 text-brand-primary" />
-            <h2 className="text-base font-extrabold text-slate-900">
+      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs space-y-3 sm:space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Layers className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-brand-primary" />
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
               {tr('Pipeline giao dịch đang kết nối', 'Connected Rental Pipeline')} ({pipelines.length})
             </h2>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-            <Info className="h-3.5 w-3.5" />
+          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-semibold text-slate-600 shrink-0">
+            <Info className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
             {tr('Chưa tạo hợp đồng pháp lý', 'No legal contract created')}
           </span>
         </div>
 
         {pipelines.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-xs text-slate-500">
             {tr(
               'Chưa có pipeline giao dịch nào cho tài khoản hiện tại. Hãy nhắn tin, đặt lịch xem phòng hoặc gửi đề nghị giá từ trang chi tiết phòng.',
               'No active pipelines for this account yet. Start a chat, request a viewing, or submit an offer from any listing page.'
             )}
           </div>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2">
             {pipelines.map((p) => {
               const meta = stageMap.get(p.currentStage);
               const badgeClass =
@@ -270,29 +270,29 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
                     : 'bg-blue-50 text-blue-700';
 
               return (
-                <div key={p.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-extrabold text-slate-900">
+                <div key={p.key} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4 space-y-2">
+                  <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-1.5 sm:gap-2 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs sm:text-sm font-extrabold text-slate-900">
                         {getLocalizedListingTitle(p.listingId, p.listingTitle, lang)}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                         {tr('Phòng', 'Room')}: <strong className="text-slate-700">{p.roomCode || p.roomId}</strong>
                       </p>
                     </div>
-                    <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold ${badgeClass}`}>
+                    <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${badgeClass}`}>
                       {meta ? (lang === 'en' ? meta.en : meta.vi) : p.currentStage}
                     </span>
                   </div>
 
-                  <p className="text-[11px] font-semibold text-amber-800">
+                  <p className="text-[10px] sm:text-[11px] font-semibold text-amber-800 leading-snug break-words">
                     {tr(
                       'Lưu ý: Chưa tạo hợp đồng pháp lý (bước đồng thuận chỉ ghi nhận điều khoản dự kiến).',
                       'Note: No legal contract created yet (agreed terms are non-binding until signed externally).'
                     )}
                   </p>
 
-                  <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] font-semibold">
+                  <div className="flex flex-wrap gap-1.5 pt-0.5 text-[11px] font-semibold">
                     {p.conversationId && (
                       <button
                         type="button"
@@ -346,26 +346,26 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
         )}
       </section>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
         {steps.map((s) => {
           const Icon = s.icon;
           return (
-            <div key={s.step} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div key={s.step} className="min-w-0 flex flex-col rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
               <div className="flex items-center justify-between">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brand-primary-light text-brand-primary">
-                  <Icon className="h-5 w-5" />
+                <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-brand-primary-light text-brand-primary">
+                  <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                 </span>
-                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                <span className="rounded-lg bg-slate-100 px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-bold text-slate-700">
                   {tr('Bước', 'Step')} {s.step}/6
                 </span>
               </div>
-              <h2 className="mt-3 text-base font-extrabold text-slate-900">{s.title}</h2>
-              <p className="mt-1 text-xs text-slate-600">{s.desc}</p>
-              <p className="mt-3 text-sm font-extrabold text-brand-primary">{s.stat}</p>
+              <h2 className="mt-2.5 sm:mt-3 text-sm sm:text-base font-extrabold text-slate-900">{s.title}</h2>
+              <p className="mt-1 text-xs text-slate-600 leading-snug">{s.desc}</p>
+              <p className="mt-2.5 sm:mt-3 text-xs sm:text-sm font-extrabold text-brand-primary">{s.stat}</p>
               <button
                 type="button"
                 onClick={() => onNavigate(s.path)}
-                className="mt-auto pt-4 inline-flex items-center gap-1 text-xs font-bold text-slate-900 hover:text-brand-primary cursor-pointer"
+                className="mt-auto pt-3 sm:pt-4 inline-flex items-center gap-1 text-xs font-bold text-slate-900 hover:text-brand-primary cursor-pointer"
               >
                 {s.cta} <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -376,18 +376,18 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
 
       {/* V2.0 Multi-Journey Workspace */}
       {(db.rentalJourneys || []).length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-          <h2 className="text-base font-extrabold text-[#102A43]">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 space-y-2.5 sm:space-y-3">
+          <h2 className="text-sm sm:text-base font-extrabold text-[#102A43]">
             {tr('Các hành trình thuê đang theo dõi (Multi-Journey • V2.0)', 'Active Multi-Journeys (V2.0)')}
           </h2>
-          <div className="grid md:grid-cols-2 gap-3">
+          <div className="grid min-w-0 md:grid-cols-2 gap-2.5 sm:gap-3">
             {(db.rentalJourneys || []).map((j) => {
               const doneCount = j.steps.filter((st) => st.status === 'DONE').length;
               return (
-                <div key={j.id} className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#102A43] text-sm">{j.title}</span>
-                    <span className="rounded-full bg-[#E5F8F2] px-2.5 py-0.5 font-semibold text-[#007F64]">
+                <div key={j.id} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 p-3 sm:p-4 space-y-1.5 sm:space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="font-bold text-[#102A43] text-xs sm:text-sm truncate">{j.title}</span>
+                    <span className="shrink-0 rounded-full bg-[#E5F8F2] px-2 py-0.5 text-[10px] font-semibold text-[#007F64]">
                       {j.purpose}
                     </span>
                   </div>

@@ -159,27 +159,27 @@ export function NestraAIPage({ brandName, listings, onSelectListing }: NestraAIP
   };
 
   return (
-    <div className="bg-[#F5F7FA] min-h-[calc(100vh-4rem)] py-10 md:py-12">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="bg-[#F5F7FA] min-h-[calc(100vh-4rem)] py-4 sm:py-10 md:py-12">
+      <div className="max-w-[1200px] mx-auto px-3 sm:px-6 space-y-4 sm:space-y-8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-2.5 sm:gap-4">
           <div className="max-w-2xl">
-            <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#102A43] tracking-tight">
+            <h1 className="font-display text-xl sm:text-4xl font-bold text-[#102A43] tracking-tight leading-tight">
               {tr(`${brandName} — Gợi ý phòng thông minh`, `${brandName} Smart Match`)}
             </h1>
-            <p className="mt-2 text-sm text-[#475569] leading-relaxed">
+            <p className="mt-1 sm:mt-2 text-xs sm:text-sm text-[#475569] leading-snug sm:leading-relaxed">
               {tr(
                 'Phân tích nhu cầu tự nhiên, tách ràng buộc bắt buộc và ưu tiên, loại bỏ phòng hết hạn hoặc đã thuê, và hiển thị rõ mức độ đầy đủ dữ liệu trước khi chấm điểm.',
                 'Parses natural language criteria, separates hard vs. soft preferences, filters out unavailable units, and highlights data completeness before scoring.'
               )}
             </p>
           </div>
-          <div className="text-xs font-medium text-[#102A43] bg-white border border-[#E2E8F0] px-3.5 py-2 rounded-lg shrink-0 self-start">
+          <div className="text-[11px] sm:text-xs font-medium text-[#102A43] bg-white border border-[#E2E8F0] px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-lg shrink-0 self-start">
             {tr('Chế độ thử nghiệm cục bộ (chạy trên quy tắc)', 'Local demo mode (rule-based matching)')}
           </div>
         </div>
 
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 space-y-4">
-          <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-3">
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 sm:p-6 space-y-3 sm:space-y-4">
+          <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
             <input
               type="text"
               value={input}
@@ -189,19 +189,19 @@ export function NestraAIPage({ brandName, listings, onSelectListing }: NestraAIP
                 'e.g. Room near UEH under 4M for 2 people with AC and window...'
               )}
               aria-label={tr('Nhập yêu cầu tìm phòng', 'Enter rental requirements')}
-              className="flex-1 h-12 px-4 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#00A982]"
+              className="w-full sm:flex-1 h-11 sm:h-12 shrink-0 sm:shrink px-3.5 sm:px-4 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-sm text-[#0F172A] focus:outline-none focus:bg-white focus:border-[#00A982]"
             />
             <button
               type="submit"
-              className="h-12 px-6 rounded-xl bg-[#00A982] hover:bg-[#007F64] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+              className="h-10 sm:h-12 px-5 sm:px-6 rounded-xl bg-[#00A982] hover:bg-[#007F64] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
             >
               <Send className="w-4 h-4" />
               {tr('Phân tích & Tìm', 'Analyze & Match')}
             </button>
           </form>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-[#64748B] font-medium">{tr('Thử nhanh:', 'Quick examples:')}</span>
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-2 pb-1 sm:pb-0 text-[11px] sm:text-xs">
+            <span className="text-[#64748B] font-medium shrink-0">{tr('Thử nhanh:', 'Quick examples:')}</span>
             {samplePrompts.map((p) => (
               <button
                 key={p}
@@ -210,14 +210,14 @@ export function NestraAIPage({ brandName, listings, onSelectListing }: NestraAIP
                   setInput(p);
                   setActiveQuery(p);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-[#F5F7FA] hover:bg-[#E5F8F2] border border-[#E2E8F0] hover:border-[#00A982]/40 text-[#334155] hover:text-[#007F64] transition-colors text-left cursor-pointer"
+                className="shrink-0 whitespace-nowrap sm:whitespace-normal px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#F5F7FA] hover:bg-[#E5F8F2] border border-[#E2E8F0] hover:border-[#00A982]/40 text-[#334155] hover:text-[#007F64] transition-colors text-left cursor-pointer"
               >
                 {p}
               </button>
             ))}
           </div>
 
-          <div className="pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="pt-3 sm:pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-1.5 text-[#334155]">
               <strong className="text-[#102A43] mr-1">{tr('Đã nhận diện:', 'Detected:')}</strong>
               <span className="px-2 py-0.5 rounded-md bg-[#F5F7FA] border border-[#E2E8F0]">

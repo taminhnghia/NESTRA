@@ -37,6 +37,25 @@ import { getVietnamDateString } from '../utils/vietnamTime';
 
 const CITIES = ['TP. Hồ Chí Minh', 'Hà Nội', 'Đà Nẵng', 'Cần Thơ', 'Hải Phòng', 'Thừa Thiên Huế'];
 
+const LIFESTYLE_TAG_LABELS: Record<string, { vi: string; en: string }> = {
+  EARLY_BIRD: { vi: 'Ngủ sớm', en: 'Early bird' },
+  NIGHT_OWL: { vi: 'Thức khuya', en: 'Night owl' },
+  FLEXIBLE: { vi: 'Linh hoạt', en: 'Flexible' },
+  VERY_TIDY: { vi: 'Rất gọn gàng', en: 'Very tidy' },
+  MODERATE_TIDY: { vi: 'Gọn gàng', en: 'Tidy' },
+  RELAXED: { vi: 'Thoải mái', en: 'Relaxed' },
+  QUIET: { vi: 'Yên tĩnh', en: 'Quiet' },
+  MODERATE: { vi: 'Vừa phải', en: 'Moderate' },
+  LIVELY: { vi: 'Sôi nổi', en: 'Lively' },
+  OK_WITH_PETS: { vi: 'Thích thú cưng', en: 'Pet OK' },
+  NO: { vi: 'Không thú cưng', en: 'No pets' },
+  HAS_PET: { vi: 'Có thú cưng', en: 'Has pet' },
+  OFFICE: { vi: 'Đi làm VP', en: 'Office' },
+  WFH: { vi: 'Làm tại nhà', en: 'WFH' },
+  HYBRID: { vi: 'Hybrid', en: 'Hybrid' },
+  STUDENT: { vi: 'Sinh viên', en: 'Student' },
+};
+
 type RoommateTab =
   | 'DISCOVER'
   | 'MINE'
@@ -208,14 +227,14 @@ export function RoommateMarketplacePage({
           </p>
         </div>
 
-        <p className="mt-2 text-xs text-slate-700">{p.bio}</p>
+        <p className="mt-1.5 text-xs text-slate-700 line-clamp-2">{p.bio}</p>
 
-        <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] font-semibold text-slate-600">
-          <span className="rounded bg-slate-100 px-2 py-0.5">{p.lifestyle.schedule}</span>
-          <span className="rounded bg-slate-100 px-2 py-0.5">{p.lifestyle.cleanliness}</span>
-          <span className="rounded bg-slate-100 px-2 py-0.5">{p.lifestyle.noise}</span>
-          <span className="rounded bg-slate-100 px-2 py-0.5">{p.lifestyle.pets}</span>
-          <span className="rounded bg-slate-100 px-2 py-0.5">{p.lifestyle.workMode}</span>
+        <div className="mt-2.5 flex flex-wrap gap-1 text-[10px] font-medium text-slate-600">
+          {[p.lifestyle.schedule, p.lifestyle.cleanliness, p.lifestyle.noise, p.lifestyle.pets, p.lifestyle.workMode].map((tag, idx) => (
+            <span key={`${tag}-${idx}`} className="rounded bg-slate-100 px-1.5 py-0.5 whitespace-nowrap">
+              {LIFESTYLE_TAG_LABELS[tag] ? (lang === 'en' ? LIFESTYLE_TAG_LABELS[tag].en : LIFESTYLE_TAG_LABELS[tag].vi) : tag}
+            </span>
+          ))}
         </div>
 
         <div className="mt-auto pt-3 flex items-center gap-1.5 border-t border-slate-100">
@@ -287,17 +306,17 @@ export function RoommateMarketplacePage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
+      <div className="mb-3.5 sm:mb-6 flex flex-col justify-between gap-2.5 sm:gap-4 sm:flex-row sm:items-end">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
             NESTRA Roommates • V1.5
           </span>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-            <Users className="h-7 w-7 text-brand-primary" />
+          <h1 className="mt-0.5 sm:mt-1 flex items-center gap-1.5 sm:gap-2 text-xl font-extrabold text-slate-900 sm:text-3xl leading-tight">
+            <Users className="h-5 w-5 sm:h-7 sm:w-7 shrink-0 text-brand-primary" />
             {tr('Tìm bạn ở ghép & chia chi phí', 'Roommate Marketplace & Bill Split')}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-snug line-clamp-2 sm:line-clamp-none">
             {tr(
               'Bảo vệ quyền riêng tư liên hệ cho tới khi hai bên chấp nhận kết nối. Hỗ trợ 5 chế độ chia hóa đơn làm tròn chính xác từng đồng.',
               'Contact stays hidden until both sides connect. Includes 5 exact-rounding bill split modes.'
@@ -307,63 +326,63 @@ export function RoommateMarketplacePage({
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-bold text-white"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           {tr('Đăng hồ sơ ở ghép', 'Create profile')}
         </button>
       </div>
 
-      {/* 7-tab Navigation */}
-      <div className="mb-5 flex flex-wrap gap-1.5 border-b border-slate-200 pb-3">
+      {/* 7-tab Navigation (single-line scrollable on mobile) */}
+      <div className="mb-3.5 sm:mb-5 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 border-b border-slate-200 pb-2.5 sm:pb-3">
         {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+            className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:px-3 text-xs font-bold transition cursor-pointer ${
               tab === t.key ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
-            {t.label} {typeof t.count === 'number' && <span className="ml-1 opacity-70">({t.count})</span>}
+            {t.label} {typeof t.count === 'number' && <span className="ml-0.5 opacity-70">({t.count})</span>}
           </button>
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <div className="grid min-w-0 gap-4 sm:gap-6 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
           {tab === 'DISCOVER' && (
             <>
-              <div className="mb-4 flex flex-wrap gap-2">
+              <div className="mb-3 sm:mb-4 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 sm:gap-2 pb-1 sm:pb-0">
                 {(['ALL', 'HAS_ROOM', 'SEEKING_CO_RENTER'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setPostFilter(t)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                    className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
                       postFilter === t ? 'bg-brand-primary text-white' : 'border border-slate-200 bg-white text-slate-700'
                     }`}
                   >
                     {t === 'ALL' ? tr('Tất cả', 'All') : t === 'HAS_ROOM' ? tr('Có sẵn phòng', 'Has room') : tr('Tìm người cùng thuê', 'Seeking')}
                   </button>
                 ))}
-                <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold">
+                <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)} className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold">
                   <option value="">{tr('Mọi tỉnh/thành', 'All cities')}</option>
                   {CITIES.map((c) => <option key={c} value={c}>{getCityLabel(c, lang)}</option>)}
                 </select>
-                <select value={noiseFilter} onChange={(e) => setNoiseFilter(e.target.value as typeof noiseFilter)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold">
+                <select value={noiseFilter} onChange={(e) => setNoiseFilter(e.target.value as typeof noiseFilter)} className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold">
                   <option value="ALL">{tr('Độ ồn: Tất cả', 'Noise: All')}</option>
                   <option value="QUIET">{tr('Yên tĩnh', 'Quiet')}</option>
                   <option value="MODERATE">{tr('Vừa phải', 'Moderate')}</option>
                   <option value="LIVELY">{tr('Sôi nổi', 'Lively')}</option>
                 </select>
-                <select value={petFilter} onChange={(e) => setPetFilter(e.target.value as typeof petFilter)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold">
+                <select value={petFilter} onChange={(e) => setPetFilter(e.target.value as typeof petFilter)} className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold">
                   <option value="ALL">{tr('Thú cưng: Tất cả', 'Pets: All')}</option>
                   <option value="OK_WITH_PETS">{tr('Thoải mái thú cưng', 'Pet OK')}</option>
                   <option value="NO">{tr('Không thú cưng', 'No pets')}</option>
                 </select>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3 sm:gap-4 sm:grid-cols-2">
                 {discoverProfiles.map((p) => renderProfileCard(p, 'default'))}
               </div>
             </>

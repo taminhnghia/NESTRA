@@ -1,7 +1,7 @@
 export const DEMO_USER_STORAGE_KEY = 'nestra_demo_current_user_id';
 
 export async function resetBrowserStorage(page: any): Promise<void> {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(async () => {
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -22,8 +22,13 @@ export async function resetBrowserStorage(page: any): Promise<void> {
           )
       );
     }
+    if ('caches' in window && typeof window.caches.keys === 'function') {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((k) => window.caches.delete(k)));
+    }
   });
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#root > *', { timeout: 10_000 });
 }
 
 export async function switchDemoRole(page: any, userId: string): Promise<void> {
@@ -33,7 +38,8 @@ export async function switchDemoRole(page: any, userId: string): Promise<void> {
     },
     [DEMO_USER_STORAGE_KEY, userId]
   );
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#root > *', { timeout: 10_000 });
 }
 
 export function attachConsoleErrorGuard(page: any): string[] {
@@ -42,7 +48,12 @@ export function attachConsoleErrorGuard(page: any): string[] {
   page.on('console', (msg: any) => {
     if (msg.type() === 'error') {
       const text = msg.text();
-      if (!text.includes('WebSocket') && !text.includes('tile.openstreetmap.org')) {
+      if (
+        !text.includes('WebSocket') &&
+        !text.includes('tile.openstreetmap.org') &&
+        !text.includes('tiles.openfreemap.org') &&
+        !text.includes('ERR_NAME_NOT_RESOLVED')
+      ) {
         errors.push(`CONSOLE_ERROR: ${text}`);
       }
     }

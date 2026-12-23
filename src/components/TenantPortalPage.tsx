@@ -153,28 +153,28 @@ export function TenantPortalPage({ onGoHome }: { onGoHome: () => void }) {
   const maxKwh = Math.max(10, ...elecReadings.map((m) => m.usage));
 
   return (
-    <div className="bg-[#F5F7FA] min-h-[calc(100vh-4rem)] py-8 md:py-12">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <div className="text-xs font-medium text-[#64748B] mb-1">
+    <div className="bg-[#F5F7FA] min-h-[calc(100vh-4rem)] py-4 sm:py-8 md:py-12">
+      <div className="max-w-[1200px] mx-auto px-3 sm:px-6 space-y-4 sm:space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 sm:gap-4">
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs font-medium text-[#64748B] mb-0.5 sm:mb-1 truncate">
               {tr(`${db.brandSettings.name} · Cổng cư dân (dữ liệu cô lập)`, `${db.brandSettings.name} · Resident Portal (isolated data)`)}
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
+            <h1 className="font-display text-xl sm:text-3xl font-bold text-[#0F172A] tracking-tight leading-tight">
               {tr(`Xin chào, ${currentUser.fullName}`, `Welcome, ${currentUser.fullName}`)}
             </h1>
-            <p className="mt-1 text-sm text-[#475569]">
+            <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-[#475569]">
               {tr('Đang cư trú tại', 'Living in')} <strong>{activeContract.roomCode}</strong> · {activeContract.buildingName} ·{' '}
               {tr('Hợp đồng đến', 'Lease until')} <span className="tabular-nums">{activeContract.endDate}</span>
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {contracts.length > 1 && (
               <select
                 value={activeContract.id}
                 onChange={(e) => setSelectedContractId(e.target.value)}
                 aria-label={tr('Chọn hợp đồng thuê', 'Select lease contract')}
-                className="h-10 px-3 bg-white border border-[#E2E8F0] rounded-lg text-sm font-medium text-[#0F172A] cursor-pointer"
+                className="h-9 sm:h-10 px-2.5 sm:px-3 bg-white border border-[#E2E8F0] rounded-lg text-xs sm:text-sm font-medium text-[#0F172A] cursor-pointer"
               >
                 {contracts.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -186,7 +186,7 @@ export function TenantPortalPage({ onGoHome }: { onGoHome: () => void }) {
             <button
               type="button"
               onClick={() => exportContractPdf(activeContract, { brandName: db.brandSettings.name, lang })}
-              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-semibold text-[#102A43] hover:bg-[#F8FAFC] cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 sm:px-3.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-semibold text-[#102A43] hover:bg-[#F8FAFC] cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5 text-[#00A982]" />
               {tr('Xuất HĐ PDF', 'Export Contract PDF')}
@@ -195,66 +195,66 @@ export function TenantPortalPage({ onGoHome }: { onGoHome: () => void }) {
           </div>
         </div>
 
-        {/* Summary KPI Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
-            <div className="text-xs text-[#64748B] flex items-center gap-1.5 mb-2">
-              <Home className="w-4 h-4 text-[#00A982]" aria-hidden="true" />
-              {tr('Tiền thuê hàng tháng', 'Monthly rent')}
+        {/* Summary KPI Strip (2-col on mobile so invoices stay visible) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-5">
+            <div className="text-[11px] sm:text-xs text-[#64748B] flex items-center gap-1 mb-1 sm:mb-2">
+              <Home className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-[#00A982]" aria-hidden="true" />
+              <span className="truncate">{tr('Tiền thuê / tháng', 'Monthly rent')}</span>
             </div>
-            <div className="font-display text-xl font-bold text-[#0F172A] tabular-nums">
+            <div className="font-display text-base sm:text-xl font-bold text-[#0F172A] tabular-nums truncate">
               {formatCurrencyLocalized(activeContract.monthlyRent, lang)}
             </div>
-            <div className="text-xs text-[#64748B] mt-1 tabular-nums">
+            <div className="text-[10px] sm:text-xs text-[#64748B] mt-0.5 sm:mt-1 tabular-nums">
               {tr('Diện tích', 'Floor area')} {activeRoom?.area || 0} m²
             </div>
           </div>
 
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
-            <div className="text-xs text-[#64748B] flex items-center gap-1.5 mb-2">
-              <FileText className="w-4 h-4 text-[#00A982]" aria-hidden="true" />
-              {tr('Tiền cọc đang giữ (ký quỹ)', 'Security deposit held')}
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-5">
+            <div className="text-[11px] sm:text-xs text-[#64748B] flex items-center gap-1 mb-1 sm:mb-2">
+              <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-[#00A982]" aria-hidden="true" />
+              <span className="truncate">{tr('Tiền cọc giữ', 'Deposit held')}</span>
             </div>
-            <div className="font-display text-xl font-bold text-[#0F172A] tabular-nums">
+            <div className="font-display text-base sm:text-xl font-bold text-[#0F172A] tabular-nums truncate">
               {formatCurrencyLocalized(activeContract.depositHeld, lang)}
             </div>
-            <div className="text-xs text-[#64748B] mt-1">
-              {tr('Hoàn trả khi thanh lý hợp đồng', 'Refundable upon lease move-out')}
+            <div className="text-[10px] sm:text-xs text-[#64748B] mt-0.5 sm:mt-1 truncate">
+              {tr('Hoàn khi thanh lý HĐ', 'Refundable at move-out')}
             </div>
           </div>
 
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
-            <div className="text-xs text-[#64748B] flex items-center gap-1.5 mb-2">
-              <Zap className="w-4 h-4 text-[#FF6846]" aria-hidden="true" />
-              {tr('Điện tiêu thụ kỳ gần nhất', 'Latest electricity usage')}
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-5">
+            <div className="text-[11px] sm:text-xs text-[#64748B] flex items-center gap-1 mb-1 sm:mb-2">
+              <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-[#FF6846]" aria-hidden="true" />
+              <span className="truncate">{tr('Điện kỳ gần nhất', 'Latest electricity')}</span>
             </div>
-            <div className="font-display text-xl font-bold text-[#0F172A] tabular-nums">
+            <div className="font-display text-base sm:text-xl font-bold text-[#0F172A] tabular-nums truncate">
               {activeRoom ? Math.max(0, activeRoom.currElectricityReading - activeRoom.prevElectricityReading) : 0} kWh
             </div>
-            <div className="text-xs text-[#64748B] mt-1 tabular-nums">
+            <div className="text-[10px] sm:text-xs text-[#64748B] mt-0.5 sm:mt-1 tabular-nums truncate">
               {activeRoom ? formatCurrencyLocalized(activeRoom.electricityRate, lang) : formatCurrencyLocalized(0, lang)}/kWh
             </div>
           </div>
 
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
-            <div className="text-xs text-[#64748B] flex items-center gap-1.5 mb-2">
-              <Wrench className="w-4 h-4 text-[#00A982]" aria-hidden="true" />
-              {tr('Yêu cầu bảo trì', 'Maintenance tickets')}
+          <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-5">
+            <div className="text-[11px] sm:text-xs text-[#64748B] flex items-center gap-1 mb-1 sm:mb-2">
+              <Wrench className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-[#00A982]" aria-hidden="true" />
+              <span className="truncate">{tr('Yêu cầu bảo trì', 'Maintenance')}</span>
             </div>
-            <div className="font-display text-xl font-bold text-[#0F172A] tabular-nums">
+            <div className="font-display text-base sm:text-xl font-bold text-[#0F172A] tabular-nums truncate">
               {myTickets.filter((t) => t.status !== 'CLOSED' && t.status !== 'RESOLVED').length} {tr('đang mở', 'open')}
             </div>
-            <div className="text-xs text-[#64748B] mt-1 tabular-nums">
-              {tr(`Tổng ${myTickets.length} yêu cầu đã gửi`, `${myTickets.length} total submitted`)}
+            <div className="text-[10px] sm:text-xs text-[#64748B] mt-0.5 sm:mt-1 tabular-nums truncate">
+              {tr(`Tổng ${myTickets.length} yêu cầu`, `${myTickets.length} total`)}
             </div>
           </div>
         </div>
 
         {/* Main 2-column content */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div className="min-w-0 lg:col-span-7 space-y-4 sm:space-y-6">
             {currentInvoice && (
-              <section className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-5">
+              <section className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="font-display text-lg font-bold text-[#0F172A]">

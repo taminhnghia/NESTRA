@@ -178,36 +178,36 @@ export function RentalPassportPage({ initialQuery }: { initialQuery?: string }) 
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-8 space-y-3.5 sm:space-y-6">
       <div>
-        <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+        <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
           NESTRA Passport • V1.6
         </span>
-        <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-          <ShieldCheck className="h-7 w-7 text-brand-primary" />
+        <h1 className="mt-0.5 sm:mt-1 flex items-center gap-1.5 sm:gap-2 text-xl font-extrabold text-slate-900 sm:text-3xl leading-tight">
+          <ShieldCheck className="h-5 w-5 sm:h-7 sm:w-7 shrink-0 text-brand-primary" />
           {tr('Hồ sơ thuê chủ động chia sẻ', 'Rental Passport')}
         </h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-snug line-clamp-2 sm:line-clamp-none">
           {tr(
             'Chỉ chia sẻ cho đúng người nhận bạn chọn và xác nhận rõ ràng. KHÔNG tự chọn chủ nhà mặc định, KHÔNG truyền dữ liệu cá nhân qua URL, KHÔNG chấm điểm tín dụng.',
             'Share strictly with an explicitly chosen & confirmed recipient. No default host fallback, no PII in URLs, no credit scoring.'
           )}
         </p>
-        <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-amber-800">
+        <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] sm:text-[11px] font-semibold text-amber-800">
           <Info className="h-3.5 w-3.5 shrink-0" />
           {tr(
-            'Chế độ DEMO: dữ liệu lưu cục bộ trên trình duyệt, chưa mã hóa server-side E2EE.',
+            'DEMO: dữ liệu lưu cục bộ trên trình duyệt, chưa mã hóa server-side.',
             'DEMO mode: stored locally in your browser (not yet server-side E2EE).'
           )}
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      {/* Tabs (single-line scrollable on mobile) */}
+      <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 sm:gap-2 border-b border-slate-200 pb-2.5 sm:pb-3">
         <button
           type="button"
           onClick={() => setTab('MY_PASSPORT')}
-          className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold cursor-pointer ${
             tab === 'MY_PASSPORT' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
           }`}
         >
@@ -216,29 +216,29 @@ export function RentalPassportPage({ initialQuery }: { initialQuery?: string }) 
         <button
           type="button"
           onClick={() => setTab('RECEIVED')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold cursor-pointer ${
             tab === 'RECEIVED' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
           }`}
         >
           <Inbox className="h-3.5 w-3.5" />
-          {tr('Hồ sơ được chia sẻ với tôi', 'Shared with me')} ({receivedGrants.length})
+          {tr('Được chia sẻ', 'Shared with me')} ({receivedGrants.length})
         </button>
         <button
           type="button"
           onClick={() => setTab('AUDIT')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold cursor-pointer ${
             tab === 'AUDIT' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
           }`}
         >
           <History className="h-3.5 w-3.5" />
-          {tr('Nhật ký chia sẻ', 'Share audit log')} ({myAuditLogs.length})
+          {tr('Nhật ký', 'Audit log')} ({myAuditLogs.length})
         </button>
       </div>
 
       {tab === 'MY_PASSPORT' && (
-        <div className="grid gap-6 lg:grid-cols-5">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-3 text-sm">
-            <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-4 sm:gap-6 lg:grid-cols-5">
+          <div className="min-w-0 space-y-3 sm:space-y-4 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs lg:col-span-3 text-sm">
+            <div className="grid gap-2.5 sm:gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="text-xs font-semibold text-slate-600">{tr('Tên hiển thị', 'Display name')}</span>
                 <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" />

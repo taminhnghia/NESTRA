@@ -230,16 +230,16 @@ export function RentalRequestsPage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
+      <div className="mb-3.5 sm:mb-6 flex flex-col justify-between gap-2.5 sm:gap-4 sm:flex-row sm:items-end">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
             NESTRA Marketplace • V1.5
           </span>
-          <h1 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+          <h1 className="mt-0.5 sm:mt-1 text-xl font-extrabold text-slate-900 sm:text-3xl leading-tight">
             {tr('Đăng nhu cầu tìm thuê phòng', 'Rental Request Marketplace')}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-snug line-clamp-2 sm:line-clamp-none">
             {tr(
               'Chủ nhà/môi giới có ủy quyền hợp lệ đề xuất đúng phòng trống kèm ước tính chi phí thực tế. Chấp nhận đề xuất không tự tạo hợp đồng hay đặt cọc.',
               'Authorized landlords/brokers propose specific available rooms with True Cost estimates. Accepting does not create a lease or deposit.'
@@ -249,19 +249,19 @@ export function RentalRequestsPage({
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-brand-primary-hover"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-brand-primary-hover cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           {tr('Đăng nhu cầu mới', 'Post a request')}
         </button>
       </div>
 
-      {/* Filters */}
-      <div className="mb-6 flex flex-wrap items-center gap-2">
+      {/* Filters (single-line scrollable on mobile) */}
+      <div className="mb-3.5 sm:mb-6 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-2 pb-1 sm:pb-0">
         <button
           type="button"
           onClick={() => setFilterCity('')}
-          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+          className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:px-3 text-xs font-semibold transition cursor-pointer ${
             !filterCity ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
           }`}
         >
@@ -272,7 +272,7 @@ export function RentalRequestsPage({
             key={c}
             type="button"
             onClick={() => setFilterCity(c)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 sm:px-3 text-xs font-semibold transition cursor-pointer ${
               filterCity === c ? 'bg-brand-primary text-white' : 'border border-slate-200 bg-white text-slate-700'
             }`}
           >
@@ -282,7 +282,7 @@ export function RentalRequestsPage({
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value as 'ALL' | RentalRequest['status'])}
-          className="ml-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+          className="shrink-0 sm:ml-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
         >
           <option value="ALL">{tr('Tất cả trạng thái', 'All statuses')}</option>
           <option value="OPEN">{statusLabel('OPEN')}</option>
@@ -293,7 +293,7 @@ export function RentalRequestsPage({
       </div>
 
       {/* Request List */}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid min-w-0 gap-3 sm:gap-4 md:grid-cols-2">
         {requests.map((req) => {
           const isAuthor = req.authorUserId === currentUser.id;
           const isAdmin = currentUser.role === 'admin' || currentUser.role === 'super_admin';
@@ -303,7 +303,7 @@ export function RentalRequestsPage({
           );
 
           return (
-            <div key={req.id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div key={req.id} className="min-w-0 flex flex-col rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-1.5">

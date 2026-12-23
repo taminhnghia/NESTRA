@@ -807,7 +807,7 @@ function NestraShell() {
         onOpenDemoCenter={() => setDemoCenterOpen(true)}
       />
 
-      <div className="bg-[#123D35] text-[#E4EEE9] text-center text-[11px] font-medium px-3 py-1">
+      <div className="bg-[#123D35] text-[#E4EEE9] text-center text-[10px] sm:text-[11px] font-medium px-2 sm:px-3 py-0.5 sm:py-1 leading-tight">
         {lang === 'en'
           ? 'Beta preview – Sample illustration data (no real transactions)'
           : 'Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)'}

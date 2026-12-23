@@ -7368,4 +7368,44 @@ await test('318. [Mega 21.1] All 11 responsive viewport widths (including 375px)
   }
 });
 
+await test('319. [Final E2E Root Cause Fix] Canonical demo user key, immediate persistence commit signal, saved/compare test IDs, and E2E helpers stay aligned', async () => {
+  const fs = await import('node:fs');
+  const storageRepo = fs.readFileSync('src/repositories/storageRepository.ts', 'utf8');
+  const appStore = fs.readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  const appTsx = fs.readFileSync('src/App.tsx', 'utf8');
+  const favoritesTsx = fs.readFileSync('src/components/FavoritesPage.tsx', 'utf8');
+  const helpers = fs.readFileSync('tests/e2e/helpers.ts', 'utf8');
+  const specAF = fs.readFileSync('tests/e2e/flows-a-to-f.spec.ts', 'utf8');
+  const specIO = fs.readFileSync('tests/e2e/flows-i-to-o.spec.ts', 'utf8');
+
+  assert.ok(storageRepo.includes("export const UI_PREF_CURRENT_USER_KEY = 'nestra_v2_current_user_id';"));
+  assert.ok(appStore.includes('UI_PREF_CURRENT_USER_KEY'));
+  assert.ok(!appStore.includes('nestra_demo_current_user_id'), 'AppStoreContext must not listen on dead nestra_demo_current_user_id key');
+  assert.ok(helpers.includes("export const DEMO_USER_STORAGE_KEY = 'nestra_v2_current_user_id';"));
+  assert.ok(helpers.includes('document.documentElement.dataset.appReady'));
+  assert.ok(helpers.includes('document.documentElement.dataset.currentUser'));
+  assert.ok(helpers.includes('export async function waitForDbPersisted('));
+
+  assert.ok(appStore.includes('persistStateNow'));
+  assert.ok(appStore.includes("window.addEventListener('pagehide', flush)"));
+  assert.ok(appStore.includes('root.dataset.currentUser = currentUser.id'));
+  assert.ok(appStore.includes('root.dataset.savedCount = String(db.savedListingIds.length)'));
+  assert.ok(appStore.includes('root.dataset.compareCount = String(db.compareListingIds.length)'));
+  assert.ok(appStore.includes('root.dataset.dbPersistedRev'));
+
+  assert.ok(appTsx.includes('data-testid="compare-bar"'));
+  assert.ok(favoritesTsx.includes('data-testid="saved-item-card"'));
+  assert.ok(favoritesTsx.includes('data-testid="remove-saved-item"'));
+
+  assert.ok(specAF.includes('remove-saved-item'));
+  assert.ok(specAF.includes('waitForDbPersisted(page)'));
+  assert.ok(specAF.includes("toHaveAttribute('data-current-user', 'usr-owner-1')"));
+  assert.ok(specAF.includes("toHaveAttribute('data-current-user', 'usr-broker-1')"));
+  assert.ok(specAF.includes("toHaveAttribute('data-current-user', 'usr-admin')"));
+  assert.ok(specIO.includes('waitForDbPersisted(page)'));
+  assert.ok(specIO.includes("toHaveAttribute('data-current-user', 'usr-owner-1')"));
+  assert.ok(specIO.includes("toHaveAttribute('data-current-user', 'usr-broker-1')"));
+  assert.ok(specIO.includes("toHaveAttribute('data-current-user', 'usr-admin')"));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const DEMO_USER_STORAGE_KEY = 'nestra_demo_current_user_id';
+export const DEMO_USER_STORAGE_KEY = 'nestra_v2_current_user_id';
+const LEGACY_DEMO_USER_STORAGE_KEY = 'nestra_demo_current_user_id';
 const OVERFLOW_LOG_PATH = path.resolve(process.cwd(), 'test-results/overflow-diagnostics.json');
 
 export interface OverflowElementDiagnostic {
@@ -34,31 +35,36 @@ export interface OverflowReportEntry {
 
 export async function resetBrowserStorage(page: any): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(async () => {
-    window.localStorage.clear();
-    window.sessionStorage.clear();
-    if (window.indexedDB && typeof window.indexedDB.databases === 'function') {
-      const dbs = await window.indexedDB.databases();
-      await Promise.all(
-        dbs
-          .map((d) => d.name)
-          .filter((name): name is string => Boolean(name))
-          .map(
-            (name) =>
-              new Promise<void>((resolve) => {
-                const req = window.indexedDB.deleteDatabase(name);
-                req.onsuccess = () => resolve();
-                req.onerror = () => resolve();
-                req.onblocked = () => resolve();
-              })
-          )
-      );
-    }
-    if ('caches' in window && typeof window.caches.keys === 'function') {
-      const keys = await window.caches.keys();
-      await Promise.all(keys.map((k) => window.caches.delete(k)));
-    }
-  });
+  await page.evaluate(
+    async ({ canonicalKey, legacyKey }: { canonicalKey: string; legacyKey: string }) => {
+      window.localStorage.removeItem(canonicalKey);
+      window.localStorage.removeItem(legacyKey);
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+      if (window.indexedDB && typeof window.indexedDB.databases === 'function') {
+        const dbs = await window.indexedDB.databases();
+        await Promise.all(
+          dbs
+            .map((d) => d.name)
+            .filter((name): name is string => Boolean(name))
+            .map(
+              (name) =>
+                new Promise<void>((resolve) => {
+                  const req = window.indexedDB.deleteDatabase(name);
+                  req.onsuccess = () => resolve();
+                  req.onerror = () => resolve();
+                  req.onblocked = () => resolve();
+                })
+            )
+        );
+      }
+      if ('caches' in window && typeof window.caches.keys === 'function') {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k)));
+      }
+    },
+    { canonicalKey: DEMO_USER_STORAGE_KEY, legacyKey: LEGACY_DEMO_USER_STORAGE_KEY }
+  );
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitForRouteReady(page);
 }
@@ -70,10 +76,12 @@ export async function waitForRouteReady(
   const timeout = opts.timeout ?? 15_000;
   await page.waitForSelector('#root > *', { timeout });
 
-  // Wait for React.lazy Suspense / loading skeletons to finish rendering real content
+  // Wait for app hydration, React.lazy Suspense / loading skeletons, and main content
   await page
     .waitForFunction(
       (minLen: number) => {
+        const appReadyAttr = document.documentElement.dataset.appReady;
+        if (appReadyAttr !== undefined && appReadyAttr !== 'true') return false;
         const busyCount = document.querySelectorAll('[aria-busy="true"]').length;
         if (busyCount > 0) return false;
         const main = document.querySelector('main');
@@ -98,13 +106,33 @@ export async function waitForRouteReady(
 
 export async function switchDemoRole(page: any, userId: string): Promise<void> {
   await page.evaluate(
-    ([key, id]: [string, string]) => {
+    ([key, legacyKey, id]: [string, string, string]) => {
+      window.localStorage.removeItem(legacyKey);
       window.localStorage.setItem(key, id);
     },
-    [DEMO_USER_STORAGE_KEY, userId]
+    [DEMO_USER_STORAGE_KEY, LEGACY_DEMO_USER_STORAGE_KEY, userId]
   );
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitForRouteReady(page);
+  await page.waitForFunction(
+    (expectedUserId: string) =>
+      document.documentElement.dataset.appReady === 'true' &&
+      document.documentElement.dataset.currentUser === expectedUserId,
+    userId,
+    { timeout: 15_000 }
+  );
+}
+
+export async function waitForDbPersisted(page: any, timeout = 10_000): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const targetRev = Number(document.documentElement.dataset.dbRev || '0');
+      const persistedRev = Number(document.documentElement.dataset.dbPersistedRev || '0');
+      return targetRev > 0 && persistedRev >= targetRev;
+    },
+    undefined,
+    { timeout }
+  );
 }
 
 export async function collectOverflowDiagnostics(

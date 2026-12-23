@@ -3,7 +3,7 @@ const IDB_VERSION = 1;
 const STORE_NAME = 'app_state';
 const STATE_KEY = 'unified_db_v1';
 const FALLBACK_LS_KEY = 'nestra_v2_unified_db_fallback';
-const UI_PREF_CURRENT_USER_KEY = 'nestra_v2_current_user_id';
+export const UI_PREF_CURRENT_USER_KEY = 'nestra_v2_current_user_id';
 
 export type StorageBackend = 'indexeddb' | 'localstorage' | 'memory';
 

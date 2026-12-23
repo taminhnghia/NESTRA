@@ -172,7 +172,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                 const priceChanged = item.savedPrice > 0 && listing.price !== item.savedPrice;
                 const title = getLocalizedListingTitle(listing.id, listing.title, lang);
                 return (
-                  <div key={item.listingId} className="bg-white border border-[#E2E8F0] rounded-2xl p-4 space-y-3">
+                  <div key={item.listingId} data-testid="saved-item-card" data-listing-id={listing.id} className="bg-white border border-[#E2E8F0] rounded-2xl p-4 space-y-3">
                     <div className="flex gap-3">
                       <img src={listing.images[0]} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-24 h-24 rounded-xl object-cover shrink-0" />
                       <div className="min-w-0 flex-1 space-y-1">
@@ -239,6 +239,7 @@ export function FavoritesPage({ onSelectListing, onOpenCompare }: FavoritesPageP
                         </button>
                         <button
                           type="button"
+                          data-testid="remove-saved-item"
                           onClick={() => removeListingFromCollection(activeCol.id, item.listingId)}
                           className="h-8 px-2.5 rounded border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
                         >

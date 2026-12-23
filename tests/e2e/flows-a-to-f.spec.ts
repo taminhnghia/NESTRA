@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { attachConsoleErrorGuard, resetBrowserStorage, switchDemoRole, waitForRouteReady } from './helpers';
+import { attachConsoleErrorGuard, resetBrowserStorage, switchDemoRole, waitForDbPersisted, waitForRouteReady } from './helpers';
 
 test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
   test('FLOW A [@SMOKE @BUSINESS]: Discovery, AI search, saved, compare, and rental command center', async ({ page }) => {
@@ -9,29 +9,43 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     await expect(page.getByText('NESTRA').first()).toBeVisible();
 
     // 1. Save a real listing, verify persistence on /da-luu across reload, then remove it
+    const rootHtml = page.locator('html');
+    const initialSavedCount = Number((await rootHtml.getAttribute('data-saved-count')) ?? '0');
     const saveButtons = page.getByRole('button', { name: /Lưu tin yêu thích|Save listing/i });
     await expect(saveButtons.first()).toBeVisible();
     await saveButtons.first().click();
+    await expect(rootHtml).toHaveAttribute('data-saved-count', String(initialSavedCount + 1));
+    await waitForDbPersisted(page);
 
     await page.goto('/da-luu');
     await waitForRouteReady(page, { heading: /đã lưu|Saved/i });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForRouteReady(page, { heading: /đã lưu|Saved/i });
-    const unsaveButtons = page.getByRole('button', { name: /Bỏ lưu tin này|Remove from saved/i });
-    await expect(unsaveButtons.first()).toBeVisible();
-    await unsaveButtons.first().click();
+    const savedCards = page.getByTestId('saved-item-card');
+    await expect(savedCards.first()).toBeVisible();
+    const persistedSavedCount = await savedCards.count();
+    expect(persistedSavedCount).toBe(initialSavedCount + 1);
+    const removeSavedButtons = page.getByTestId('remove-saved-item');
+    await expect(removeSavedButtons.first()).toBeVisible();
+    await removeSavedButtons.first().click();
+    await expect(savedCards).toHaveCount(Math.max(0, persistedSavedCount - 1));
+    await waitForDbPersisted(page);
 
     // 2. Add 2 real listings to compare and open real CompareModal on /so-sanh
     await page.goto('/');
     await waitForRouteReady(page);
     const compareButtons = page.getByRole('button', { name: /Thêm vào so sánh|Add to compare/i });
     await expect(compareButtons.first()).toBeVisible();
-    await compareButtons.nth(0).click();
-    await compareButtons.nth(1).click();
+    await compareButtons.first().click();
+    await expect(page.getByTestId('compare-bar')).toHaveAttribute('data-count', '1');
+    await compareButtons.first().click();
+    await expect(page.getByTestId('compare-bar')).toHaveAttribute('data-count', '2');
+    await waitForDbPersisted(page);
 
     await page.goto('/so-sanh');
     await waitForRouteReady(page);
     await expect(page.locator('#compare-modal-title')).toBeVisible();
+    await expect(page.locator('#compare-modal-title')).toContainText('2/4');
     await expect(page.getByRole('dialog')).toContainText(/đ|VND/i);
 
     // 3. Map route loads cleanly
@@ -91,6 +105,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
     await switchDemoRole(page, 'usr-owner-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-owner-1');
 
     await page.goto('/host');
     await waitForRouteReady(page, { minMainTextLength: 60 });
@@ -106,6 +121,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
     await switchDemoRole(page, 'usr-broker-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-broker-1');
 
     await page.goto('/broker/dashboard');
     await waitForRouteReady(page, { testId: 'broker-portal', minMainTextLength: 60 });
@@ -127,6 +143,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
     await switchDemoRole(page, 'usr-admin');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-admin');
 
     await page.goto('/admin');
     await waitForRouteReady(page, { testId: 'admin-readiness-center', minMainTextLength: 80 });

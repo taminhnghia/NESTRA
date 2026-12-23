@@ -4,6 +4,7 @@ import {
   collectOverflowDiagnostics,
   resetBrowserStorage,
   switchDemoRole,
+  waitForDbPersisted,
   waitForRouteReady,
 } from './helpers';
 
@@ -18,6 +19,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
     await switchDemoRole(page, 'usr-owner-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-owner-1');
 
     await page.goto('/owner/dashboard');
     await waitForRouteReady(page, { testId: 'owner-portal', minMainTextLength: 80 });
@@ -40,6 +42,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
     await switchDemoRole(page, 'usr-broker-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-broker-1');
 
     await page.goto('/broker/dashboard');
     await waitForRouteReady(page, { testId: 'broker-portal', minMainTextLength: 80 });
@@ -74,6 +77,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
     await switchDemoRole(page, 'usr-admin');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-admin');
 
     await page.goto('/admin');
     await waitForRouteReady(page, { testId: 'admin-readiness-center', minMainTextLength: 80 });
@@ -152,12 +156,16 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     // Select 2 real listings for comparison, then inspect CompareModal on /so-sanh
     const compareButtons = page.getByRole('button', { name: /Thêm vào so sánh|Add to compare/i });
     await expect(compareButtons.first()).toBeVisible();
-    await compareButtons.nth(0).click();
-    await compareButtons.nth(1).click();
+    await compareButtons.first().click();
+    await expect(page.getByTestId('compare-bar')).toHaveAttribute('data-count', '1');
+    await compareButtons.first().click();
+    await expect(page.getByTestId('compare-bar')).toHaveAttribute('data-count', '2');
+    await waitForDbPersisted(page);
 
     await page.goto('/so-sanh');
     await waitForRouteReady(page);
     await expect(page.locator('#compare-modal-title')).toBeVisible();
+    await expect(page.locator('#compare-modal-title')).toContainText('2/4');
     await expect(page.getByRole('dialog')).toContainText(/đ|VND/i);
 
     // Visit Group Rental Cost Splitter and verify live exact VND recalculation

@@ -12,6 +12,7 @@ import {
   loadPersistedState,
   saveCurrentUserId,
   savePersistedStateWithRevision,
+  UI_PREF_CURRENT_USER_KEY,
   withSharedDbLock,
   type StorageBackend,
 } from '../repositories/storageRepository';
@@ -387,34 +388,76 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       });
   }, [bootAttempt]);
 
+  const syncDbRevDom = useCallback((rev: number, persistedRev?: number) => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.dataset.dbRev = String(rev);
+    if (typeof persistedRev === 'number') {
+      const current = Number(root.dataset.dbPersistedRev || '0');
+      root.dataset.dbPersistedRev = String(Math.max(current, persistedRev));
+    }
+  }, []);
+
+  const persistStateNow = useCallback((nextState: UnifiedDatabaseState) => {
+    const rev = ++dbRevisionRef.current;
+    dbLatestRef.current = nextState;
+    syncDbRevDom(rev);
+    withSharedDbLock(async () => {
+      if (importLockRef.current) return;
+      const durableRev = await loadPersistedRevision();
+      if (durableRev > rev || dbRevisionRef.current > rev) {
+        syncDbRevDom(dbRevisionRef.current, durableRev);
+        return;
+      }
+      const backend = await savePersistedStateWithRevision(
+        { ...nextState, updatedAt: new Date().toISOString() },
+        rev
+      );
+      setStorageBackend(backend);
+      syncDbRevDom(dbRevisionRef.current, rev);
+    }).catch(() => {
+      // Non-fatal fallback; UI keeps state and background/pagehide retries persist.
+    });
+  }, [syncDbRevDom]);
+
   // Persist changes asynchronously after hydration under the SHARED database lock
   useEffect(() => {
     if (!ready) return;
     const scheduledRevision = dbRevisionRef.current;
     const scheduledState = db;
-    const timer = window.setTimeout(() => {
+    syncDbRevDom(scheduledRevision);
+    const flush = () => {
       withSharedDbLock(async () => {
         if (importLockRef.current) return;
         const durableRev = await loadPersistedRevision();
         // Never overwrite a newer revision committed by another tab or durable transaction
-        if (durableRev > scheduledRevision || dbRevisionRef.current > scheduledRevision) return;
+        if (durableRev > scheduledRevision || dbRevisionRef.current > scheduledRevision) {
+          syncDbRevDom(dbRevisionRef.current, durableRev);
+          return;
+        }
         const backend = await savePersistedStateWithRevision(
           { ...scheduledState, updatedAt: new Date().toISOString() },
           scheduledRevision
         );
         setStorageBackend(backend);
+        syncDbRevDom(dbRevisionRef.current, scheduledRevision);
       }).catch(() => {
         // Ignore transient background persistence failure; durable writes report explicitly.
       });
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [db, ready]);
+    };
+    const timer = window.setTimeout(flush, 180);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [db, ready, syncDbRevDom]);
 
-  // Cross-tab awareness: notify when another tab updates demo user without overwriting newer local state
+  // Cross-tab awareness: sync demo user identity via the canonical storage key
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onStorage = (e: StorageEvent) => {
-      if (e.key === 'nestra_demo_current_user_id' && e.newValue && e.newValue !== currentUserId) {
+      if (e.key === UI_PREF_CURRENT_USER_KEY && e.newValue && e.newValue !== currentUserId) {
         const exists = db.users.some((u) => u.id === e.newValue);
         if (exists) {
           setCurrentUserId(e.newValue);
@@ -430,6 +473,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     () => db.users.find((u) => u.id === currentUserId) || db.users[0],
     [db.users, currentUserId]
   );
+
+  // Deterministic DOM readiness signals for diagnostics and E2E synchronization
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.dataset.appReady = ready ? 'true' : 'false';
+    root.dataset.loadState = loadState;
+    root.dataset.currentUser = currentUser.id;
+    root.dataset.currentRole = currentUser.role;
+    root.dataset.savedCount = String(db.savedListingIds.length);
+    root.dataset.compareCount = String(db.compareListingIds.length);
+    root.dataset.dbRev = String(dbRevisionRef.current);
+  }, [ready, loadState, currentUser.id, currentUser.role, db.savedListingIds.length, db.compareListingIds.length]);
 
   const marketplaceListings = useMemo(
     () => buildMarketplaceListings(db, { includeHiddenStale: false }),
@@ -551,32 +607,42 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             );
           }
         }
-        return { ...prev, savedListingIds, userCollections: nextCols };
+        const nextState = { ...prev, savedListingIds, userCollections: nextCols };
+        persistStateNow(nextState);
+        return nextState;
       });
     },
-    [currentUser.id, showToast]
+    [currentUser.id, showToast, persistStateNow]
   );
 
   const toggleCompareListing = useCallback(
     (listingId: string) => {
       setDb((prev) => {
         if (prev.compareListingIds.includes(listingId)) {
-          return { ...prev, compareListingIds: prev.compareListingIds.filter((id) => id !== listingId) };
+          const nextState = { ...prev, compareListingIds: prev.compareListingIds.filter((id) => id !== listingId) };
+          persistStateNow(nextState);
+          return nextState;
         }
         if (prev.compareListingIds.length >= 4) {
           showToast('Chỉ hỗ trợ so sánh tối đa 4 phòng cùng lúc.', 'info');
           return prev;
         }
         showToast(`Đã thêm vào danh sách so sánh (${prev.compareListingIds.length + 1}/4).`);
-        return { ...prev, compareListingIds: [...prev.compareListingIds, listingId] };
+        const nextState = { ...prev, compareListingIds: [...prev.compareListingIds, listingId] };
+        persistStateNow(nextState);
+        return nextState;
       });
     },
-    [showToast]
+    [showToast, persistStateNow]
   );
 
   const clearCompareListings = useCallback(() => {
-    setDb((prev) => ({ ...prev, compareListingIds: [] }));
-  }, []);
+    setDb((prev) => {
+      const nextState = { ...prev, compareListingIds: [] };
+      persistStateNow(nextState);
+      return nextState;
+    });
+  }, [persistStateNow]);
 
   const recordRecentSearch = useCallback((keyword: string) => {
     const clean = keyword.trim();
@@ -903,10 +969,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const removeListingFromCollection = useCallback(
     (collectionId: string, listingId: string) => {
-      setDb((prev) => removeItemFromCollection(prev, currentUser.id, collectionId, listingId));
+      setDb((prev) => {
+        const nextState = removeItemFromCollection(prev, currentUser.id, collectionId, listingId);
+        persistStateNow(nextState);
+        return nextState;
+      });
       showToast('Đã bỏ phòng khỏi danh sách.', 'info');
     },
-    [currentUser.id, showToast]
+    [currentUser.id, showToast, persistStateNow]
   );
 
   // Tour Planner

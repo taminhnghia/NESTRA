@@ -1,19 +1,40 @@
-# NESTRA — E2E Failure Matrix (Mega 21.1)
+# NESTRA — E2E Failure Matrix (Final E2E Root Cause Fix)
 
-**Verified CI Blocker (Run `51305880885`, Job `158492305008`)**: `QUALITY_CHECK` **VERIFIED_FAIL** at `tests/businessRules.test.ts:6400` (**Test 289** — exit `1`). **FIXED in Mega 21.1.**  
-**Prior Browser CI Baseline (Run `51299646248`, Job `158471583906`)**: `BROWSER_E2E` **VERIFIED_FAIL** (`144` total · `116` passed · `21` failed · `7` flaky).
+**Baseline Commit**: `51f5c55bf2ebd9c166cd4a0d88b97d9db9e8bd00`  
+**Verified Failed CI Run**: **`51312002550`** · Job **`158513764874`**  
+**URL**: `https://github.com/taminhnghia/NESTRA/actions/runs/51312002550/job/158513764874`  
+**Actual CI Results on `51312002550`**: Unit Tests **`318/318 PASS`** · Quality Check **`PASS`** · Production Build **`PASS`** · Browser E2E **`123 PASS, 24 FAIL, 147 total`** (`14.9 minutes`)  
+**Scope of Failures**: **8 flows × 3 browser projects** (`chromium-desktop`, `chromium-tablet`, `chromium-mobile`) = **24 failures**. All 11 responsive widths (`320`–`1920px`) and all 18 static routes passed in Run `51312002550`.
 
-| Item | Verified Baseline | Root Cause | Mega 21 / 21.1 Fix | Unit Check | Browser CI |
-|---|---|---|---|---|---|
-| **Test 289** (`NESTRA_RELEASE_STATUS.md`) | **VERIFIED_FAIL** (Run `51305880885`) | Mega 21 doc overwrite dropped `` `MOCK` `` and `auto-lock on debt` | Restored full mandatory NESTRA Pro policy + added `src/config/releasePolicy.json` + Test `317` | **VERIFIED_PASS** | `PENDING_EXTERNAL_CI` |
-| **FLOW A** | **VERIFIED_FAIL** (Run `51299646248`) | Suspense skeleton race + empty `/so-sanh` modal | `waitForRouteReady()`, real Save/reload/Remove, 2-item Compare `#compare-modal-title`, AI query `/100` | **VERIFIED_PASS** (`#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW B–E, G–H, M** | Guarded / race risk | Lazy Suspense loading race | `waitForRouteReady()` before/after navigation & reload | **VERIFIED_PASS** (`#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW F** | **VERIFIED_FAIL** / guard | Non-existent `'usr-admin-1'` (real ID is `'usr-admin'`) | Updated to `'usr-admin'` + `data-testid="status-app-version"` | **VERIFIED_PASS** (`#314`, `#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW I** | **VERIFIED_FAIL** | Suspense skeleton race | `waitForRouteReady` with `testId: 'owner-portal'` | **VERIFIED_PASS** (`#314`, `#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW J** | **VERIFIED_FAIL** (`Received: 0`) | `main` visible on empty `aria-busy="true"` skeleton | `waitForRouteReady` waits for `[aria-busy="true"]` count === `0` + `broker-portal` | **VERIFIED_PASS** (`#314`, `#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW K** | **VERIFIED_FAIL** | Skeleton race + ignored `isEnabled()` | `waitForRouteReady` on `living-services-page` + opens real quote form | **VERIFIED_PASS** (`#314`, `#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW L** | **VERIFIED_FAIL** | Non-existent `'usr-admin-1'` + missing semantic attrs | Fixed to `'usr-admin'`; asserts `data-status` for `MOCK`, `DISABLED`, `DEMO_LOCAL` | **VERIFIED_PASS** (`#314`, `#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW N** | **VERIFIED_FAIL** | Empty `/so-sanh` modal + missing `min-w-0` / splitter interaction | Real 2-item Compare dialog + live VND Group Splitter recalculation & `data-exact="true"` | **VERIFIED_PASS** (`#314`, `#315`) | `PENDING_EXTERNAL_CI` |
-| **FLOW O** | Guarded + live Safari overflow | `RentalJourneyPage` pipeline cards overflowed on iOS Safari | Hardened `w-full max-w-full min-w-0` + wrappable badge + `collectOverflowDiagnostics()` | **VERIFIED_PASS** (`#313`) | `PENDING_EXTERNAL_CI` |
-| **Viewports `1024`, `1280`, `1366`, `1440`** | **VERIFIED_FAIL** / flaky | `Header.tsx` inline `<nav>` at `lg:` + switcher label (~120px) | Inline `<nav>` moved to `xl:flex`, drawer `xl:hidden`, label `hidden 2xl:inline`, `max-w-[1360px]` | **VERIFIED_PASS** (`#313`) | `PENDING_EXTERNAL_CI` |
-| **Viewport `375×812`** | Added in Mega 21.1 | Missing from prior 10-width list | Added `iphone-375` (`11` widths total) | **VERIFIED_PASS** (`#318`) | `PENDING_EXTERNAL_CI` |
+## Full 24-Failure Matrix (`51312002550` / `158513764874`)
+
+| # | Test Name | Project / Viewport | Locator / Assertion | Expected State | Actual State | Root Cause | Implemented Fix | Status |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `FLOW A` (Discovery, Save, Compare, AI Search, Journey) | `chromium-desktop` (`1440×900`) | `/da-luu` unsave button + `#compare-modal-title` | Saved item persisted + removable; `2/4` Compare dialog | 180ms debounced persist dropped on `page.goto`; `/da-luu` uses `'Xóa'`/`'Remove'` label, not `'Bỏ lưu tin này'` | RC #8 + RC #9 | `persistStateNow` + `pagehide` flush + `dbPersistedRev` wait; `saved-item-card` & `remove-saved-item`; `compare-bar` | **PENDING_EXTERNAL_CI** |
+| 2 | `FLOW A` (Discovery, Save, Compare, AI Search, Journey) | `chromium-tablet` (`768×1024`) | `/da-luu` unsave button + `#compare-modal-title` | Saved item persisted + removable; `2/4` Compare dialog | Same as #1 | RC #8 + RC #9 | Same as #1 | **PENDING_EXTERNAL_CI** |
+| 3 | `FLOW A` (Discovery, Save, Compare, AI Search, Journey) | `chromium-mobile` (`390×844`) | `/da-luu` unsave button + `#compare-modal-title` | Saved item persisted + removable; `2/4` Compare dialog | Same as #1 | RC #8 + RC #9 | Same as #1 | **PENDING_EXTERNAL_CI** |
+| 4 | `FLOW C` (Owner workspace) | `chromium-desktop` (`1440×900`) | `getByTestId('owner-portal')` | User switched to `usr-owner-1` | Stuck as `usr-seeker-1` (`RoleGuard` blocked portal) | RC #7 | Canonical key `'nestra_v2_current_user_id'` + assert `data-current-user="usr-owner-1"` | **PENDING_EXTERNAL_CI** |
+| 5 | `FLOW C` (Owner workspace) | `chromium-tablet` (`768×1024`) | `getByTestId('owner-portal')` | User switched to `usr-owner-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #4 | **PENDING_EXTERNAL_CI** |
+| 6 | `FLOW C` (Owner workspace) | `chromium-mobile` (`390×844`) | `getByTestId('owner-portal')` | User switched to `usr-owner-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #4 | **PENDING_EXTERNAL_CI** |
+| 7 | `FLOW D` (Broker workspace) | `chromium-desktop` (`1440×900`) | `getByTestId('broker-portal')` | User switched to `usr-broker-1` | Stuck as `usr-seeker-1` (`RoleGuard` blocked portal) | RC #7 | Canonical key `'nestra_v2_current_user_id'` + assert `data-current-user="usr-broker-1"` | **PENDING_EXTERNAL_CI** |
+| 8 | `FLOW D` (Broker workspace) | `chromium-tablet` (`768×1024`) | `getByTestId('broker-portal')` | User switched to `usr-broker-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #7 | **PENDING_EXTERNAL_CI** |
+| 9 | `FLOW D` (Broker workspace) | `chromium-mobile` (`390×844`) | `getByTestId('broker-portal')` | User switched to `usr-broker-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #7 | **PENDING_EXTERNAL_CI** |
+| 10 | `FLOW F` (Admin version & readiness) | `chromium-desktop` (`1440×900`) | `getByTestId('admin-readiness-center')` | User switched to `usr-admin` | Stuck as `usr-seeker-1` (`RoleGuard` blocked `/admin`) | RC #7 | Canonical key `'nestra_v2_current_user_id'` + assert `data-current-user="usr-admin"` | **PENDING_EXTERNAL_CI** |
+| 11 | `FLOW F` (Admin version & readiness) | `chromium-tablet` (`768×1024`) | `getByTestId('admin-readiness-center')` | User switched to `usr-admin` | Stuck as `usr-seeker-1` | RC #7 | Same as #10 | **PENDING_EXTERNAL_CI** |
+| 12 | `FLOW F` (Admin version & readiness) | `chromium-mobile` (`390×844`) | `getByTestId('admin-readiness-center')` | User switched to `usr-admin` | Stuck as `usr-seeker-1` | RC #7 | Same as #10 | **PENDING_EXTERNAL_CI** |
+| 13 | `FLOW I` (Owner/Host controls & `DEMO_LOCAL`) | `chromium-desktop` (`1440×900`) | `getByTestId('owner-portal')` | User switched to `usr-owner-1` | Stuck as `usr-seeker-1` | RC #7 | Canonical key `'nestra_v2_current_user_id'` + assert `data-current-user="usr-owner-1"` | **PENDING_EXTERNAL_CI** |
+| 14 | `FLOW I` (Owner/Host controls & `DEMO_LOCAL`) | `chromium-tablet` (`768×1024`) | `getByTestId('owner-portal')` | User switched to `usr-owner-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #13 | **PENDING_EXTERNAL_CI** |
+| 15 | `FLOW I` (Owner/Host controls & `DEMO_LOCAL`) | `chromium-mobile` (`390×844`) | `getByTestId('owner-portal')` | User switched to `usr-owner-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #13 | **PENDING_EXTERNAL_CI** |
+| 16 | `FLOW J` (Broker controls & payout guard) | `chromium-desktop` (`1440×900`) | `getByTestId('broker-portal')` | User switched to `usr-broker-1` | Stuck as `usr-seeker-1` | RC #7 | Canonical key `'nestra_v2_current_user_id'` + assert `data-current-user="usr-broker-1"` | **PENDING_EXTERNAL_CI** |
+| 17 | `FLOW J` (Broker controls & payout guard) | `chromium-tablet` (`768×1024`) | `getByTestId('broker-portal')` | User switched to `usr-broker-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #16 | **PENDING_EXTERNAL_CI** |
+| 18 | `FLOW J` (Broker controls & payout guard) | `chromium-mobile` (`390×844`) | `getByTestId('broker-portal')` | User switched to `usr-broker-1` | Stuck as `usr-seeker-1` | RC #7 | Same as #16 | **PENDING_EXTERNAL_CI** |
+| 19 | `FLOW L` (Admin `MOCK`/disabled flags) | `chromium-desktop` (`1440×900`) | `getByTestId('admin-readiness-center')` | User switched to `usr-admin` | Stuck as `usr-seeker-1` | RC #7 | Canonical key `'nestra_v2_current_user_id'` + assert `data-current-user="usr-admin"` | **PENDING_EXTERNAL_CI** |
+| 20 | `FLOW L` (Admin `MOCK`/disabled flags) | `chromium-tablet` (`768×1024`) | `getByTestId('admin-readiness-center')` | User switched to `usr-admin` | Stuck as `usr-seeker-1` | RC #7 | Same as #19 | **PENDING_EXTERNAL_CI** |
+| 21 | `FLOW L` (Admin `MOCK`/disabled flags) | `chromium-mobile` (`390×844`) | `getByTestId('admin-readiness-center')` | User switched to `usr-admin` | Stuck as `usr-seeker-1` | RC #7 | Same as #19 | **PENDING_EXTERNAL_CI** |
+| 22 | `FLOW N` (Cost compare + VND splitter) | `chromium-desktop` (`1440×900`) | `#compare-modal-title` | 2 items persisted → `2/4` Compare modal + VND costs | Debounced persist dropped `compareListingIds` on `page.goto('/so-sanh')` (`CompareModal` returned `null`) | RC #8 | `persistStateNow` + `compare-bar` `data-count="2"` + `waitForDbPersisted` + `2/4` assertion | **PENDING_EXTERNAL_CI** |
+| 23 | `FLOW N` (Cost compare + VND splitter) | `chromium-tablet` (`768×1024`) | `#compare-modal-title` | 2 items persisted → `2/4` Compare modal + VND costs | Same as #22 | RC #8 | Same as #22 | **PENDING_EXTERNAL_CI** |
+| 24 | `FLOW N` (Cost compare + VND splitter) | `chromium-mobile` (`390×844`) | `#compare-modal-title` | 2 items persisted → `2/4` Compare modal + VND costs | Same as #22 | RC #8 | Same as #22 | **PENDING_EXTERNAL_CI** |
+
+- **Root Cause Breakdown**: `18 / 24` failures caused by RC #7 (`localStorage` key mismatch), `6 / 24` failures caused by RC #8 (180ms debounced persistence lost on navigation) + RC #9 (`FavoritesPage` remove button label mismatch on `FLOW A`).
+- **Local Verification Status**: Unit/regression tests `VERIFIED_PASS` (**`319/319`**, Test `#319` locks down all three fixes); local Chromium E2E **`BLOCKED`** (no Chromium binary in sandbox).
+- **Note**: Zero `test.skip`, zero `test.fixme`, zero deleted tests, zero weakened assertions.

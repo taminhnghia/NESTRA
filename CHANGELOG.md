@@ -1,5 +1,13 @@
 # NESTRA — Changelog
 
+## 3.1.0-beta.1 (V3.2 Stable Beta Certification Audit — Run `51332449165`, Held Pending Run #2 & Live Checks)
+- Recorded verified external CI Run **`51332449165`** (baseline commit `cadd8acbb4543eec824a51681a818368d8dc6e83`): **`320/320`** unit/security tests **PASS**, **`147/147`** Browser E2E **PASS** (`0` failed, `0` flaky), TypeScript **PASS**, Serverless **PASS**, Production Build **PASS**, Vercel deployment **PASS**, and all responsive viewport checks **PASS**.
+- Audited single canonical version source across `package.json`, `src/config/releasePolicy.json`, `src/config/brand.ts`, `server.ts`, and admin panels; fixed duplicate `-beta` display in `src/components/AdminV22Panel.tsx:511` (`{BRAND.version}-beta` → `{BRAND.version}`).
+- Audited Supabase connected-readiness (`001`–`015` migrations, `NESTRA_MASTER_INIT.sql`, RLS across exposed tables, `009_storage_policies.sql`, optional catalog-only `013_demo_seed_optional.sql`), Google OAuth PKCE flow, `noindex` / `Disallow: /`, and commercial/payment/NESTRA Pro safety defaults.
+- Added regression test **`#321`** (`321/321` local suite) enforcing canonical version sync, `noindex` safety, and migration completeness.
+- Created/updated `STABLE_BETA_CERTIFICATION.md`, `CONNECTED_BETA_SETUP_GUIDE_VI.md`, `FINAL_STABILIZATION_REPORT.md`, `BROWSER_TEST_REPORT.md`, `RELEASE_GATE_EVIDENCE.md`, `NESTRA_RELEASE_STATUS.md`, `OWNER_ACTIONS.md`, and `CHANGELOG.md`.
+- Retained version **`3.1.0-beta.1`** until CI Run #2 and live verification of `nestra.asia` and `nestra-jet-eight.vercel.app` complete.
+
 ## 3.1.0-beta.1 (Final Patch — Owner & Host RBAC, Run `51323809724`, Unreleased to Live)
 - Verified Run **`51323809724`** / Job **`158554064609`** (baseline commit `cc37ff1a7f2bf533da38b07032212d26c6260d8f`): `QUALITY_CHECK` **PASS**, `BUILD_CHECK` **PASS**, Vercel deployment **PASS**, `BROWSER_E2E` **`141 PASS, 6 FAIL, 147 total`** (all 11 responsive widths passed; only `FLOW C` and `FLOW I` × 3 failed).
 - Added semantic test IDs with zero visual/RBAC changes: `unauthorized-panel` (`src/components/auth/Guards.tsx`), `owner-portal-empty`, `owner-kpis`, `owner-tab-*` (`src/components/OwnerPortalPage.tsx`), and `host-portal`, `host-building-filter`, `host-tab-*` (`src/components/HostPortalPage.tsx`).

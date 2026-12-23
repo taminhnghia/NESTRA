@@ -1,27 +1,20 @@
 # NESTRA — Owner Actions (Consolidated Checklist)
 
-Only actions that **cannot** be performed inside this sandbox environment are listed below.
+> Bản hướng dẫn chi tiết đầy đủ bằng tiếng Việt: xem **`CONNECTED_BETA_SETUP_GUIDE_VI.md`**.
 
-## 1. Required to Certify Stable Beta (Gate A)
-1. **Push this Mega 21.1 commit** to `https://github.com/taminhnghia/NESTRA.git` (`main`).
-2. **Verify two consecutive clean GitHub Actions CI runs** (`QUALITY_CHECK`, `BUILD_CHECK`, `BROWSER_E2E` all **PASS**, `0` failed, `0` flaky, `0` skipped, **`318/318`** unit tests, **`147`** browser executions).
-   - If any viewport overflows, download the `playwright-report` artifact and inspect `test-results/overflow-diagnostics.json`.
-3. **Verify both live Vercel domains** using exact commands:
-   ```bash
-   curl -fsS https://nestra.asia/api/health
-   curl -fsS https://nestra.asia/api/payment/health
-   curl -fsS https://nestra-jet-eight.vercel.app/api/health
-   curl -fsS https://nestra-jet-eight.vercel.app/api/payment/health
-   curl -sI https://nestra.asia/ | grep -iE 'x-robots-tag|content-security-policy|referrer-policy'
-   ```
-   - Confirm `/api/health` returns `200 OK` JSON (`{ "service": "NESTRA", "status": "OK" }`).
-   - Confirm `/api/payment/health` returns `200 OK` with safe non-secret status (`DISABLED`).
-   - Hard-refresh **`https://nestra.asia/hanh-trinh-thue`** on iPhone Safari (390px) and confirm pipeline cards stay cleanly inside their rounded card containers.
-   - Check `/`, `/ban-do`, `/hanh-trinh-thue`, `/nhom-tim-nha`, and `/auth/callback` route rendering and beta `noindex` behavior.
-4. **Version Bump**: Only after both consecutive CI runs **and** live checks pass, bump `package.json` and `src/config/releasePolicy.json` from `3.1.0-beta.1` → `3.2.0-beta.1`.
+## 1. Required Before Bumping `3.1.0-beta.1` → `3.2.0-beta.1`
+1. **Run a second consecutive external GitHub Actions CI run** on the same release candidate (`main`) and confirm `QUALITY_CHECK`, `BUILD_CHECK`, and `BROWSER_E2E` (`147/147`, `0` failed, `0` flaky) all **PASS**.
+2. **Verify both live deployed domains** (`https://nestra.asia/` and `https://nestra-jet-eight.vercel.app/`):
+   - Public routes (`/`, `/ban-do`, `/hanh-trinh-thue`, `/nhom-tim-nha`, `/auth/callback`, `/owner/dashboard`, `/host`, `/admin`), static assets, responsive nav, and browser console errors.
+   - `/api/health` (`200 OK`, `status: "OK"`), `/api/payment/health` (`200 OK`, safe `DISABLED`), `/robots.txt` (`Disallow: /`), and `<meta name="robots" content="noindex, nofollow" />`.
+3. **Sync version bump** across `package.json`, `src/config/releasePolicy.json`, `src/config/brand.ts`, and `server.ts` only after items 1–2 pass.
 
-## 2. Deferred / Keep Disabled Until Authorized
-- **Supabase Connected Mode**: Configure Vercel env vars and execute SQL migrations through `015_payment_webhook_strict_p0.sql` when ready to leave `DEMO_LOCAL`.
-- **payOS Live / Sandbox**: Keep `PAYMENT_MODE=DISABLED` and `REAL_PAYMENT_ENABLED=false` until webhook URL, checksum key, and 6-stage evidence checks are verified.
-- **Commercial Mode & SEO Indexing**: Keep `COMMERCIAL_ENABLED=false`, `VITE_COMMERCIAL_MODE=DISABLED`, and `VITE_ALLOW_INDEXING=false`.
-- **NESTRA Pro**: Keep `VITE_NESTRA_PRO_MODE=MOCK`; never enable biometrics, fingerprint templates, smart-lock credentials, camera access, or auto-lock on debt.
+## 2. Supabase & Google OAuth (When Ready for Connected Beta)
+- Follow **`CONNECTED_BETA_SETUP_GUIDE_VI.md`** sections B and C (never reset a production DB, never seed fake users into live DB, never place `SUPABASE_SECRET_KEY`, `DATABASE_URL`, or Google Client Secret in `VITE_*` / GitHub / frontend bundles).
+- Test live Google OAuth PKCE on both domains (sign-in, callback URL cleanup, default `'seeker'` role, session restore, logout).
+
+## 3. Keep Disabled Until Launch Approval
+- `PAYMENT_MODE=DISABLED`, `REAL_PAYMENT_ENABLED=false`
+- `COMMERCIAL_ENABLED=false`, `VITE_COMMERCIAL_MODE=DISABLED`
+- `VITE_ALLOW_INDEXING=false`
+- `VITE_NESTRA_PRO_MODE=MOCK` (never modify `NESTRA-Pro`; never enable biometrics, fingerprint templates, smart-lock credentials, private cameras, or auto-lock on debt)

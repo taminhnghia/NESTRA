@@ -508,7 +508,7 @@ export default function AdminV22Panel() {
         <div className="grid md:grid-cols-2 gap-4">
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2 text-xs">
             <h3 className="font-bold text-[#102A43] text-sm">Runtime Environment (No Secrets)</h3>
-            <p>Version: <b>{BRAND.version}-beta</b></p>
+            <p>Version: <b>{BRAND.version}</b></p>
             <p>Deploy Env: <b>{deployEnv}</b></p>
             <p>Data Mode: <b>{getDataMode()}</b></p>
             <p>Schema Version: <b>v{db.schemaVersion}</b></p>

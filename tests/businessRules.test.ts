@@ -7469,4 +7469,40 @@ await test('320. [Final Patch] Owner vs Landlord/Host RBAC isolation, semantic t
   assert.ok(specIO.includes("getByTestId('owner-portal-empty')"));
 });
 
+await test('321. [V3.2 Certification Audit] Canonical version sync, noindex safety, and Supabase connected-readiness migrations intact', async () => {
+  const fs = await import('node:fs');
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string };
+  const policy = JSON.parse(fs.readFileSync('src/config/releasePolicy.json', 'utf8')) as { version: string; allowIndexing: boolean; commercialEnabled: boolean; realPaymentEnabled: boolean; nestraPro: { mode: string } };
+  const brandSrc = fs.readFileSync('src/config/brand.ts', 'utf8');
+  const serverSrc = fs.readFileSync('server.ts', 'utf8');
+  const adminV22Src = fs.readFileSync('src/components/AdminV22Panel.tsx', 'utf8');
+  const robotsTxt = fs.readFileSync('public/robots.txt', 'utf8');
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+
+  // Version held at 3.1.0-beta.1 across all canonical sources until second CI run + live domain checks pass
+  assert.equal(pkg.version, '3.1.0-beta.1');
+  assert.equal(policy.version, pkg.version);
+  assert.ok(brandSrc.includes(`version: '${pkg.version}'`));
+  assert.ok(serverSrc.includes(`appVersion: '${pkg.version}'`));
+  assert.ok(!adminV22Src.includes('{BRAND.version}-beta'), 'AdminV22Panel must not append duplicate -beta suffix');
+
+  // Commercial / indexing / NESTRA Pro safety defaults
+  assert.equal(policy.allowIndexing, false);
+  assert.equal(policy.commercialEnabled, false);
+  assert.equal(policy.realPaymentEnabled, false);
+  assert.equal(policy.nestraPro.mode, 'MOCK');
+  assert.ok(robotsTxt.includes('Disallow: /'));
+  assert.ok(indexHtml.includes('noindex, nofollow'));
+
+  // Supabase connected-readiness migrations 001..015 + master init + optional catalog-only 013
+  for (let i = 1; i <= 15; i += 1) {
+    const prefix = String(i).padStart(3, '0');
+    const files = fs.readdirSync('supabase/migrations').filter((f) => f.startsWith(`${prefix}_`) && f.endsWith('.sql'));
+    assert.equal(files.length, 1, `Missing migration ${prefix}_*.sql`);
+  }
+  assert.ok(fs.existsSync('supabase/NESTRA_MASTER_INIT.sql'));
+  const seed013 = fs.readFileSync('supabase/migrations/013_demo_seed_optional.sql', 'utf8');
+  assert.ok(seed013.includes('NO fake user accounts'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

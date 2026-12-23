@@ -1,19 +1,27 @@
-# NESTRA — Final Stabilization Report (3.1.0-beta.1)
+# NESTRA — Final Stabilization Report (V3.2 Certification Audit)
 
 **Repository**: `https://github.com/taminhnghia/NESTRA.git`  
-**Production Domain**: `https://nestra.asia/`  
+**Official Domain**: `https://nestra.asia/`  
 **Fallback Domain**: `https://nestra-jet-eight.vercel.app/`  
-**Baseline Commit**: `cc37ff1a7f2bf533da38b07032212d26c6260d8f`  
-**Verified CI Run**: **`51323809724`** · Browser Job **`158554064609`** (`QUALITY_CHECK` PASS · `BUILD_CHECK` PASS · Vercel PASS · `BROWSER_E2E` **`141 PASS, 6 FAIL, 147 total`**)  
-**Current Version**: **`3.1.0-beta.1`** (**HELD** until two consecutive clean GitHub Actions CI runs + live checks pass)
+**Verified Baseline Commit**: `cadd8acbb4543eec824a51681a818368d8dc6e83`  
+**Verified GitHub Actions Run #1**: **`51332449165`** (`320/320` unit PASS · `147/147` Browser E2E PASS · `0` failed · `0` flaky · TypeScript PASS · Serverless PASS · Build PASS · Vercel PASS)  
+**Current Version**: **`3.1.0-beta.1`** (**HELD** pending second clean CI run + live domain verification)
 
-## Summary of Final Patch Changes
+## Feature Freeze Compliance
+- Zero redesign, zero new modules, zero map-provider changes (MapLibre + OpenFreeMap + Leaflet fallback preserved).
+- Zero business logic or RBAC weakening; separate `NESTRA-Pro` repository untouched.
+- Only one tiny display consistency fix made: removed duplicate `-beta` suffix in `src/components/AdminV22Panel.tsx:511` (`{BRAND.version}-beta` → `{BRAND.version}`).
 
-| Area | Implemented Change | Unit / Build Status | Browser CI Status |
-|---|---|---|---|
-| **`FLOW C` (×3)** | Switched landlord `/host` verification to authorized `usr-landlord-1` (`host-building-filter`, `host-tab-rooms`, `host-tab-bookings`, reload) and Owner `/owner/dashboard` verification to `usr-owner-1` across all semantic tabs (`properties`, `agreements`, `payments`, `settlements`, `documents`) | **VERIFIED_PASS** (Test `#320`) | **PENDING_EXTERNAL_CI** |
-| **`FLOW I` (×3)** | Enforced Owner allowed on `/owner/dashboard`, negative RBAC check confirming `usr-owner-1` denied on `/host` (`unauthorized-panel`), switch to `usr-landlord-1` on `/host`, data isolation check (`owner-portal-empty` on `/owner/dashboard`), reload persistence, and `DEMO_LOCAL` boundaries | **VERIFIED_PASS** (Test `#320`) | **PENDING_EXTERNAL_CI** |
-| **Semantic Hooks** | Added `unauthorized-panel`, `owner-portal-empty`, `owner-kpis`, `owner-tab-*`, `host-portal`, `host-building-filter`, and `host-tab-*` with zero visual changes | **VERIFIED_PASS** (Test `#320`) | **PENDING_EXTERNAL_CI** |
-| **Google OAuth Audit & Hardening** | Audited Supabase PKCE flow, redirect allowlist (`nestra.asia`, `nestra-jet-eight.vercel.app`, `localhost`), default role (`seeker`), logout, and callback handling; added `'CLIENT_SECRET'` block in `FORBIDDEN_BROWSER_KEY_PATTERNS` and stripped stale `?error=` URL params in `AuthCallbackPage.tsx` | **VERIFIED_PASS** (Test `#320`) | **NOT_TESTED** (live OAuth) |
-| **Regression Protection** | All 141 previously passing E2E tests, Tests `289`, `317`–`319`, canonical user storage key, IndexedDB persistence signals, favorites/compare, and Admin readiness center preserved | **VERIFIED_PASS** (`320/320`) | **PENDING_EXTERNAL_CI** |
-| **Local Chromium E2E** | `/root/.cache/ms-playwright/b` empty in sandbox | **BLOCKED** | — |
+## Connected Readiness & Safety Audit Summary
+
+| Area | Status | Findings |
+|---|---|---|
+| **CI Run #1 (`51332449165`)** | **VERIFIED_PASS** | `320/320` unit & security tests, `147/147` Browser E2E, `0` failed, `0` flaky, build & Vercel PASS |
+| **Canonical Version Sync (`#321`)** | **VERIFIED_PASS** | `package.json`, `releasePolicy.json`, `brand.ts`, `server.ts`, and `AdminV22Panel.tsx` all synchronized at `3.1.0-beta.1` |
+| **Supabase Schema & Migrations (`001`–`015`)** | **VERIFIED_PASS** (Source Audit) | All 15 sequential migrations + `NESTRA_MASTER_INIT.sql` intact; `013_demo_seed_optional.sql` contains catalog references only (`NO fake user accounts`, all `commercial_plans.active = false`) |
+| **Supabase RLS & Tenant Isolation** | **VERIFIED_PASS** (Source Audit) | `011_rls_policies.sql` enables RLS across all exposed public tables; org/workspace/party scoping enforced; live DB execution **`PENDING_VERIFICATION`** |
+| **Supabase Storage Policies (`009`)** | **VERIFIED_PASS** (Source Audit) | 5 public image buckets (`5MB`) + strictly private `private-documents` (`10MB`, owner/admin only, folder prefix `auth.uid()`); live bucket check **`PENDING_VERIFICATION`** |
+| **Google OAuth & PKCE** | **VERIFIED_PASS** (Code Audit) | PKCE flow, `nestra.asia` / `nestra-jet-eight.vercel.app` / `localhost` allowlist, default role `'seeker'` (`role_approved = false`), URL cleanup, `CLIENT_SECRET` blocked in `VITE_*`; live sign-in **`PENDING_VERIFICATION`** *(Note: `CloudAccountButton` currently triggers Firebase Google auth; Supabase `signInWithGoogleOAuth()` is ready in `supabaseService.ts`)* |
+| **Commercial / Payment / SEO / NESTRA Pro** | **VERIFIED_PASS** | `DISABLED` / `false` / `MOCK` / `noindex, nofollow` + `Disallow: /` enforced |
+| **CI Run #2 & Live Domain Checks** | **PENDING_VERIFICATION** | Cannot probe external domains from sandbox |
+| **Local Sandbox Chromium E2E** | **BLOCKED** | No Chromium binary in sandbox |

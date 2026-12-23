@@ -1,15 +1,15 @@
-# NESTRA — Release Status (Final Patch: Owner & Host RBAC)
+# NESTRA — Release Status (V3.2 Stable Beta Certification Audit)
 
-- **Version**: **`3.1.0-beta.1`** (**HELD** — do NOT bump until Gate A passes two consecutive clean GitHub Actions `BROWSER_E2E` runs + live Vercel verification)
+- **Version**: **`3.1.0-beta.1`** (**HELD** — promote to `3.2.0-beta.1` only after CI Run #2 + live verification of both domains pass)
 - **Official Domain**: `https://nestra.asia`
 - **Fallback Domain**: `https://nestra-jet-eight.vercel.app`
 - **Repository**: `https://github.com/taminhnghia/NESTRA.git`
-- **Baseline Commit**: `cc37ff1a7f2bf533da38b07032212d26c6260d8f`
-- **Verified CI Runs**:
-  - Run **`51323809724`** / Job **`158554064609`**: `QUALITY_CHECK` **PASS**, `BUILD_CHECK` **PASS**, Vercel **PASS**, `BROWSER_E2E` **`141 PASS, 6 FAIL, 147 total`** (only `FLOW C` & `FLOW I` × 3 failed due to Owner vs Landlord RBAC conflation — **fixed locally**).
-  - Run **`51312002550`** / Job **`158513764874`**: `BROWSER_E2E` `123 PASS, 24 FAIL, 147 total` (18/24 resolved & verified PASS in `51323809724`).
-  - Run **`51305880885`** / Job **`158492305008`**: Test `289` (`MOCK` + `auto-lock on debt`, fixed in Mega 21.1).
-- **Canonical Policy Manifest**: `src/config/releasePolicy.json` (cross-checked by Test `317`).
+- **Verified Baseline Commit**: `cadd8acbb4543eec824a51681a818368d8dc6e83`
+- **Verified External CI Run #1**: **`51332449165`** (`VERIFIED_PASS`)
+  - Unit and security tests: **`320/320 PASS`** (local suite now **`321/321 PASS`** with Test `#321`)
+  - Browser E2E: **`147/147 PASS`** (`0` failed, `0` flaky, `0` skipped)
+  - TypeScript / Serverless / Production Build / Vercel deployment / Responsive checks: **PASS**
+- **Canonical Policy Manifest**: `src/config/releasePolicy.json` (cross-checked by Tests `317` and `321`).
 
 ## Mandatory NESTRA Pro & Tenant Safety Policy (Verified Against Source Code)
 
@@ -26,7 +26,7 @@
 - `VITE_PAYMENT_MODE=DISABLED` / `PAYMENT_MODE=DISABLED`
 - `REAL_PAYMENT_ENABLED=false`
 - `COMMERCIAL_ENABLED=false` / `VITE_COMMERCIAL_MODE=DISABLED`
-- `VITE_ALLOW_INDEXING=false`
+- `VITE_ALLOW_INDEXING=false` (`index.html` `noindex, nofollow` + `public/robots.txt` `Disallow: /`)
 - `VITE_MAP_PROVIDER=OPENFREEMAP` (MapLibre + OpenFreeMap + Leaflet fallback preserved)
 - `VITE_NESTRA_PRO_MODE=MOCK` (separate NESTRA Pro repository untouched)
 
@@ -35,9 +35,10 @@
 | Area | Status | Notes |
 |---|---|---|
 | Test 289 & 317 policy gate (`MOCK` + `auto-lock on debt`) | **VERIFIED_PASS** | Preserved above + verified against runtime source + guarded by Test `317` |
-| Owner vs Landlord/Host RBAC & Google OAuth guard (Test `#320`) | **VERIFIED_PASS** | Zero RBAC bypass; `FLOW C` & `FLOW I` aligned with real roles & data isolation; `CLIENT_SECRET` blocked in `VITE_*` |
-| `QUALITY_CHECK` local | **VERIFIED_PASS** | `tsc --noEmit` exit `0`, `API_TSC_OK`, **`320/320`** tests passing, Playwright **`147`** tests parsed |
-| `BUILD_CHECK` local | **VERIFIED_PASS** | `compile_applet` PASS, hygiene/secret scan clean |
+| External CI Run #1 (`51332449165`) | **VERIFIED_PASS** | `320/320` unit, `147/147` Browser E2E, `0` fail, `0` flaky, build & Vercel PASS |
+| Version consistency & migration audit (Test `#321`) | **VERIFIED_PASS** | Fixed duplicate `-beta` in `AdminV22Panel.tsx`; `package.json`, `releasePolicy.json`, `brand.ts`, and `server.ts` aligned at `3.1.0-beta.1`; migrations `001`–`015` verified |
+| Local Build, Lint & Secret Scan | **VERIFIED_PASS** | `compile_applet`, `tsc --noEmit`, `API_TSC_OK`, `321/321` unit tests, hygiene & OAuth secret scan clean |
+| External CI Run #2 (same release candidate) | **PENDING_VERIFICATION** | Trigger / confirm second consecutive clean run on `main` |
+| Live domains (`nestra.asia` & fallback) | **PENDING_VERIFICATION** | No outbound network in sandbox |
+| Supabase Connected Mode & Google OAuth live | **PENDING_VERIFICATION** | Guide consolidated in `CONNECTED_BETA_SETUP_GUIDE_VI.md` |
 | Local Playwright Chromium E2E | **BLOCKED** | `/root/.cache/ms-playwright/b` is empty |
-| External GitHub Actions CI (`147/147` × 2 runs) | **PENDING_EXTERNAL_CI** | Push this patch to `main` and confirm 2 consecutive clean runs |
-| Live Google OAuth & Vercel domains | **NOT_TESTED** | No external network access inside sandbox |

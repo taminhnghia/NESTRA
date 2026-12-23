@@ -121,7 +121,7 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-8">
+    <div className="mx-auto w-full max-w-6xl min-w-0 px-3 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 sm:gap-4 min-w-0">
         <div className="min-w-0">
           <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">
@@ -270,9 +270,9 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
                     : 'bg-blue-50 text-blue-700';
 
               return (
-                <div key={p.key} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4 space-y-2">
-                  <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-1.5 sm:gap-2 min-w-0">
-                    <div className="min-w-0 flex-1">
+                <div key={p.key} className="w-full max-w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4 space-y-2">
+                  <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-1.5 sm:gap-2 min-w-0 w-full">
+                    <div className="min-w-0 flex-1 w-full sm:w-auto">
                       <p className="truncate text-xs sm:text-sm font-extrabold text-slate-900">
                         {getLocalizedListingTitle(p.listingId, p.listingTitle, lang)}
                       </p>
@@ -280,7 +280,7 @@ export function RentalJourneyPage({ onNavigate }: { onNavigate: (path: string) =
                         {tr('Phòng', 'Room')}: <strong className="text-slate-700">{p.roomCode || p.roomId}</strong>
                       </p>
                     </div>
-                    <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${badgeClass}`}>
+                    <span className={`shrink-0 max-w-full rounded-lg px-2 py-0.5 text-[10px] font-bold leading-tight whitespace-normal sm:whitespace-nowrap ${badgeClass}`}>
                       {meta ? (lang === 'en' ? meta.en : meta.vi) : p.currentStage}
                     </span>
                   </div>

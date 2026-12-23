@@ -180,4 +180,5 @@ jobs:
             playwright-report/
             test-results/results.json
             test-results/playwright-run.log
+            test-results/overflow-diagnostics.json
           retention-days: 7

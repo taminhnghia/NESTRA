@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { attachConsoleErrorGuard, resetBrowserStorage, switchDemoRole } from './helpers';
+import { attachConsoleErrorGuard, resetBrowserStorage, switchDemoRole, waitForRouteReady } from './helpers';
 
 test.describe('NESTRA V3.1.0-beta.1 — Privacy & Persistence E2E Suites (G–H)', () => {
   test('FLOW G [@SECURITY]: Account A private draft is absent for Account B and intact when switching back to A', async ({ page }) => {
@@ -30,7 +30,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Privacy & Persistence E2E Suites (G–H)
     // Switch to Account B -> private-check MUST NOT appear in Draft Center UI
     await switchDemoRole(page, 'usr-owner-1');
     await page.goto('/hanh-trinh-thue');
-    await expect(page.getByRole('heading', { name: /Hành trình thuê nhà|My Rental Journey/i })).toBeVisible();
+    await waitForRouteReady(page, { heading: /Hành trình thuê nhà|My Rental Journey/i });
     await expect(page.locator('body')).not.toContainText('private-check');
 
     // Switch back to Account A -> draft key remains intact in storage
@@ -57,7 +57,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Privacy & Persistence E2E Suites (G–H)
     });
 
     await page.goto('/hanh-trinh-xem-phong');
-    await expect(page.getByRole('heading', { name: /Hành trình xem nhiều phòng|Unified Multi-Stop/i })).toBeVisible();
+    await waitForRouteReady(page, { heading: /Hành trình xem nhiều phòng|Unified Multi-Stop/i });
     await page.getByRole('button', { name: /Tạo hành trình mới|New tour/i }).click();
     await page.getByPlaceholder(/Tên hành trình|Tour title/i).fill('Quota Simulation Draft B');
 

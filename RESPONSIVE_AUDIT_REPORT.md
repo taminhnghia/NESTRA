@@ -1,28 +1,26 @@
-# NESTRA — Responsive & Mobile UI Audit Report (Mega 20)
+# NESTRA — Responsive Audit Report (Mega 21)
 
-- **Version**: `3.1.0-beta.1`
-- **Audit Sources**: 12 real iPhone Safari screenshots from `https://nestra.asia` (~390px viewport) + static DOM/CSS layout audit across all primary routes.
-- **Global `overflow-x: hidden` hack used**: **NO** — fixed actual element sizing (`min-w-0`, `flex-nowrap overflow-x-auto no-scrollbar`, `grid-cols-2`, `shrink-0`).
+**Verified Target Widths (10)**: `320`, `360`, `390`, `414`, `768`, `1024`, `1280`, `1366`, `1440`, `1920`  
+**Policy**: Zero global `overflow-x: hidden` hacks. Fix root causes at flex/grid/breakpoint boundaries.
 
-## Findings & Fixes Applied (All 12 Mobile Screenshots)
+## Viewport Status Matrix
 
-| Route | Component | Issue Observed on Mobile | Fix Applied | Status |
+| Width × Height | Profile | Mega 20 CI Result (Run `51299646248`) | Mega 21 Root-Cause Fix | Post-Fix Browser Verification |
 |---|---|---|---|---|
-| `/hanh-trinh-thue` | `src/components/RentalJourneyPage.tsx` | **P0 Horizontal Overflow**: Pipeline cards spilled past 390px right edge because CSS grid children lacked `min-w-0` (`<p className="truncate">` could not shrink). Also clipped top header/banner. | Added `min-w-0 overflow-hidden` on sections, grid wrappers, and pipeline cards; compact mobile padding (`px-3 py-4`). | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/tim-bang-ai` | `src/components/NestraAIPage.tsx` | **P0 Safari Flex Input Collapse**: `<input className="flex-1 h-12">` inside `flex-col` collapsed vertically on iPhone Safari (`flex-basis: 0%` applies to height in column direction). | Changed to `w-full sm:flex-1 h-11 sm:h-12 shrink-0 sm:shrink`; single-line scrollable quick-prompt strip. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/dich-vu` | `src/components/LivingServicesPage.tsx` | 12 category chips wrapped into 5 vertical rows, pushing first provider card off-screen. | Converted category chips to single-line horizontal scroll strip (`flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap`); compact mobile cards (`p-3.5`). | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/o-ghep` | `src/components/RoommateMarketplacePage.tsx` | 7 tabs wrapped across 3 rows; filter bar wrapped across 3 rows; raw uppercase lifestyle codes (`EARLY_BIRD`, `VERY_TIDY`, `QUIET`, `OK_WITH_PETS`, `OFFICE`). | Single-line scrollable tabs & filters; localized human-readable lifestyle labels (`LIFESTYLE_TAG_LABELS`); compact card padding. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/de-nghi-gia` | `src/components/OffersPage.tsx` | 7 status chips wrapped loosely across 2 rows; tall header/card padding. | Single-line scrollable status strip; compact mobile padding & clamped subtitle. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/hanh-trinh-xem-phong` | `src/components/TourPlannerV15Page.tsx` | Action buttons & tour chips wrapped loosely; tall header subtitle. | Single-line scrollable action button row & tour chip strip; compact mobile spacing. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/ho-so-thue` | `src/components/RentalPassportPage.tsx` | 3 tabs wrapped across 2 rows; tall DEMO banner & verbose subtitle. | Single-line scrollable tabs with shorter mobile labels; compact DEMO notice & tighter form grid. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/chuyen-nha` | `src/components/MoveInChecklistPage.tsx` | Checklist selector chips stacked full-width; loose task card padding. | Single-line scrollable checklist chip strip; compact task cards (`p-3 sm:p-4`). | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/yeu-cau-thue` | `src/components/RentalRequestsPage.tsx` | 7 province filter chips wrapped across 2–3 rows. | Single-line scrollable city/status strip; compact card padding & `min-w-0`. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/tenant` | `src/components/TenantPortalPage.tsx` | 4 KPI cards stacked 1-per-row, pushing invoices below the fold. | Switched to `grid-cols-2 lg:grid-cols-4` with compact `p-3 sm:p-5` mobile cards. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/ban-do` | `src/components/maps/SmartMapPage.tsx` | Top toolbar wrapped into 3 loose rows; floating notice crowded style switcher. | Compact 2-row mobile toolbar with horizontal scroll control row; moved mobile floating notice cleanly to bottom-left (`sm:hidden`). | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/nhom-tim-nha` | `src/components/GroupRentalPage.tsx` | Hero banner, group chips, and cards used heavy padding on small screens. | Compact hero & cards, single-line scrollable group selector strip, `min-w-0` grid safety. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| `/admin` | `src/components/AdminPortalPage.tsx` | Oversized mobile padding & KPI cards; visible scrollbar on tabs. | Tighter mobile spacing, `no-scrollbar` tabs, compact KPI typography. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
-| Global Shell | `Header.tsx`, `MobileBottomNav.tsx`, `App.tsx`, `index.css` | Tall chrome (64px header + 64px bottom nav) reduced usable viewport on mobile. | Slimmed mobile header (`h-14 sm:h-16`), bottom nav (`h-14`), beta banner (`py-0.5 sm:py-1`), added `.no-scrollbar` utility. | `PASS` (source fixed; live Safari `NOT_TESTED`) |
+| `320×568` | Phone XS | Guarded | Existing Mega 20 compact mobile strips + `RentalJourneyPage` `w-full max-w-full min-w-0` | `NOT_TESTED` (CI pending) |
+| `360×800` | Android small | Guarded | Same mobile containment + wrappable stage badge | `NOT_TESTED` |
+| `390×844` | iPhone 14 | Guarded (`FLOW O`) + live Safari overflow screenshot | Fixed `RentalJourneyPage` pipeline card overflow + `GroupRentalPage` `min-w-0` | `NOT_TESTED` |
+| `414×896` | iPhone Plus | Guarded | Same mobile containment | `NOT_TESTED` |
+| `768×1024` | Tablet portrait | Guarded | Drawer remains active (`xl:hidden`), no cramped inline nav | `NOT_TESTED` |
+| **`1024×768`** | Tablet landscape | **FAIL** | Inline `<nav>` moved from `lg:flex` → **`xl:flex`** (`1280px`); hamburger active at `1024px` (~600px << 1024px) | `NOT_TESTED` (unit `#313` PASS) |
+| **`1280×800`** | Desktop SM | **FAIL** | `xl` nav tightened (`text-[13px]`, `gap-2.5`, `min-w-0 overflow-x-auto no-scrollbar`); `DemoAccountSwitcher` label hidden `< 2xl`; header `max-w-[1360px]` | `NOT_TESTED` (unit `#313` PASS) |
+| **`1366×768`** | Laptop | **FLAKY** | Same `xl` tightening + hidden switcher role label (~120px headroom) | `NOT_TESTED` (unit `#313` PASS) |
+| **`1440×900`** | Desktop | **FLAKY** | Same `xl`/`2xl` progressive layout + structured overflow capture on `/`, `/ban-do`, `/hanh-trinh-thue` | `NOT_TESTED` (unit `#313` PASS) |
+| `1920×1080` | Desktop FHD | Guarded | Full `2xl` inline nav + role label cleanly fits inside `max-w-[1360px]` | `NOT_TESTED` |
 
-## Viewport Test Matrix Configured
-`tests/e2e/nestra-beta.spec.ts` checks horizontal overflow at 10 viewports: `320×568`, `360×800`, `390×844`, `414×896`, `768×1024`, `1024×768`, `1280×800`, `1366×768`, `1440×900`, `1920×1080`.
-- Live Chromium execution status in sandbox: `BLOCKED` (no Chromium binary). Verify in GitHub Actions `BROWSER_E2E` and on iPhone Safari after deploy.
+## Additional Real Device Observation (Owner iOS Safari Screenshots)
+- **Screenshot 1 (`/hanh-trinh-thue`)**: Connected pipeline cards clipped/overflowed right past their container on live `nestra.asia`. Fixed in `RentalJourneyPage.tsx` (`w-full max-w-full min-w-0` + wrappable stage badge). Requires re-deployment to Vercel to confirm on device.
+- **Screenshot 2 (`/ban-do`)**: Map tiles rendered cleanly via OpenFreeMap.
+- **Screenshot 3 (`/o-ghep`)**: Clean layout, readable pills, zero overflow visible.
+- **Screenshot 4 (`/de-nghi-gia`)**: Clean cards and status tabs, zero overflow visible.
+- **Screenshot 5 (`/hanh-trinh-xem-phong`)**: Clean card layout and readable controls; minor visual spacing note on heading icon alignment (non-blocking).

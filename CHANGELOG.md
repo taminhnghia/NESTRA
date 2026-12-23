@@ -1,5 +1,15 @@
 # NESTRA — Changelog
 
+## 3.1.0-beta.1 (Mega 21 — Stable Beta Recovery & Root-Cause Stabilization, Unreleased to Live)
+- Fixed non-existent admin demo ID in E2E specs (`usr-admin-1` → **`usr-admin`**, matching `src/data/seed/nestraSeed.ts:245`) in `FLOW F` and `FLOW L`.
+- Resolved desktop/laptop header horizontal overflow (`1024×768`, `1280×800`, intermittent `1366×768`/`1440×900`): moved inline `<nav>` in `Header.tsx` from `lg:flex` → `xl:flex` (`1280px`), drawer to `xl:hidden`, added `min-w-0 overflow-x-auto no-scrollbar`, tightened `xl` spacing/typography, widened header container to `max-w-[1360px]`, and hid `DemoAccountSwitcher` role text below `2xl` (`hidden 2xl:inline`).
+- Hardened mobile `RentalJourneyPage.tsx` pipeline cards (`w-full max-w-full min-w-0`, wrappable stage badge) addressing live iOS Safari overflow screenshot, and added `min-w-0` safety on `GroupRentalPage.tsx` add-member grid and right column.
+- Eliminated React.lazy `<Suspense>` skeleton race (`innerText() === ""` on `aria-busy="true"` fallbacks) by adding `waitForRouteReady()` in `tests/e2e/helpers.ts` and adopting it across all 4 E2E spec files.
+- Added semantic `data-testid` / `data-status` readiness hooks on `AdminPortalPage` (`admin-readiness-center`, `status-nestra-pro=MOCK`, `status-commercial-mode=DISABLED`, `status-payment-mode=DISABLED`, `status-data-mode=DEMO_LOCAL`, `status-seo-indexing=DISABLED`), `BrokerPortalPage`, `OwnerPortalPage`, `LivingServicesPage`, and `GroupRentalPage` cost splitter.
+- Upgraded `FLOW A` (Save → reload `/da-luu` → Remove → 2-item Compare `#compare-modal-title` → AI query `/100`), `FLOW K` (real quote modal open), `FLOW L` (semantic safety flags), and `FLOW N` (real 2-item Compare modal + live VND recalculation & exact-sum check).
+- Added structured `collectOverflowDiagnostics()` writing `test-results/overflow-diagnostics.json` across all 10 viewports (+ desktop `/ban-do` and `/hanh-trinh-thue` re-checks) and added it to `.github/workflows/ci.yml` artifact upload (`retention-days: 7`).
+- Added unit/regression tests `#313`–`#316` (**`316/316`** passing); measured `dist/assets/` at `6,140.8 KB` raw / `1,394.8 KB` gzip (`77` files); added/updated all 11 Mega 21 deliverables including `MEGA_21_EXECUTION_REPORT.md`, `E2E_ROOT_CAUSE_REPORT.md`, and `OVERFLOW_DIAGNOSTICS.md`.
+
 ## 3.1.0-beta.1 (Mega 20 — Browser E2E Recovery, Compact Mobile UI & CI Stabilization, Unreleased to Live)
 - Fixed deterministic E2E footer version mismatch (`3.0.0-beta.1` → `3.1.0-beta.1`) in `tests/e2e/nestra-beta.spec.ts` and replaced hardcoded backup filename with dynamic ``BRAND.version`` in `src/contexts/AppStoreContext.tsx`.
 - Stabilized Playwright specs and helpers (`nestra-beta.spec.ts`, `helpers.ts`, `flows-a-to-f.spec.ts`, `flows-g-to-h.spec.ts`, `flows-i-to-o.spec.ts`): replaced `networkidle` with `domcontentloaded` + explicit waits, expanded `VIEWPORTS` from 6 to **10 widths** (`320`–`1920px`, `144` configured executions), cleared SW caches on reset, and filtered external map-tile/WebSocket console noise.

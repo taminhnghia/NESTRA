@@ -7184,6 +7184,100 @@ await test('312. [Mega 20 Batch 07/10] Mobile overflow fixes (RentalJourney min-
   assert.ok(css.includes('.no-scrollbar'));
 });
 
+await test('313. [Mega 21] Desktop header moves inline nav to xl, hides switcher label below 2xl, and prevents 1024-1440px overflow', async () => {
+  const fs = await import('node:fs');
+  const header = fs.readFileSync('src/components/Header.tsx', 'utf8');
+  assert.ok(header.includes('hidden xl:flex items-center gap-2.5 2xl:gap-4 min-w-0 overflow-x-auto no-scrollbar'));
+  assert.ok(header.includes('xl:hidden inline-flex items-center justify-center w-10 h-10'));
+  assert.ok(header.includes('xl:hidden border-t border-[#E2E0D8]'));
+  assert.ok(!header.includes('hidden lg:flex items-center gap-4'));
+
+  const switcher = fs.readFileSync('src/components/DemoAccountSwitcher.tsx', 'utf8');
+  assert.ok(switcher.includes('hidden 2xl:inline'));
+  assert.ok(!switcher.includes('hidden lg:inline'));
+
+  const journey = fs.readFileSync('src/components/RentalJourneyPage.tsx', 'utf8');
+  assert.ok(journey.includes('w-full max-w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60'));
+  assert.ok(journey.includes('whitespace-normal sm:whitespace-nowrap'));
+
+  const group = fs.readFileSync('src/components/GroupRentalPage.tsx', 'utf8');
+  assert.ok(group.includes('lg:col-span-7 min-w-0 space-y-5'));
+  assert.ok(group.includes('col-span-1 min-w-0 w-full rounded-lg border border-[#E2E8F0]'));
+});
+
+await test('314. [Mega 21] Semantic readiness hooks and safety status attributes exist across Admin, Broker, Owner, Living Services & Group portals', async () => {
+  const fs = await import('node:fs');
+  const admin = fs.readFileSync('src/components/AdminPortalPage.tsx', 'utf8');
+  for (const marker of [
+    'data-testid="admin-readiness-center"',
+    'data-testid="status-integration-table"',
+    "testId: 'status-app-version'",
+    "testId: 'status-data-mode'",
+    "testId: 'status-payment-mode'",
+    "testId: 'status-commercial-mode'",
+    "testId: 'status-seo-indexing'",
+    "testId: 'status-nestra-pro'",
+    "statusValue: 'MOCK'",
+  ]) {
+    assert.ok(admin.includes(marker), `AdminPortalPage missing ${marker}`);
+  }
+  assert.ok(fs.readFileSync('src/components/BrokerPortalPage.tsx', 'utf8').includes('data-testid="broker-portal"'));
+  assert.ok(fs.readFileSync('src/components/OwnerPortalPage.tsx', 'utf8').includes('data-testid="owner-portal"'));
+  assert.ok(fs.readFileSync('src/components/LivingServicesPage.tsx', 'utf8').includes('data-testid="living-services-page"'));
+
+  const group = fs.readFileSync('src/components/GroupRentalPage.tsx', 'utf8');
+  for (const marker of [
+    'data-testid="group-cost-splitter"',
+    'data-testid="group-split-parking-toggle"',
+    'data-testid="group-split-total"',
+    'data-testid="group-split-exact"',
+  ]) {
+    assert.ok(group.includes(marker), `GroupRentalPage missing ${marker}`);
+  }
+});
+
+await test('315. [Mega 21] E2E specs use valid usr-admin seed ID, waitForRouteReady, zero skip/fixme, and real Compare/Save/Splitter interactions', async () => {
+  const fs = await import('node:fs');
+  const helpers = fs.readFileSync('tests/e2e/helpers.ts', 'utf8');
+  assert.ok(helpers.includes('export async function waitForRouteReady'));
+  assert.ok(helpers.includes('export async function collectOverflowDiagnostics'));
+  assert.ok(helpers.includes('[aria-busy="true"]'));
+
+  const specAF = fs.readFileSync('tests/e2e/flows-a-to-f.spec.ts', 'utf8');
+  const specGH = fs.readFileSync('tests/e2e/flows-g-to-h.spec.ts', 'utf8');
+  const specIO = fs.readFileSync('tests/e2e/flows-i-to-o.spec.ts', 'utf8');
+  const specBeta = fs.readFileSync('tests/e2e/nestra-beta.spec.ts', 'utf8');
+
+  for (const [name, src] of [
+    ['flows-a-to-f.spec.ts', specAF],
+    ['flows-g-to-h.spec.ts', specGH],
+    ['flows-i-to-o.spec.ts', specIO],
+    ['nestra-beta.spec.ts', specBeta],
+  ] as const) {
+    assert.ok(!src.includes('usr-admin-1'), `${name} still references non-existent usr-admin-1`);
+    assert.ok(!src.includes('test.skip('), `${name} must not contain test.skip`);
+    assert.ok(!src.includes('test.fixme('), `${name} must not contain test.fixme`);
+    assert.ok(src.includes('waitForRouteReady('), `${name} must use waitForRouteReady`);
+  }
+
+  assert.ok(specAF.includes("switchDemoRole(page, 'usr-admin')"));
+  assert.ok(specIO.includes("switchDemoRole(page, 'usr-admin')"));
+  assert.ok(specAF.includes('#compare-modal-title'));
+  assert.ok(specIO.includes('group-split-rent'));
+  assert.ok(specIO.includes("data-status', 'MOCK'"));
+});
+
+await test('316. [Mega 21] CI uploads structured overflow diagnostics JSON and preserves safety defaults', async () => {
+  const fs = await import('node:fs');
+  const ci = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.ok(ci.includes('test-results/overflow-diagnostics.json'));
+  assert.ok(ci.includes('VITE_DATA_MODE: DEMO_LOCAL'));
+  assert.ok(ci.includes('VITE_COMMERCIAL_MODE: DISABLED'));
+  assert.ok(ci.includes('PAYMENT_MODE: DISABLED'));
+  assert.ok(ci.includes('REAL_PAYMENT_ENABLED: "false"'));
+  assert.ok(ci.includes('COMMERCIAL_ENABLED: "false"'));
+  assert.ok(ci.includes('VITE_ALLOW_INDEXING: "false"'));
+  assert.ok(ci.includes('VITE_NESTRA_PRO_MODE: MOCK'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
-
-

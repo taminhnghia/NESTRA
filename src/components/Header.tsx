@@ -55,7 +55,7 @@ export function Header({
   const canAccessBroker = hasRole(currentUser, ['broker', 'agency_owner', 'admin', 'super_admin']);
 
   const navBtn = (active: boolean) =>
-    `text-[14px] font-medium whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 transition-colors ${
+    `text-[13px] 2xl:text-[14px] font-medium whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 transition-colors ${
       active
         ? 'text-[#123D35] border-[#20A47B] font-semibold'
         : 'text-[#58666E] border-transparent hover:text-[#123D35] hover:border-[#20A47B]'
@@ -63,7 +63,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 bg-[#FCFBF8]/95 backdrop-blur-md border-b border-[#E2E0D8]">
-      <div className="max-w-[1280px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 lg:gap-6">
+      <div className="max-w-[1360px] mx-auto px-3 sm:px-4 xl:px-5 h-14 sm:h-16 flex items-center justify-between gap-2 xl:gap-4 min-w-0">
         {/* Zone 1: Flat geometric logo */}
         <button
           type="button"
@@ -77,8 +77,8 @@ export function Header({
           <BrandLogo variant="light" label={brandName} />
         </button>
 
-        {/* Zone 2: Clean public navigation (no unauthorized admin links) */}
-        <nav aria-label={lang === 'en' ? 'Primary navigation' : 'Điều hướng chính'} className="hidden lg:flex items-center gap-4">
+        {/* Zone 2: Clean public navigation (inline from xl/1280px to prevent 1024px overflow) */}
+        <nav aria-label={lang === 'en' ? 'Primary navigation' : 'Điều hướng chính'} className="hidden xl:flex items-center gap-2.5 2xl:gap-4 min-w-0 overflow-x-auto no-scrollbar">
           <button type="button" onClick={() => onNavigate('home')} className={navBtn(currentView === 'home')}>
             {t.navFind}
           </button>
@@ -113,7 +113,7 @@ export function Header({
         </nav>
 
         {/* Zone 3: Saved, Notifications, Account & CTA */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 2xl:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onNavigate('saved')}
@@ -163,7 +163,7 @@ export function Header({
           <button
             type="button"
             onClick={onOpenPostModal}
-            className="hidden sm:inline-flex px-3.5 py-2 text-sm font-semibold text-white bg-[#123D35] hover:bg-[#167F5E] active:scale-[0.98] rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex px-3 2xl:px-3.5 py-2 text-[13px] 2xl:text-sm font-semibold text-white bg-[#123D35] hover:bg-[#167F5E] active:scale-[0.98] rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {t.ctaPostListing}
           </button>
@@ -171,7 +171,7 @@ export function Header({
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#202C33] hover:bg-[#E4EEE9] transition-colors cursor-pointer"
+            className="xl:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#202C33] hover:bg-[#E4EEE9] transition-colors cursor-pointer"
             aria-label={mobileMenuOpen ? t.menuClose : t.menuOpen}
             aria-expanded={mobileMenuOpen}
           >
@@ -180,9 +180,9 @@ export function Header({
         </div>
       </div>
 
-      {/* Mobile navigation drawer */}
+      {/* Mobile / tablet navigation drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-[#E2E0D8] bg-[#FCFBF8] px-4 py-3 space-y-1">
+        <div className="xl:hidden border-t border-[#E2E0D8] bg-[#FCFBF8] px-4 py-3 space-y-1">
           <div className="pb-2.5 mb-2 border-b border-[#E2E0D8] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <DemoAccountSwitcher compact />

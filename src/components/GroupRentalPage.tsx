@@ -345,28 +345,28 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                 })}
               </div>
 
-              <form onSubmit={handleAddMember} className="grid grid-cols-3 gap-2 pt-2 border-t border-[#E2E8F0]">
+              <form onSubmit={handleAddMember} className="grid grid-cols-3 gap-2 pt-2 border-t border-[#E2E8F0] min-w-0">
                 <input
                   value={memberName}
                   onChange={(e) => setMemberName(e.target.value)}
                   placeholder={isVi ? 'Tên...' : 'Name...'}
-                  className="col-span-1 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs"
+                  className="col-span-1 min-w-0 w-full rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs"
                 />
                 <input
                   type="number"
                   value={memberBudget}
                   onChange={(e) => setMemberBudget(Number(e.target.value) || 0)}
-                  className="col-span-1 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs"
+                  className="col-span-1 min-w-0 w-full rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs"
                   title={isVi ? 'Ngân sách tối đa' : 'Max budget'}
                 />
-                <div className="flex gap-1">
+                <div className="flex gap-1 min-w-0">
                   <input
                     type="number"
                     min={0}
                     max={5}
                     value={memberVehicles}
                     onChange={(e) => setMemberVehicles(Number(e.target.value) || 0)}
-                    className="w-12 rounded-lg border border-[#E2E8F0] px-1.5 py-1.5 text-xs"
+                    className="w-12 min-w-0 rounded-lg border border-[#E2E8F0] px-1.5 py-1.5 text-xs"
                     title={isVi ? 'Số xe' : 'Vehicles'}
                   />
                   <button
@@ -446,8 +446,8 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
           </div>
 
           {/* Right: Exact Cost Splitter & Voting */}
-          <div className="lg:col-span-7 space-y-5">
-            <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+          <div className="lg:col-span-7 min-w-0 space-y-5">
+            <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4 min-w-0" data-testid="group-cost-splitter">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-semibold text-[#102A43] text-sm flex items-center gap-2">
                   <Calculator className="h-4 w-4 text-[#00A982]" />
@@ -457,6 +457,7 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                   <label className="inline-flex items-center gap-2 text-xs text-[#0F172A] cursor-pointer">
                     <input
                       type="checkbox"
+                      data-testid="group-split-parking-toggle"
                       checked={splitParkingSeparately}
                       onChange={(e) => setSplitParkingSeparately(e.target.checked)}
                       className="rounded border-slate-300 text-[#00A982]"
@@ -473,23 +474,24 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 min-w-0">
                 {[
-                  { label: isVi ? 'Tiền phòng' : 'Rent', value: rent, set: setRent },
-                  { label: isVi ? 'Điện' : 'Electric', value: electricity, set: setElectricity },
-                  { label: isVi ? 'Nước' : 'Water', value: water, set: setWater },
-                  { label: 'Internet', value: internet, set: setInternet },
-                  { label: isVi ? 'Xe/chiếc' : 'Parking/veh', value: parkingPerVehicle, set: setParkingPerVehicle },
+                  { id: 'group-split-rent', label: isVi ? 'Tiền phòng' : 'Rent', value: rent, set: setRent },
+                  { id: 'group-split-electric', label: isVi ? 'Điện' : 'Electric', value: electricity, set: setElectricity },
+                  { id: 'group-split-water', label: isVi ? 'Nước' : 'Water', value: water, set: setWater },
+                  { id: 'group-split-internet', label: 'Internet', value: internet, set: setInternet },
+                  { id: 'group-split-parking', label: isVi ? 'Xe/chiếc' : 'Parking/veh', value: parkingPerVehicle, set: setParkingPerVehicle },
                 ].map((f) => (
-                  <label key={f.label} className="text-[11px] text-[#64748B] space-y-1">
+                  <label key={f.label} className="text-[11px] text-[#64748B] space-y-1 min-w-0">
                     <span>{f.label}</span>
                     <input
                       type="number"
                       min={0}
                       step={50000}
+                      data-testid={f.id}
                       value={f.value}
                       onChange={(e) => f.set(Number(e.target.value) || 0)}
-                      className="w-full rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs text-[#0F172A]"
+                      className="w-full min-w-0 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs text-[#0F172A]"
                     />
                   </label>
                 ))}
@@ -499,7 +501,7 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                 <span className="text-[#102A43] font-medium">
                   {isVi ? 'Tổng chi phí tháng:' : 'Monthly grand total:'}
                 </span>
-                <span className="font-bold text-[#007F64] text-base">
+                <span data-testid="group-split-total" data-amount={splitResult.grandTotal} className="font-bold text-[#007F64] text-base tabular-nums">
                   {formatVND(splitResult.grandTotal)}
                 </span>
               </div>
@@ -517,18 +519,18 @@ export default function GroupRentalPage({ onNavigate }: GroupRentalPageProps) {
                   </thead>
                   <tbody>
                     {splitResult.allocations.map((a) => (
-                      <tr key={a.memberId} className="border-b border-[#F1F5F9]">
+                      <tr key={a.memberId} className="border-b border-[#F1F5F9]" data-testid="group-split-member-row">
                         <td className="py-2 font-medium text-[#0F172A]">{a.name}</td>
                         <td className="py-2 text-[#64748B]">{a.vehicles}</td>
                         <td className="py-2 text-right">{formatVND(a.baseCommonShare)}</td>
                         <td className="py-2 text-right">{formatVND(a.parkingShare)}</td>
-                        <td className="py-2 text-right font-bold text-[#102A43]">{formatVND(a.totalShare)}</td>
+                        <td className="py-2 text-right font-bold text-[#102A43] tabular-nums" data-amount={a.totalShare}>{formatVND(a.totalShare)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <div className="text-[11px] text-[#64748B]">
+              <div className="text-[11px] text-[#64748B]" data-testid="group-split-exact" data-exact={String(splitResult.isExactSum)}>
                 {splitResult.isExactSum
                   ? isVi ? 'Đã kiểm tra khớp chính xác từng đồng.' : 'Verified exact VND sum.'
                   : isVi ? 'Cần kiểm tra sai số làm tròn.' : 'Check rounding delta.'}

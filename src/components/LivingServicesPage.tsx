@@ -104,7 +104,7 @@ export function LivingServicesPage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8" data-testid="living-services-page">
       <div className="mb-3.5 sm:mb-6 flex flex-col justify-between gap-2.5 sm:gap-4 sm:flex-row sm:items-end">
         <div>
           <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary">

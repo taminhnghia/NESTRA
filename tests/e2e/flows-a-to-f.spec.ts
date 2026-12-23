@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { attachConsoleErrorGuard, resetBrowserStorage, switchDemoRole } from './helpers';
+import { attachConsoleErrorGuard, resetBrowserStorage, switchDemoRole, waitForRouteReady } from './helpers';
 
 test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
   test('FLOW A [@SMOKE @BUSINESS]: Discovery, AI search, saved, compare, and rental command center', async ({ page }) => {
@@ -7,20 +7,51 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     await resetBrowserStorage(page);
 
     await expect(page.getByText('NESTRA').first()).toBeVisible();
-    await page.goto('/ban-do');
-    await expect(page.getByRole('heading').first()).toBeVisible();
 
-    await page.goto('/tim-bang-ai');
-    await expect(page.locator('body')).toContainText(/Smart|NESTRA AI|tìm/i);
+    // 1. Save a real listing, verify persistence on /da-luu across reload, then remove it
+    const saveButtons = page.getByRole('button', { name: /Lưu tin yêu thích|Save listing/i });
+    await expect(saveButtons.first()).toBeVisible();
+    await saveButtons.first().click();
 
     await page.goto('/da-luu');
-    await expect(page.locator('body')).toContainText(/đã lưu|yêu thích|saved/i);
+    await waitForRouteReady(page, { heading: /đã lưu|Saved/i });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForRouteReady(page, { heading: /đã lưu|Saved/i });
+    const unsaveButtons = page.getByRole('button', { name: /Bỏ lưu tin này|Remove from saved/i });
+    await expect(unsaveButtons.first()).toBeVisible();
+    await unsaveButtons.first().click();
+
+    // 2. Add 2 real listings to compare and open real CompareModal on /so-sanh
+    await page.goto('/');
+    await waitForRouteReady(page);
+    const compareButtons = page.getByRole('button', { name: /Thêm vào so sánh|Add to compare/i });
+    await expect(compareButtons.first()).toBeVisible();
+    await compareButtons.nth(0).click();
+    await compareButtons.nth(1).click();
 
     await page.goto('/so-sanh');
-    await expect(page.locator('body')).toContainText(/so sánh|compare|chưa có/i);
+    await waitForRouteReady(page);
+    await expect(page.locator('#compare-modal-title')).toBeVisible();
+    await expect(page.getByRole('dialog')).toContainText(/đ|VND/i);
 
+    // 3. Map route loads cleanly
+    await page.goto('/ban-do');
+    await waitForRouteReady(page);
+    await expect(page.getByRole('heading').first()).toBeVisible();
+
+    // 4. AI search accepts real query submission and displays scored matches
+    await page.goto('/tim-bang-ai');
+    await waitForRouteReady(page, { minMainTextLength: 60 });
+    const aiInput = page.locator('main input[type="text"], main textarea').first();
+    if (await aiInput.count()) {
+      await aiInput.fill('Studio gần ĐH Bách Khoa dưới 6 triệu');
+      await aiInput.press('Enter');
+    }
+    await expect(page.locator('main')).toContainText(/\/100|NESTRA AI|Smart/i);
+
+    // 5. Rental journey command center
     await page.goto('/hanh-trinh-thue');
-    await expect(page.getByRole('heading', { name: /Hành trình thuê nhà|My Rental Journey/i })).toBeVisible();
+    await waitForRouteReady(page, { heading: /Hành trình thuê nhà|My Rental Journey/i });
     await expect(page.getByText(/Draft Center|Trung tâm bản nháp/i)).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -31,7 +62,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     await resetBrowserStorage(page);
 
     await page.goto('/hanh-trinh-xem-phong');
-    await expect(page.getByRole('heading', { name: /Hành trình xem nhiều phòng|Unified Multi-Stop/i })).toBeVisible();
+    await waitForRouteReady(page, { heading: /Hành trình xem nhiều phòng|Unified Multi-Stop/i });
 
     await page.getByRole('button', { name: /Tạo hành trình mới|New tour/i }).click();
     const titleInput = page.getByPlaceholder(/Tên hành trình|Tour title/i);
@@ -50,6 +81,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     expect(storedDraft.payload.title).toBe('Tour E2E Multi-Room V3.2');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForRouteReady(page, { heading: /Hành trình xem nhiều phòng|Unified Multi-Stop/i });
     await page.getByRole('button', { name: /Khôi phục nháp|Restore draft/i }).click();
     await expect(page.getByPlaceholder(/Tên hành trình|Tour title/i)).toHaveValue('Tour E2E Multi-Room V3.2');
     expect(errors).toEqual([]);
@@ -61,9 +93,12 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     await switchDemoRole(page, 'usr-owner-1');
 
     await page.goto('/host');
-    await expect(page.locator('body')).toContainText(/chủ nhà|phòng|owner|host|tòa nhà/i);
+    await waitForRouteReady(page, { minMainTextLength: 60 });
+    await expect(page.locator('main')).toContainText(/chủ nhà|phòng|owner|host|tòa nhà|tin đăng/i);
+
     await page.goto('/owner/dashboard');
-    await expect(page.locator('body')).toContainText(/chủ nhà|phòng|owner|doanh thu|tài sản/i);
+    await waitForRouteReady(page, { testId: 'owner-portal', minMainTextLength: 60 });
+    await expect(page.getByTestId('owner-portal')).toContainText(/chủ nhà|phòng|owner|doanh thu|tài sản/i);
     expect(errors).toEqual([]);
   });
 
@@ -73,7 +108,8 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     await switchDemoRole(page, 'usr-broker-1');
 
     await page.goto('/broker/dashboard');
-    await expect(page.locator('body')).toContainText(/môi giới|giỏ hàng|hoa hồng|broker/i);
+    await waitForRouteReady(page, { testId: 'broker-portal', minMainTextLength: 60 });
+    await expect(page.getByTestId('broker-portal')).toContainText(/môi giới|giỏ hàng|hoa hồng|broker/i);
     expect(errors).toEqual([]);
   });
 
@@ -82,17 +118,20 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     await resetBrowserStorage(page);
 
     await page.goto('/nhom-tim-nha');
-    await expect(page.locator('body')).toContainText(/Nhóm|Group/i);
+    await waitForRouteReady(page, { minMainTextLength: 60 });
+    await expect(page.locator('main')).toContainText(/Nhóm|Group/i);
     expect(errors).toEqual([]);
   });
 
-  test('FLOW F [@SMOKE @PERSISTENCE]: Admin portal shows accurate version 3.1.0-beta.1 and backup/restore controls', async ({ page }) => {
+  test('FLOW F [@SMOKE @PERSISTENCE]: Admin portal shows accurate version 3.1.0-beta.1 and readiness center', async ({ page }) => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
-    await switchDemoRole(page, 'usr-admin-1');
+    await switchDemoRole(page, 'usr-admin');
 
     await page.goto('/admin');
-    await expect(page.locator('body')).toContainText(/3\.1\.0-beta\.1|Quản trị|Admin/i);
+    await waitForRouteReady(page, { testId: 'admin-readiness-center', minMainTextLength: 80 });
+    await expect(page.getByTestId('status-app-version')).toContainText('3.1.0-beta.1');
+    await expect(page.getByTestId('admin-readiness-center')).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

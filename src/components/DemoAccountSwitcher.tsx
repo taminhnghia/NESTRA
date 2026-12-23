@@ -38,7 +38,7 @@ export function DemoAccountSwitcher({ compact = false }: { compact?: boolean }) 
           {currentUser.avatarInitials}
         </span>
         {!compact && (
-          <span className="max-w-[120px] truncate hidden lg:inline">
+          <span className="max-w-[120px] truncate hidden 2xl:inline">
             {getLocalizedRoleLabel(currentUser.role, lang)}
           </span>
         )}

@@ -304,30 +304,30 @@ export function AdminPortalPage() {
         {tab === 'system' && (() => {
           const runtime = getClientRuntimeStatus(storageBackend);
           const buildMeta = getPublicBuildMetadata();
-          const rows: { label: string; value: string; tone: 'demo' | 'connected' | 'off' }[] = [
+          const rows: { label: string; value: string; tone: 'demo' | 'connected' | 'off'; testId?: string; statusValue?: string }[] = [
             { label: tr('Tên miền chính thức', 'Official Domain'), value: 'https://nestra.asia', tone: 'connected' },
             { label: tr('Triển khai dự phòng', 'Fallback Deployment'), value: 'https://nestra-jet-eight.vercel.app', tone: 'demo' },
-            { label: tr('Phiên bản & Commit', 'App Version & Commit'), value: `v${runtime.appVersion} (${buildMeta.commitSha})`, tone: 'connected' },
+            { label: tr('Phiên bản & Commit', 'App Version & Commit'), value: `v${runtime.appVersion} (${buildMeta.commitSha})`, tone: 'connected', testId: 'status-app-version', statusValue: runtime.appVersion },
             { label: tr('Mã triển khai (Build ID)', 'Deployment / Build ID'), value: buildMeta.buildId, tone: 'demo' },
             { label: tr('Phiên bản SQL Migration', 'SQL Migration Target'), value: '015_payment_webhook_strict_p0 (PENDING_OWNER_EXECUTION)', tone: 'demo' },
-            { label: tr('Chế độ dữ liệu', 'Data Mode'), value: runtime.dataMode, tone: runtime.dataMode === 'CONNECTED' ? 'connected' : 'demo' },
+            { label: tr('Chế độ dữ liệu', 'Data Mode'), value: runtime.dataMode, tone: runtime.dataMode === 'CONNECTED' ? 'connected' : 'demo', testId: 'status-data-mode', statusValue: runtime.dataMode },
             { label: tr('Xác thực (Auth)', 'Auth Readiness'), value: diagReport ? `${runtime.authMode} · ${diagReport.authStatus}` : runtime.authMode, tone: runtime.authMode === 'SUPABASE_AUTH' || runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
             { label: tr('Cơ sở dữ liệu', 'Database Readiness'), value: diagReport ? `${runtime.databaseStatus} · ${diagReport.databaseStatus}` : runtime.databaseStatus, tone: runtime.databaseStatus === 'POSTGRESQL_CONFIGURED' ? 'connected' : runtime.databaseStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
             { label: tr('Lưu trữ tệp', 'File Storage'), value: runtime.storageStatus, tone: runtime.storageStatus === 'CLOUD_OBJECT_STORAGE' ? 'connected' : runtime.storageStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
-            { label: tr('Thanh toán (payOS)', 'Payment Readiness'), value: payosHealth?.paymentReadinessStatus || payosHealth?.paymentActivationStatus || 'DISABLED', tone: payosHealth?.paymentReadinessStatus === 'LIVE_APPROVED' ? 'connected' : payosHealth?.paymentReadinessStatus === 'CONFIG_PRESENT' ? 'demo' : 'off' },
+            { label: tr('Thanh toán (payOS)', 'Payment Readiness'), value: payosHealth?.paymentReadinessStatus || payosHealth?.paymentActivationStatus || 'DISABLED', tone: payosHealth?.paymentReadinessStatus === 'LIVE_APPROVED' ? 'connected' : payosHealth?.paymentReadinessStatus === 'CONFIG_PRESENT' ? 'demo' : 'off', testId: 'status-payment-mode', statusValue: payosHealth?.paymentReadinessStatus || payosHealth?.paymentActivationStatus || 'DISABLED' },
             { label: tr('Xác minh Webhook payOS', 'Webhook Verification'), value: payosHealth?.webhookVerified ? 'WEBHOOK_VERIFIED' : 'PENDING_DEPLOYMENT', tone: payosHealth?.webhookVerified ? 'connected' : 'demo' },
             { label: tr('Kiểm thử trình duyệt (E2E)', 'Browser E2E Status'), value: 'BLOCKED_IN_SANDBOX_CI_REQUIRED', tone: 'demo' },
-            { label: tr('Thương mại hóa', 'Commercial Flags'), value: 'DISABLED', tone: 'off' },
-            { label: tr('Chỉ mục SEO (Indexing)', 'SEO Indexing'), value: 'DISABLED', tone: 'off' },
+            { label: tr('Thương mại hóa', 'Commercial Flags'), value: 'DISABLED', tone: 'off', testId: 'status-commercial-mode', statusValue: 'DISABLED' },
+            { label: tr('Chỉ mục SEO (Indexing)', 'SEO Indexing'), value: 'DISABLED', tone: 'off', testId: 'status-seo-indexing', statusValue: 'DISABLED' },
             { label: tr('Hành động chủ dự án', 'Owner Actions'), value: 'OWNER_ACTIONS.md / OWNER_SETUP_GUIDE_VI.md', tone: 'demo' },
             { label: tr('Thông báo', 'Notifications'), value: runtime.notificationsMode, tone: 'demo' },
             { label: tr('Trợ lý AI', 'AI Mode'), value: runtime.aiMode, tone: runtime.aiMode === 'SERVER_GEMINI_PROXY' ? 'connected' : 'demo' },
             { label: tr('Bản đồ & Định tuyến', 'Maps Mode'), value: runtime.mapsMode, tone: 'demo' },
-            { label: 'NESTRA Pro Sync', value: `MOCK (${runtime.nestraProSyncStatus})`, tone: 'off' },
+            { label: 'NESTRA Pro Sync', value: `MOCK (${runtime.nestraProSyncStatus})`, tone: 'off', testId: 'status-nestra-pro', statusValue: 'MOCK' },
           ];
           return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <section className="lg:col-span-12 bg-white border border-[#E2E8F0] rounded-2xl p-6">
+            <section className="lg:col-span-12 bg-white border border-[#E2E8F0] rounded-2xl p-6" data-testid="admin-readiness-center">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div>
                   <h2 className="font-display text-lg font-bold text-[#0F172A]">
@@ -442,12 +442,17 @@ export function AdminPortalPage() {
                   )}
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="status-integration-table">
                 {rows.map((r) => (
-                  <div key={r.label} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[#475569]">{r.label}</span>
+                  <div
+                    key={r.label}
+                    data-testid={r.testId}
+                    data-status={r.statusValue}
+                    className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 flex items-center justify-between gap-2 min-w-0"
+                  >
+                    <span className="text-xs font-medium text-[#475569] min-w-0 truncate">{r.label}</span>
                     <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-mono font-semibold whitespace-nowrap ${
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 ${
                         r.tone === 'connected'
                           ? 'bg-emerald-50 text-emerald-700'
                           : r.tone === 'demo'

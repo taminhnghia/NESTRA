@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
-import { attachConsoleErrorGuard, resetBrowserStorage, switchDemoRole } from './helpers';
+import {
+  attachConsoleErrorGuard,
+  collectOverflowDiagnostics,
+  resetBrowserStorage,
+  switchDemoRole,
+  waitForRouteReady,
+} from './helpers';
 
 /**
- * Prompt 10 (N10) — Honestly Classified Browser Suites (Flows I–O)
+ * NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)
  *
- * Classification discipline:
- * - SMOKE_TEST: Verifies route loads cleanly, zero console errors, no layout overflow, reload stability.
- * - UI_CHECK: Verifies role-scoped copy, interactive controls, and DEMO/MOCK boundary banners in DOM.
- *   (NOTE: Heading/text assertions do NOT prove server-side authorization or full transactional business E2E!)
- * - PERSISTENCE_E2E: Verifies browser storage isolation & reload retention across real localStorage keys.
- *
- * Authoritative business-rule / authorization / idempotency integration tests live in `tests/businessRules.test.ts`
- * (`BUSINESS_RULE_INTEGRATION`). Full cross-page transactional browser E2E requires Chromium in CI (`BROWSER_E2E=BLOCKED` in sandbox).
+ * All lazy routes await `waitForRouteReady()` before reading DOM text or interacting,
+ * eliminating React.lazy `<Suspense>` skeleton races (`innerText() === ""`).
  */
 test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)', () => {
   test('FLOW I [UI_CHECK]: Owner & Host workspaces render scoped labels, interactive controls, and DEMO_LOCAL boundary', async ({ page }) => {
@@ -20,14 +20,14 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     await switchDemoRole(page, 'usr-owner-1');
 
     await page.goto('/owner/dashboard');
-    await expect(page.locator('main')).toBeVisible();
-    const ownerText = await page.locator('main').innerText();
+    await waitForRouteReady(page, { testId: 'owner-portal', minMainTextLength: 80 });
+    const ownerText = await page.getByTestId('owner-portal').innerText();
     expect(ownerText.length).toBeGreaterThan(80);
     expect(ownerText).toMatch(/Chủ nhà|Vận hành|Master Lease|Phòng|Doanh thu|Owner/i);
-    expect(await page.locator('main button, main a').count()).toBeGreaterThan(0);
+    expect(await page.getByTestId('owner-portal').locator('button, a').count()).toBeGreaterThan(0);
 
     await page.goto('/host');
-    await expect(page.locator('main')).toBeVisible();
+    await waitForRouteReady(page, { minMainTextLength: 80 });
     const hostText = await page.locator('main').innerText();
     expect(hostText).toMatch(/Tin đăng|Lịch hẹn|Phòng|Đề nghị|Hợp đồng|Listings/i);
     expect(await page.locator('main button, main a').count()).toBeGreaterThan(0);
@@ -42,11 +42,11 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     await switchDemoRole(page, 'usr-broker-1');
 
     await page.goto('/broker/dashboard');
-    await expect(page.locator('main')).toBeVisible();
-    const bodyText = await page.locator('main').innerText();
+    await waitForRouteReady(page, { testId: 'broker-portal', minMainTextLength: 80 });
+    const bodyText = await page.getByTestId('broker-portal').innerText();
     expect(bodyText.length).toBeGreaterThan(80);
     expect(bodyText).toMatch(/Môi giới|Broker|Giỏ hàng|Lead|Hoa hồng|Commission/i);
-    expect(await page.locator('main button, main a').count()).toBeGreaterThan(0);
+    expect(await page.getByTestId('broker-portal').locator('button, a').count()).toBeGreaterThan(0);
 
     // Ensure commission policy never displays fabricated real payout success
     expect(bodyText).not.toMatch(/ĐÃ GIẢI NGÂN THẬT|PAYOUT COMPLETED REAL/i);
@@ -58,25 +58,33 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     await resetBrowserStorage(page);
 
     await page.goto('/dich-vu');
-    await expect(page.locator('main')).toBeVisible();
-    const text = await page.locator('main').innerText();
+    await waitForRouteReady(page, { testId: 'living-services-page', minMainTextLength: 80 });
+    const text = await page.getByTestId('living-services-page').innerText();
     expect(text).toMatch(/Dịch vụ|Chuyển nhà|Vệ sinh|Sửa chữa|Internet|Báo giá/i);
-    const actionButtons = page.locator('main button');
-    expect(await actionButtons.count()).toBeGreaterThan(0);
-    await actionButtons.first().isEnabled();
+
+    const requestBtn = page.getByRole('button', { name: /Gửi yêu cầu|Request quote/i }).first();
+    await expect(requestBtn).toBeVisible();
+    await requestBtn.click();
+    await expect(page.locator('form')).toBeVisible();
     expect(text).not.toMatch(/ĐÃ THANH TOÁN THẺ THẬT/i);
     expect(errors).toEqual([]);
   });
 
-  test('FLOW L [UI_CHECK]: Admin NESTRA Pro panel shows MOCK/DEMO boundary and keeps commercial mode disabled', async ({ page }) => {
+  test('FLOW L [UI_CHECK]: Admin readiness center shows MOCK/DEMO boundary and keeps commercial, payment & SEO disabled', async ({ page }) => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
-    await switchDemoRole(page, 'usr-admin-1');
+    await switchDemoRole(page, 'usr-admin');
 
     await page.goto('/admin');
-    await expect(page.locator('main')).toBeVisible();
-    const adminText = await page.locator('main').innerText();
-    expect(adminText).toMatch(/MOCK|DEMO|Beta|NESTRA Pro|Chưa kết nối/i);
+    await waitForRouteReady(page, { testId: 'admin-readiness-center', minMainTextLength: 80 });
+
+    await expect(page.getByTestId('status-nestra-pro')).toHaveAttribute('data-status', 'MOCK');
+    await expect(page.getByTestId('status-commercial-mode')).toHaveAttribute('data-status', 'DISABLED');
+    await expect(page.getByTestId('status-payment-mode')).toHaveAttribute('data-status', 'DISABLED');
+    await expect(page.getByTestId('status-data-mode')).toHaveAttribute('data-status', 'DEMO_LOCAL');
+    await expect(page.getByTestId('status-seo-indexing')).toHaveAttribute('data-status', 'DISABLED');
+
+    const adminText = await page.getByTestId('admin-readiness-center').innerText();
     expect(adminText).not.toMatch(/COMMERCIAL_MODE:\s*ENABLED/i);
     expect(errors).toEqual([]);
   });
@@ -86,6 +94,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     await resetBrowserStorage(page);
 
     await page.goto('/');
+    await waitForRouteReady(page);
     const keyA = 'nestra:mutjournal:v1:usr-seeker-1:ws-personal';
     const keyB = 'nestra:mutjournal:v1:usr-owner-1:ws-owner';
     await page.evaluate(
@@ -111,6 +120,7 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
 
     // Reload to verify real browser storage durability and actor isolation
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForRouteReady(page);
     const result = await page.evaluate(
       ({ kA, kB }) => {
         const rawA = window.localStorage.getItem(kA) || '';
@@ -135,51 +145,62 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)'
     expect(errors).toEqual([]);
   });
 
-  test('FLOW N [UI_CHECK]: Rental cost comparison and group split routes render currency controls cleanly', async ({ page }) => {
+  test('FLOW N [@BUSINESS]: Rental cost comparison modal and group split VND recalculation stay exact', async ({ page }) => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
 
-    await page.goto('/so-sanh');
-    await expect(page.locator('main')).toBeVisible();
-    const compareText = await page.locator('main').innerText();
-    expect(compareText).toMatch(/So sánh|Chi phí|đ|VND|Compare/i);
+    // Select 2 real listings for comparison, then inspect CompareModal on /so-sanh
+    const compareButtons = page.getByRole('button', { name: /Thêm vào so sánh|Add to compare/i });
+    await expect(compareButtons.first()).toBeVisible();
+    await compareButtons.nth(0).click();
+    await compareButtons.nth(1).click();
 
+    await page.goto('/so-sanh');
+    await waitForRouteReady(page);
+    await expect(page.locator('#compare-modal-title')).toBeVisible();
+    await expect(page.getByRole('dialog')).toContainText(/đ|VND/i);
+
+    // Visit Group Rental Cost Splitter and verify live exact VND recalculation
     await page.goto('/nhom-tim-nha');
-    await expect(page.locator('main')).toBeVisible();
-    const groupText = await page.locator('main').innerText();
-    expect(groupText).toMatch(/Nhóm|Ở ghép|Chia|thành viên|Group/i);
-    expect(await page.locator('main button').count()).toBeGreaterThan(0);
+    await waitForRouteReady(page, { testId: 'group-cost-splitter', minMainTextLength: 80 });
+
+    const totalEl = page.getByTestId('group-split-total');
+    const rentInput = page.getByTestId('group-split-rent');
+    const beforeTotal = Number(await totalEl.getAttribute('data-amount'));
+    expect(beforeTotal).toBeGreaterThan(0);
+
+    await rentInput.fill(String(Number(await rentInput.inputValue()) + 1_000_000));
+    const afterTotal = Number(await totalEl.getAttribute('data-amount'));
+    expect(afterTotal).toBe(beforeTotal + 1_000_000);
+
+    await page.getByTestId('group-split-parking-toggle').click();
+    await expect(page.getByTestId('group-split-exact')).toHaveAttribute('data-exact', 'true');
     expect(errors).toEqual([]);
   });
 
   test('FLOW O [SMOKE_TEST]: Mobile 390x844 rental journey stays navigable across reload with zero horizontal overflow', async ({ page }) => {
     const errors = attachConsoleErrorGuard(page);
-    await page.setViewportSize({ width: 390, height: 844 });
+    const vp = { width: 390, height: 844, name: 'iphone-14' };
+    await page.setViewportSize({ width: vp.width, height: vp.height });
     await resetBrowserStorage(page);
 
     await page.goto('/hanh-trinh-thue');
-    await expect(page.getByRole('heading', { name: /Hành trình thuê nhà|My Rental Journey/i })).toBeVisible();
+    await waitForRouteReady(page, { heading: /Hành trình thuê nhà|My Rental Journey/i });
 
-    const overflowBefore = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 4
-    );
-    expect(overflowBefore).toBe(false);
+    const beforeDiag = await collectOverflowDiagnostics(page, '/hanh-trinh-thue', vp);
+    expect(beforeDiag.hasOverflow, `Overflow offenders: ${JSON.stringify(beforeDiag.offenders)}`).toBe(false);
 
     // Reload preserves route without crash or horizontal overflow
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Hành trình thuê nhà|My Rental Journey/i })).toBeVisible();
-    const overflowAfter = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 4
-    );
-    expect(overflowAfter).toBe(false);
+    await waitForRouteReady(page, { heading: /Hành trình thuê nhà|My Rental Journey/i });
+    const afterDiag = await collectOverflowDiagnostics(page, '/hanh-trinh-thue#reload', vp);
+    expect(afterDiag.hasOverflow, `Overflow offenders: ${JSON.stringify(afterDiag.offenders)}`).toBe(false);
 
     // Verify search route also fits 390x844 viewport cleanly
     await page.goto('/tim-kiem');
-    await expect(page.locator('main')).toBeVisible();
-    const searchOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 4
-    );
-    expect(searchOverflow).toBe(false);
+    await waitForRouteReady(page);
+    const searchDiag = await collectOverflowDiagnostics(page, '/tim-kiem', vp);
+    expect(searchDiag.hasOverflow, `Overflow offenders: ${JSON.stringify(searchDiag.offenders)}`).toBe(false);
     expect(errors).toEqual([]);
   });
 });

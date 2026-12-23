@@ -68,7 +68,7 @@ export default function OwnerPortalPage({
   ];
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] pb-16">
+    <div className="min-h-screen bg-[#F5F7FA] pb-16" data-testid="owner-portal">
       <div className="bg-[#102A43] text-white">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-7 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>

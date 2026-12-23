@@ -1,0 +1,30 @@
+{
+  "version": "3.1.0-beta.1",
+  "appEnv": "BETA",
+  "dataMode": "DEMO_LOCAL",
+  "authMode": "DEMO",
+  "commercialMode": "DISABLED",
+  "commercialEnabled": false,
+  "paymentMode": "DISABLED",
+  "realPaymentEnabled": false,
+  "allowIndexing": false,
+  "mapProvider": "OPENFREEMAP",
+  "requiredNodeEngine": "22.x",
+  "requiredPackageManagerPrefix": "bun@",
+  "domains": {
+    "official": "https://nestra.asia",
+    "fallback": "https://nestra-jet-eight.vercel.app"
+  },
+  "nestraPro": {
+    "mode": "MOCK",
+    "iotMode": "DISABLED",
+    "cameraMode": "DISABLED",
+    "forbidBiometrics": true,
+    "forbidFingerprintTemplates": true,
+    "forbidSmartLockCredentials": true,
+    "forbidPrivateCameraAccess": true,
+    "forbidAutoLockOnDebt": true,
+    "neverDenyPhysicalAccessOnDebt": true
+  },
+  "responsiveWidths": [320, 360, 375, 390, 414, 768, 1024, 1280, 1366, 1440, 1920]
+}

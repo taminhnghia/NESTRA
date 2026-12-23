@@ -35,6 +35,7 @@ const STATIC_ROUTES = [
 const VIEWPORTS = [
   { width: 320, height: 568, name: 'phone-320' },
   { width: 360, height: 800, name: 'android-small' },
+  { width: 375, height: 812, name: 'iphone-375' },
   { width: 390, height: 844, name: 'iphone-14' },
   { width: 414, height: 896, name: 'iphone-plus' },
   { width: 768, height: 1024, name: 'tablet-portrait' },

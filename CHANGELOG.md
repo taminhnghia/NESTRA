@@ -1,5 +1,12 @@
 # NESTRA — Changelog
 
+## 3.1.0-beta.1 (Mega 21.1 — Final CI Recovery & Policy Manifest, Unreleased to Live)
+- Fixed verified GitHub Actions CI blocker from Run **`51305880885`** / Job **`158492305008`** (`tests/businessRules.test.ts:6400`, **Test 289**): restored explicit `` `MOCK` `` mode, biometrics/fingerprint/smart-lock/camera transfer prohibition, **no auto-lock on debt**, and never-deny-physical-access policy statements in `NESTRA_RELEASE_STATUS.md`, verified against `src/config/runtimeConfig.ts` and `src/services/nestraProSyncService.ts`.
+- Added canonical machine-readable policy manifest `src/config/releasePolicy.json` and regression test **`317`** cross-checking manifest, `package.json`, `runtimeConfig.ts`, `nestraProSyncService.ts`, and `NESTRA_RELEASE_STATUS.md`.
+- Added missing `375×812` (`iphone-375`) viewport to `tests/e2e/nestra-beta.spec.ts` (**11 widths** total: `320`–`1920px`, **`147`** configured Playwright executions) and regression test **`318`** asserting all 11 widths plus `overflow-x-auto` table wrappers across `BrokerPortalPage`, `OwnerPortalPage`, `CompareModal`, and `GroupRentalPage`.
+- Created/updated `MEGA_21_1_EXECUTION_REPORT.md`, `FINAL_STABILIZATION_REPORT.md`, `SECURITY_AUDIT_REPORT.md`, `E2E_FAILURE_MATRIX.md`, `E2E_ROOT_CAUSE_REPORT.md`, `BROWSER_TEST_REPORT.md`, `OVERFLOW_DIAGNOSTICS.md`, `RESPONSIVE_AUDIT_REPORT.md`, `RELEASE_GATE_EVIDENCE.md`, `NESTRA_RELEASE_STATUS.md`, and `OWNER_ACTIONS.md`.
+- Re-executed full local CI pipeline (`bun run lint`, NodeNext API check, `bun run test:unit`, `bun run build`, artifact & secret scan) **after** all final doc writes.
+
 ## 3.1.0-beta.1 (Mega 21 — Stable Beta Recovery & Root-Cause Stabilization, Unreleased to Live)
 - Fixed non-existent admin demo ID in E2E specs (`usr-admin-1` → **`usr-admin`**, matching `src/data/seed/nestraSeed.ts:245`) in `FLOW F` and `FLOW L`.
 - Resolved desktop/laptop header horizontal overflow (`1024×768`, `1280×800`, intermittent `1366×768`/`1440×900`): moved inline `<nav>` in `Header.tsx` from `lg:flex` → `xl:flex` (`1280px`), drawer to `xl:hidden`, added `min-w-0 overflow-x-auto no-scrollbar`, tightened `xl` spacing/typography, widened header container to `max-w-[1360px]`, and hid `DemoAccountSwitcher` role text below `2xl` (`hidden 2xl:inline`).

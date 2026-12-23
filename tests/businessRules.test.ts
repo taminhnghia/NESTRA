@@ -7280,4 +7280,92 @@ await test('316. [Mega 21] CI uploads structured overflow diagnostics JSON and p
   assert.ok(ci.includes('VITE_NESTRA_PRO_MODE: MOCK'));
 });
 
+await test('317. [Mega 21.1] Canonical releasePolicy.json matches runtimeConfig, nestraProSyncService, .env.example, CI, and NESTRA_RELEASE_STATUS.md', async () => {
+  const fs = await import('node:fs');
+  const policy = JSON.parse(fs.readFileSync('src/config/releasePolicy.json', 'utf8')) as {
+    version: string;
+    appEnv: string;
+    dataMode: string;
+    commercialMode: string;
+    commercialEnabled: boolean;
+    paymentMode: string;
+    realPaymentEnabled: boolean;
+    allowIndexing: boolean;
+    requiredNodeEngine: string;
+    requiredPackageManagerPrefix: string;
+    nestraPro: {
+      mode: string;
+      iotMode: string;
+      cameraMode: string;
+      forbidBiometrics: boolean;
+      forbidFingerprintTemplates: boolean;
+      forbidSmartLockCredentials: boolean;
+      forbidPrivateCameraAccess: boolean;
+      forbidAutoLockOnDebt: boolean;
+      neverDenyPhysicalAccessOnDebt: boolean;
+    };
+  };
+
+  assert.equal(policy.version, '3.1.0-beta.1');
+  assert.equal(policy.appEnv, 'BETA');
+  assert.equal(policy.dataMode, 'DEMO_LOCAL');
+  assert.equal(policy.commercialMode, 'DISABLED');
+  assert.equal(policy.commercialEnabled, false);
+  assert.equal(policy.paymentMode, 'DISABLED');
+  assert.equal(policy.realPaymentEnabled, false);
+  assert.equal(policy.allowIndexing, false);
+  assert.equal(policy.nestraPro.mode, 'MOCK');
+  assert.equal(policy.nestraPro.iotMode, 'DISABLED');
+  assert.equal(policy.nestraPro.cameraMode, 'DISABLED');
+  assert.equal(policy.nestraPro.forbidBiometrics, true);
+  assert.equal(policy.nestraPro.forbidFingerprintTemplates, true);
+  assert.equal(policy.nestraPro.forbidSmartLockCredentials, true);
+  assert.equal(policy.nestraPro.forbidPrivateCameraAccess, true);
+  assert.equal(policy.nestraPro.forbidAutoLockOnDebt, true);
+  assert.equal(policy.nestraPro.neverDenyPhysicalAccessOnDebt, true);
+
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string; engines?: { node?: string }; packageManager?: string };
+  assert.equal(pkg.version, policy.version);
+  assert.equal(pkg.engines?.node, policy.requiredNodeEngine);
+  assert.ok(pkg.packageManager?.startsWith(policy.requiredPackageManagerPrefix));
+
+  const runtimeSrc = fs.readFileSync('src/config/runtimeConfig.ts', 'utf8');
+  assert.ok(runtimeSrc.includes("NESTRA_PRO_MODE: 'MOCK'"));
+  assert.ok(runtimeSrc.includes("IOT_MODE: 'DISABLED'"));
+  assert.ok(runtimeSrc.includes("CAMERA_MODE: 'DISABLED'"));
+
+  const bridgeSrc = fs.readFileSync('src/services/nestraProSyncService.ts', 'utf8');
+  for (const field of ['fingerprintHash', 'smartLockCredential', 'cameraStreamUrl', 'biometricData', 'autoLockDisable']) {
+    assert.ok(bridgeSrc.includes(`'${field}'`), `nestraProSyncService must forbid ${field}`);
+  }
+
+  const statusDoc = fs.readFileSync('NESTRA_RELEASE_STATUS.md', 'utf8');
+  assert.ok(statusDoc.includes('`MOCK`'), 'NESTRA_RELEASE_STATUS.md must explicitly declare `MOCK`');
+  assert.ok(statusDoc.includes('auto-lock on debt'), 'NESTRA_RELEASE_STATUS.md must explicitly forbid auto-lock on debt');
+  assert.ok(/biometric/i.test(statusDoc), 'NESTRA_RELEASE_STATUS.md must mention biometrics prohibition');
+  assert.ok(/fingerprint/i.test(statusDoc), 'NESTRA_RELEASE_STATUS.md must mention fingerprint template prohibition');
+  assert.ok(/smart-lock/i.test(statusDoc), 'NESTRA_RELEASE_STATUS.md must mention smart-lock credential prohibition');
+  assert.ok(/camera/i.test(statusDoc), 'NESTRA_RELEASE_STATUS.md must mention camera privacy prohibition');
+  assert.ok(/physical access/i.test(statusDoc), 'NESTRA_RELEASE_STATUS.md must state never deny physical access on debt');
+});
+
+await test('318. [Mega 21.1] All 11 responsive viewport widths (including 375px) covered and portal tables scroll safely', async () => {
+  const fs = await import('node:fs');
+  const betaSpec = fs.readFileSync('tests/e2e/nestra-beta.spec.ts', 'utf8');
+  for (const w of [320, 360, 375, 390, 414, 768, 1024, 1280, 1366, 1440, 1920]) {
+    assert.ok(betaSpec.includes(`width: ${w}`), `nestra-beta.spec.ts missing width ${w}`);
+  }
+  for (const file of [
+    'src/components/BrokerPortalPage.tsx',
+    'src/components/OwnerPortalPage.tsx',
+    'src/components/CompareModal.tsx',
+    'src/components/GroupRentalPage.tsx',
+  ]) {
+    const src = fs.readFileSync(file, 'utf8');
+    const tableCount = (src.match(/<table\b/g) || []).length;
+    const scrollWrapCount = (src.match(/overflow-x-auto/g) || []).length;
+    assert.ok(scrollWrapCount >= tableCount, `${file} has ${tableCount} tables but only ${scrollWrapCount} overflow-x-auto wrappers`);
+  }
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

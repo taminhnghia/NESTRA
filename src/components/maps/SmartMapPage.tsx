@@ -226,10 +226,13 @@ export default function SmartMapPage({
     [searchResult.completeItems, selectedId]
   );
 
+  const hasDistanceFilter = Boolean(filter.landmarkId || filter.radiusKm || filter.latitude !== undefined);
   const mapOverlayNotice =
     mapStatus.state === 'PROVIDER_ERROR' || mapStatus.state === 'OFFLINE'
       ? tr('Bạn vẫn có thể tìm kiếm nơi ở.', 'You can still search homes.')
-      : tr('Vị trí gần đúng · Khoảng cách đường chim bay', 'Approximate location · Straight-line distance');
+      : hasDistanceFilter
+      ? tr('Vị trí gần đúng · Khoảng cách đường chim bay', 'Approximate location · Straight-line distance')
+      : tr('Vị trí gần đúng trên bản đồ', 'Approximate location on map');
 
   return (
     <div className={`bg-[#F7F6F2] flex flex-col ${fullscreen ? 'fixed inset-0 z-50' : 'min-h-[calc(100vh-4rem)]'}`}>

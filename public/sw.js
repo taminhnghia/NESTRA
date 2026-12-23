@@ -31,6 +31,7 @@ function isCacheableResponse(response, destination) {
 
   const cc = (response.headers.get('cache-control') || '').toLowerCase();
   if (cc.includes('no-store') || cc.includes('private')) return false;
+  if (response.headers.has('set-cookie')) return false;
 
   const ct = (response.headers.get('content-type') || '').toLowerCase();
   if (destination === 'document') {
@@ -95,6 +96,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
+  if (request.headers.has('authorization')) return;
 
   // Navigation requests: network-first; only cache canonical '/' or '/index.html' HTML shell
   if (request.mode === 'navigate') {

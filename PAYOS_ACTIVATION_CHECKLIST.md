@@ -1,20 +1,17 @@
-# NESTRA — payOS Activation Checklist (Mega 17)
+# NESTRA — payOS Activation Checklist (Mega 18)
 
-Current Status: **`DISABLED`** (`paymentReadinessStatus`: `DISABLED` when flags are off; `CONFIG_PRESENT` never implies `CONNECTED` or `LIVE_APPROVED`).
+Current Mode: **`DISABLED`** (`automatedTestingMode: "MOCK"`, `providerSandboxGuaranteed: false`, `liveLinkCreationAllowed: false`).
 
-## Readiness Stages
-1. `DISABLED` — Default safe state (`PAYMENT_MODE=DISABLED`, `REAL_PAYMENT_ENABLED=false`, `COMMERCIAL_ENABLED=false`).
-2. `NOT_CONFIGURED` — Enabled requested, but credentials missing or `APP_BASE_URL` is not an approved HTTPS origin.
-3. `CONFIG_PRESENT` — All required env vars exist and `APP_BASE_URL` is approved (`https://nestra.asia` or `https://nestra-jet-eight.vercel.app`).
-4. `WEBHOOK_VERIFIED` — Real signed payOS webhook registration test returned HTTP `200 SAMPLE_VERIFIED` on deployed endpoint.
-5. `TRANSACTION_TESTED` — Controlled low-value test transaction verified end-to-end (create → pay → webhook → DB reconciliation → status).
-6. `LIVE_APPROVED` — Owner legal/pricing/operations sign-off completed.
+## Isolated Payment Modes
+- `DISABLED` (default): blocks link creation; webhook reconciliation remains available for historical orders when `PAYOS_CHECKSUM_KEY` is configured.
+- `MOCK`: local automated test mode only — never initiates outbound payOS calls.
+- `SANDBOX`: conservative non-live mode — never assumed to prevent real fund movement; cannot create live payment links.
+- `LIVE`: requires `REAL_PAYMENT_ENABLED=true`, `COMMERCIAL_ENABLED=true`, approved HTTPS `APP_BASE_URL`, complete env vars, AND all **6 non-stale evidence stages** verified.
 
-## Pre-Activation Gates (All Required)
-- [ ] `GET https://nestra.asia/api/health` returns `200 OK`.
-- [ ] `GET https://nestra.asia/api/payment/health` returns `200 OK` JSON with `missingVars: []` and `appBaseUrlApproved: true`.
-- [ ] Migration `014_payment_security_p0.sql` executed on live Supabase.
-- [ ] `https://nestra.asia/api/payment/webhook` registered on payOS Dashboard (`WEBHOOK_VERIFIED`).
-- [ ] Third-party rent/deposit/utility collection remains disabled (`THIRD_PARTY_FUNDS_DEFERRED`).
-- [ ] Controlled test transaction & reconciliation verified (`TRANSACTION_TESTED`).
-- [ ] Explicit owner sign-off to change `PAYMENT_MODE`, `REAL_PAYMENT_ENABLED`, and `COMMERCIAL_ENABLED`.
+## 6 Evidence-Based Readiness Stages (Auto-Invalidated on Env/Webhook Drift)
+- [ ] `CONFIG_PRESENT` — `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`, and approved HTTPS `APP_BASE_URL` present.
+- [ ] `PROVIDER_AUTH_VERIFIED` — `PAYOS_AUTH_VERIFIED_AT` recorded after provider API check.
+- [ ] `WEBHOOK_REGISTRATION_VERIFIED` — `PAYOS_WEBHOOK_VERIFIED_AT` recorded after real signed sample returns `200 SAMPLE_VERIFIED`.
+- [ ] `RECONCILIATION_VERIFIED` — `PAYOS_RECONCILIATION_VERIFIED_AT` recorded after migration `015` atomic RPC check.
+- [ ] `CONTROLLED_TRANSACTION_VERIFIED` — `PAYOS_CONTROLLED_TX_VERIFIED_AT` recorded after owner-authorized low-value test transaction.
+- [ ] `OWNER_ACTIVATION_APPROVED` — `PAYOS_ACTIVATION_APPROVED_AT` + `PAYOS_ACTIVATION_APPROVAL_REF` recorded after formal sign-off.

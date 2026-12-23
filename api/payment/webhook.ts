@@ -8,6 +8,7 @@ import {
   buildWebhookEventKey,
   isPayosSampleWebhookPayload,
   sanitizeWebhookPayloadForAudit,
+  validateVerifiedWebhookData,
   validateWebhookRpcResult,
   verifyPayosWebhookSignature,
 } from '../_lib/payosWebhook.js';
@@ -160,20 +161,40 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       return;
     }
 
-    if (!Number.isInteger(orderCode) || orderCode <= 0) {
+    // 7. Validate required signed transaction fields using shared validator (never derive data.code from unsigned envelope)
+    const validatedData = validateVerifiedWebhookData(data, payload);
+    if (!validatedData.ok) {
+      logSafeServerEvent('warn', 'WEBHOOK_INVALID_SIGNED_FIELDS', requestId, {
+        orderCode: Number.isFinite(orderCode) ? orderCode : null,
+      });
       res.status(400).json({
         ok: false,
         status: 'MALFORMED_PAYLOAD',
         requestId,
-        message: 'Invalid orderCode in verified webhook payload.',
+        message: validatedData.reason,
       });
       return;
     }
 
-    // 7. Lazily initialize Supabase ONLY for real verified business events
+    const fields = validatedData.fields;
+    if (!fields.signedDataCode) {
+      logSafeServerEvent('warn', 'WEBHOOK_MISSING_SIGNED_DATA_CODE', requestId, {
+        orderCode: fields.orderCode,
+      });
+      res.status(422).json({
+        ok: false,
+        status: 'REJECTED_STATUS',
+        verificationRequired: true,
+        requestId,
+        message: 'Missing signed transaction status (data.code); authoritative provider verification required.',
+      });
+      return;
+    }
+
+    // Lazily initialize Supabase ONLY for real verified business events
     const supabase = await createServerSupabaseClientAsync();
     if (!supabase) {
-      logSafeServerEvent('error', 'WEBHOOK_SUPABASE_UNAVAILABLE', requestId, { orderCode });
+      logSafeServerEvent('error', 'WEBHOOK_SUPABASE_UNAVAILABLE', requestId, { orderCode: fields.orderCode });
       res.status(503).json({
         ok: false,
         code: 'SUPABASE_NOT_CONFIGURED',
@@ -183,55 +204,27 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       return;
     }
 
-    const reference = typeof data.reference === 'string' ? data.reference.trim() : '';
-    const paymentLinkId = typeof data.paymentLinkId === 'string' ? data.paymentLinkId.trim() : '';
-    const currency = typeof data.currency === 'string' ? data.currency.trim().toUpperCase() : '';
-    const envelopeCode = typeof payload.code === 'string' ? payload.code.trim() : '';
-    const hasExplicitDataCode = data.code !== undefined && data.code !== null;
-    const dataCode = hasExplicitDataCode
-      ? typeof data.code === 'string'
-        ? data.code.trim()
-        : 'INVALID'
-      : '';
-    const explicitSuccess = typeof payload.success === 'boolean' ? payload.success : null;
-
-    const receivedAmount = data.amount === undefined || data.amount === null ? null : Number(data.amount);
-    const validIntegerAmount =
-      receivedAmount !== null && Number.isInteger(receivedAmount) ? receivedAmount : null;
-
-    // Require explicit signed envelope status/currency/identifier fields — never default missing code/success to '00'/true
-    if (!envelopeCode || explicitSuccess === null || !currency || (!reference && !paymentLinkId)) {
-      logSafeServerEvent('warn', 'WEBHOOK_MISSING_SIGNED_FIELDS', requestId, { orderCode });
-      res.status(400).json({
-        ok: false,
-        status: 'MALFORMED_PAYLOAD',
-        requestId,
-        message: 'Verified webhook payload is missing required transaction fields.',
-      });
-      return;
-    }
-
-    const eventKey = buildWebhookEventKey(orderCode, reference || paymentLinkId, signature);
+    const eventKey = buildWebhookEventKey(fields.orderCode, fields.identifier, signature);
 
     // 8. Process verified payment event atomically via PostgreSQL RPC
     const { data: rpcResult, error: rpcErr } = await supabase.rpc('nestra_process_payos_webhook', {
       p_event_key: eventKey,
-      p_order_code: orderCode,
-      p_reference: reference || paymentLinkId || null,
-      p_received_amount_vnd: validIntegerAmount,
-      p_currency: currency,
-      p_envelope_code: envelopeCode,
-      p_data_code: dataCode || (envelopeCode === '00' && explicitSuccess ? '00' : 'MISSING'),
-      p_success: explicitSuccess,
+      p_order_code: fields.orderCode,
+      p_reference: fields.identifier,
+      p_received_amount_vnd: fields.amountVnd,
+      p_currency: fields.currency,
+      p_envelope_code: fields.unsignedEnvelopeCode || '',
+      p_data_code: fields.signedDataCode,
+      p_success: fields.unsignedSuccess,
       p_minimized_payload: {
         ...minimizedPayload,
-        envelopeCode,
-        success: explicitSuccess,
+        unsignedEnvelopeCode: fields.unsignedEnvelopeCode,
+        unsignedSuccess: fields.unsignedSuccess,
       },
     });
 
     if (rpcErr) {
-      logSafeServerEvent('error', 'WEBHOOK_DB_ERROR', requestId, { orderCode });
+      logSafeServerEvent('error', 'WEBHOOK_DB_ERROR', requestId, { orderCode: fields.orderCode });
       res.status(500).json({
         ok: false,
         status: 'DATABASE_ERROR',
@@ -243,7 +236,7 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
 
     const validatedRpc = validateWebhookRpcResult(rpcResult);
     if (!validatedRpc.ok) {
-      logSafeServerEvent('error', 'WEBHOOK_MALFORMED_RPC_RESPONSE', requestId, { orderCode });
+      logSafeServerEvent('error', 'WEBHOOK_MALFORMED_RPC_RESPONSE', requestId, { orderCode: fields.orderCode });
       res.status(500).json({
         ok: false,
         status: 'DATABASE_ERROR',

@@ -52,9 +52,6 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       serverSupabaseStatus: supabaseEnv.configured ? 'CONFIG_PRESENT' : 'NOT_CONFIGURED',
       serverSupabaseMissingVars: supabaseEnv.missingVars,
       ...paymentHealth,
-      webhookVerified: false,
-      paymentTested: false,
-      paymentActivated: paymentHealth.paymentReadinessStatus === 'LIVE_APPROVED',
     });
   } catch (err) {
     const category = classifySafeErrorCategory(err);

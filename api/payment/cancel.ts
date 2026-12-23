@@ -5,6 +5,7 @@ import {
   logSafeServerEvent,
 } from '../_lib/paymentLogger.js';
 import { createPayosSdkClientAsync } from '../_lib/payosClient.js';
+import { parseStrictPositiveSafeInt } from '../_lib/payosWebhook.js';
 import {
   createServerSupabaseClientAsync,
   verifySupabaseBearerToken,
@@ -54,10 +55,10 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       return;
     }
 
-    const orderCode = Number(req.body?.orderCode);
+    const orderCode = parseStrictPositiveSafeInt(req.body?.orderCode);
     const reason =
       typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 200) : 'User requested cancel';
-    if (!Number.isInteger(orderCode) || orderCode <= 0) {
+    if (orderCode === null) {
       res.status(400).json({ error: 'orderCode không hợp lệ.', requestId });
       return;
     }

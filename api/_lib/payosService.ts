@@ -18,17 +18,28 @@ export {
 } from './paymentCatalog.js';
 
 export {
+  ALLOWED_PAYMENT_MODES,
+  APPROVED_APP_BASE_ORIGINS,
+  evaluatePaymentReadinessEvidence,
   getPayosEnvConfig,
   getServerPaymentHealthSnapshot,
+  isApprovedAppBaseUrl,
+  type AllowedPaymentMode,
+  type PaymentReadinessStatus,
   type PayosEnvConfig,
+  type ReadinessEvidenceRecord,
 } from './paymentEnv.js';
 
 export {
+  PAYOS_SAMPLE_ORDER_CODE,
   buildWebhookEventKey,
   computePayosWebhookSignature,
   evaluatePayosWebhookEvent,
   isPayosSampleWebhookPayload,
+  parseStrictPositiveSafeInt,
   sanitizeWebhookPayloadForAudit,
+  validateVerifiedWebhookData,
+  validateWebhookRpcResult,
   verifyPayosWebhookSignature,
   type PaymentOrderRecord,
   type WebhookProcessResult,

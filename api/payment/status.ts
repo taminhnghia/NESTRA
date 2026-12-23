@@ -1,5 +1,6 @@
 import { resolveReturnUrlDisplayStatus } from '../_lib/paymentCatalog.js';
 import { getPayosEnvConfig } from '../_lib/paymentEnv.js';
+import { parseStrictPositiveSafeInt } from '../_lib/payosWebhook.js';
 import {
   classifySafeErrorCategory,
   createRequestId,
@@ -56,8 +57,8 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     }
 
     const rawCode = req.query?.orderCode;
-    const orderCode = Number(Array.isArray(rawCode) ? rawCode[0] : rawCode);
-    if (!Number.isInteger(orderCode) || orderCode <= 0) {
+    const orderCode = parseStrictPositiveSafeInt(Array.isArray(rawCode) ? rawCode[0] : rawCode);
+    if (orderCode === null) {
       res.status(400).json({ error: 'orderCode không hợp lệ.', requestId });
       return;
     }

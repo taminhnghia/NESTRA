@@ -4,7 +4,7 @@ import {
   isDeferredThirdPartyRentalSku,
   resolveAuthoritativeAmount,
 } from '../_lib/paymentCatalog.js';
-import { getPayosEnvConfig } from '../_lib/paymentEnv.js';
+import { getPayosEnvConfig, getServerPaymentHealthSnapshot } from '../_lib/paymentEnv.js';
 import {
   classifySafeErrorCategory,
   createRequestId,
@@ -45,9 +45,9 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     }
 
     const cfg = getPayosEnvConfig();
-    if (!cfg.enabled) {
+    if (!cfg.enabled || cfg.paymentMode !== 'LIVE') {
       res.status(503).json({
-        error: 'Thanh toán thực hiện đang TẮT (PAYMENT_MODE=DISABLED / COMMERCIAL_MODE=DISABLED).',
+        error: 'Thanh toán thực hiện đang TẮT hoặc ở chế độ cô lập (DISABLED / MOCK / chưa duyệt LIVE).',
         code: 'PAYMENT_DISABLED',
         requestId,
       });
@@ -59,6 +59,15 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
           ? 'Cổng thanh toán payOS chưa đủ cấu hình biến môi trường server.'
           : 'APP_BASE_URL chưa thuộc danh sách origin HTTPS được phê duyệt.',
         code: 'PAYMENT_NOT_CONFIGURED',
+        requestId,
+      });
+      return;
+    }
+    const readiness = getServerPaymentHealthSnapshot();
+    if (!readiness.paymentModeIsolation.liveLinkCreationAllowed) {
+      res.status(503).json({
+        error: 'Thanh toán LIVE chưa có đầy đủ bằng chứng xác minh (webhook, đối soát, giao dịch thử, phê duyệt).',
+        code: 'PAYMENT_EVIDENCE_INCOMPLETE',
         requestId,
       });
       return;

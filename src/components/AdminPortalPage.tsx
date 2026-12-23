@@ -111,6 +111,15 @@ export function AdminPortalPage() {
     payosConfigStatus: string;
     paymentActivationStatus: string;
     paymentReadinessStatus?: string;
+    paymentMode?: string;
+    reconciliationVerified?: boolean;
+    readinessEvidence?: Array<{
+      stage: string;
+      verified: boolean;
+      stale: boolean;
+      verifiedAt: string | null;
+      reason?: string;
+    }>;
     webhookEndpoint: string;
     webhookVerified: boolean;
     paymentTested: boolean;
@@ -391,6 +400,27 @@ export function AdminPortalPage() {
                   <div className="text-[11px] font-mono text-[#475569] break-all">
                     Webhook URL: {payosHealth.webhookEndpoint}
                   </div>
+                  {payosHealth.readinessEvidence && payosHealth.readinessEvidence.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 text-[10px] font-mono">
+                      {payosHealth.readinessEvidence.map((ev) => (
+                        <div
+                          key={ev.stage}
+                          className={`rounded border px-2 py-1 flex items-center justify-between gap-2 ${
+                            ev.verified
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : ev.stale
+                              ? 'bg-amber-50 border-amber-200 text-amber-800'
+                              : 'bg-white border-[#E2E8F0] text-[#64748B]'
+                          }`}
+                        >
+                          <span className="truncate">{ev.stage}</span>
+                          <span className="font-semibold shrink-0">
+                            {ev.verified ? 'VERIFIED' : ev.stale ? 'STALE' : 'PENDING'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {payosHealth.missingVars.length > 0 && (
                     <div className="text-amber-800 font-mono">
                       {tr('Biến môi trường server còn thiếu', 'Missing server env vars')}: {payosHealth.missingVars.join(', ')}

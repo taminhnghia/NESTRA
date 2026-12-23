@@ -5998,7 +5998,7 @@ await test('273. [Mega 12 payOS Webhook HMAC] Verifies signatures timing-safely,
   const { computePayosWebhookSignature, evaluatePayosWebhookEvent } = await import('../api/_lib/payosService');
   const checksumKey = 'test-checksum-key-only';
 
-  const realData = { orderCode: 100200300, amount: 299000, currency: 'VND', reference: 'REF-1', description: 'NESTRA PRO LL 1M' };
+  const realData = { orderCode: 100200300, amount: 299000, currency: 'VND', code: '00', reference: 'REF-1', description: 'NESTRA PRO LL 1M' };
   const validSig = computePayosWebhookSignature(realData, checksumKey);
 
   const badSigRes = evaluatePayosWebhookEvent({
@@ -6038,7 +6038,7 @@ await test('274. [Mega 12 payOS Amount & Idempotency] Rejects amount mismatch an
   const { computePayosWebhookSignature, evaluatePayosWebhookEvent } = await import('../api/_lib/payosService');
   const checksumKey = 'test-checksum-key-only';
 
-  const tampered = { orderCode: 100200301, amount: 1000, currency: 'VND', reference: 'REF-LOW' };
+  const tampered = { orderCode: 100200301, amount: 1000, currency: 'VND', code: '00', reference: 'REF-LOW' };
   const tamperedRes = evaluatePayosWebhookEvent({
     payload: { code: '00', success: true, data: tampered, signature: computePayosWebhookSignature(tampered, checksumKey) },
     checksumKey,
@@ -6049,7 +6049,7 @@ await test('274. [Mega 12 payOS Amount & Idempotency] Rejects amount mismatch an
   assert.equal(tamperedRes.processingStatus, 'AMOUNT_MISMATCH');
   assert.equal(tamperedRes.reconciliationStatus, 'MISMATCH');
 
-  const valid = { orderCode: 100200302, amount: 299000, currency: 'VND', reference: 'REF-DUP' };
+  const valid = { orderCode: 100200302, amount: 299000, currency: 'VND', code: '00', reference: 'REF-DUP' };
   const dupRes = evaluatePayosWebhookEvent({
     payload: { code: '00', success: true, data: valid, signature: computePayosWebhookSignature(valid, checksumKey) },
     checksumKey,
@@ -6747,20 +6747,21 @@ await test('300. [Mega 17 Batch 03/23] PAYMENT_MODE allowlist, approved HTTPS AP
   const snap = getServerPaymentHealthSnapshot({
     REAL_PAYMENT_ENABLED: 'true',
     COMMERCIAL_ENABLED: 'true',
-    PAYMENT_MODE: 'TEST',
+    PAYMENT_MODE: 'SANDBOX',
     PAYOS_CLIENT_ID: 'cid',
     PAYOS_API_KEY: 'key',
     PAYOS_CHECKSUM_KEY: 'chk',
     APP_BASE_URL: 'https://nestra.asia',
   });
   assert.equal(snap.paymentReadinessStatus, 'CONFIG_PRESENT');
+  assert.equal(snap.paymentActivated, false);
   assert.notEqual(snap.paymentActivationStatus, 'CONNECTED');
 
   // Unapproved origin drops readiness to NOT_CONFIGURED and falls back webhook URL to official domain
   const badOriginSnap = getServerPaymentHealthSnapshot({
     REAL_PAYMENT_ENABLED: 'true',
     COMMERCIAL_ENABLED: 'true',
-    PAYMENT_MODE: 'TEST',
+    PAYMENT_MODE: 'SANDBOX',
     PAYOS_CLIENT_ID: 'cid',
     PAYOS_API_KEY: 'key',
     PAYOS_CHECKSUM_KEY: 'chk',
@@ -6782,34 +6783,39 @@ await test('301. [Mega 17 Batch 23] Webhook rejects missing code/success/currenc
   const checksumKey = 'mega17-test-checksum-only';
   const order = { orderCode: 3001, amountVnd: 79000, currency: 'VND' as const, status: 'PENDING' as const, userId: 'u1' };
 
-  const missingCodeData = { orderCode: 3001, amount: 79000, currency: 'VND', reference: 'REF-NOCODE' };
+  // Missing signed data.code MUST NOT be derived from unsigned envelope code='00' / success=true
+  const missingSignedCodeData = { orderCode: 3001, amount: 79000, currency: 'VND', reference: 'REF-NOCODE' };
   const noCodeRes = evaluatePayosWebhookEvent({
-    payload: { success: true, data: missingCodeData, signature: computePayosWebhookSignature(missingCodeData, checksumKey) },
+    payload: { code: '00', success: true, data: missingSignedCodeData, signature: computePayosWebhookSignature(missingSignedCodeData, checksumKey) },
     checksumKey,
     existingOrder: order,
     processedEventKeys: new Set(),
   });
   assert.equal(noCodeRes.httpStatus, 422);
   assert.equal(noCodeRes.processingStatus, 'REJECTED_STATUS');
+  assert.equal(noCodeRes.verificationRequired, true);
 
-  const noSuccessRes = evaluatePayosWebhookEvent({
-    payload: { code: '00', data: missingCodeData, signature: computePayosWebhookSignature(missingCodeData, checksumKey) },
+  // Explicit failed unsigned envelope still rejected conservatively
+  const signedOkData = { orderCode: 3001, amount: 79000, currency: 'VND', code: '00', reference: 'REF-ENVFAIL' };
+  const envFailRes = evaluatePayosWebhookEvent({
+    payload: { code: '01', success: false, data: signedOkData, signature: computePayosWebhookSignature(signedOkData, checksumKey) },
     checksumKey,
     existingOrder: order,
     processedEventKeys: new Set(),
   });
-  assert.equal(noSuccessRes.httpStatus, 422);
-  assert.equal(noSuccessRes.processingStatus, 'REJECTED_STATUS');
+  assert.equal(envFailRes.httpStatus, 422);
+  assert.equal(envFailRes.processingStatus, 'REJECTED_STATUS');
 
-  const missingCurrencyData = { orderCode: 3001, amount: 79000, reference: 'REF-NOCUR' };
+  // Missing currency inside signed data rejected before reconciliation
+  const missingCurrencyData = { orderCode: 3001, amount: 79000, code: '00', reference: 'REF-NOCUR' };
   const noCurrencyRes = evaluatePayosWebhookEvent({
     payload: { code: '00', success: true, data: missingCurrencyData, signature: computePayosWebhookSignature(missingCurrencyData, checksumKey) },
     checksumKey,
     existingOrder: order,
     processedEventKeys: new Set(),
   });
-  assert.equal(noCurrencyRes.httpStatus, 409);
-  assert.equal(noCurrencyRes.processingStatus, 'AMOUNT_MISMATCH');
+  assert.equal(noCurrencyRes.httpStatus, 400);
+  assert.equal(noCurrencyRes.processingStatus, 'REJECTED_STATUS');
 
   assert.equal(validateWebhookRpcResult(null).ok, false);
   assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'UNKNOWN', duplicate: false }).ok, false);
@@ -6819,6 +6825,7 @@ await test('301. [Mega 17 Batch 23] Webhook rejects missing code/success/currenc
 
   const webhookSrc = fs.readFileSync('api/payment/webhook.ts', 'utf8');
   assert.ok(webhookSrc.includes('validateWebhookRpcResult('));
+  assert.ok(webhookSrc.includes('validateVerifiedWebhookData('));
   assert.equal(webhookSrc.includes("payload.code ? String(payload.code) : '00'"), false);
   assert.equal(webhookSrc.includes('payload.success !== false'), false);
 });
@@ -6858,6 +6865,167 @@ await test('303. [Mega 17 Governance & Docs] Release/audit docs exist and beta/c
   const envEx = fs.readFileSync('.env.example', 'utf8');
   assert.ok(envEx.includes('REAL_PAYMENT_ENABLED=false'));
   assert.ok(envEx.includes('COMMERCIAL_ENABLED=false'));
+});
+
+await test('304. [Mega 18 Batch 01/24] Build strips internal prompt artifacts and Service Worker blocks auth/cookie caching', async () => {
+  const fs = await import('node:fs');
+  const viteSrc = fs.readFileSync('vite.config.ts', 'utf8');
+  assert.ok(viteSrc.includes("path.resolve(distDir, 'assets/aistudio')"));
+  assert.ok(viteSrc.includes('fs.rmSync(distPromptArtifacts'));
+  const gitignoreSrc = fs.readFileSync('.gitignore', 'utf8');
+  assert.ok(gitignoreSrc.includes('public/assets/aistudio/'));
+  const swSrc = fs.readFileSync('public/sw.js', 'utf8');
+  assert.ok(swSrc.includes("response.headers.has('set-cookie')"));
+  assert.ok(swSrc.includes("request.headers.has('authorization')"));
+});
+
+await test('305. [Mega 18 Batch 02] Strict safe-int parsing, reserved sample orderCode=123, and wrong paymentLinkId guard', async () => {
+  const {
+    computePayosWebhookSignature,
+    evaluatePayosWebhookEvent,
+    parseStrictPositiveSafeInt,
+    validateVerifiedWebhookData,
+  } = await import('../api/_lib/payosWebhook');
+
+  assert.equal(parseStrictPositiveSafeInt(12345), 12345);
+  assert.equal(parseStrictPositiveSafeInt('12345'), 12345);
+  assert.equal(parseStrictPositiveSafeInt(true), null);
+  assert.equal(parseStrictPositiveSafeInt([12345]), null);
+  assert.equal(parseStrictPositiveSafeInt({ amount: 12345 }), null);
+  assert.equal(parseStrictPositiveSafeInt(12.5), null);
+  assert.equal(parseStrictPositiveSafeInt(0), null);
+  assert.equal(parseStrictPositiveSafeInt(-100), null);
+  assert.equal(parseStrictPositiveSafeInt(' 12345 '), null);
+  assert.equal(parseStrictPositiveSafeInt('1e5'), null);
+
+  assert.equal(validateVerifiedWebhookData({ orderCode: 123, amount: 3000, currency: 'VND', reference: 'REF-1' }).ok, false);
+  const arrayAmt = validateVerifiedWebhookData({ orderCode: 9001, amount: [79000], currency: 'VND', reference: 'REF-1' });
+  assert.equal(arrayAmt.ok, true);
+  if (arrayAmt.ok) assert.equal(arrayAmt.fields.amountVnd, null);
+
+  const checksumKey = 'mega18-link-guard-key';
+  const wrongLinkData = {
+    orderCode: 9002,
+    amount: 79000,
+    currency: 'VND',
+    code: '00',
+    reference: 'REF-WRONG-LINK',
+    paymentLinkId: 'link-evil-999',
+  };
+  const wrongLinkRes = evaluatePayosWebhookEvent({
+    payload: { code: '00', success: true, data: wrongLinkData, signature: computePayosWebhookSignature(wrongLinkData, checksumKey) },
+    checksumKey,
+    existingOrder: {
+      orderCode: 9002,
+      amountVnd: 79000,
+      currency: 'VND',
+      status: 'PENDING',
+      userId: 'u1',
+      paymentLinkId: 'link-real-001',
+    },
+    processedEventKeys: new Set(),
+  });
+  assert.equal(wrongLinkRes.httpStatus, 409);
+  assert.equal(wrongLinkRes.reconciliationStatus, 'MANUAL_REVIEW');
+});
+
+await test('306. [Mega 18 Batch 03] RPC forbids SAMPLE_VERIFIED and contradictory states; audit sanitizer rejects nested objects', async () => {
+  const { sanitizeWebhookPayloadForAudit, validateWebhookRpcResult } = await import('../api/_lib/payosWebhook');
+
+  assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'SAMPLE_VERIFIED', duplicate: false }).ok, false);
+  assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'PROCESSED', duplicate: true }).ok, false);
+  assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'PROCESSED', duplicate: false, nextOrderStatus: 'FAILED' }).ok, false);
+  assert.equal(validateWebhookRpcResult({ httpStatus: 200, processingStatus: 'AMOUNT_MISMATCH', duplicate: false }).ok, false);
+  assert.equal(
+    validateWebhookRpcResult({
+      httpStatus: 200,
+      processingStatus: 'PROCESSED',
+      duplicate: false,
+      reconciliationStatus: 'MATCHED',
+      nextOrderStatus: 'PAID_VERIFIED',
+    }).ok,
+    true
+  );
+
+  const sanitized = sanitizeWebhookPayloadForAudit({
+    orderCode: 55501,
+    amount: [79000],
+    desc: { nestedSecret: 'LEAK' },
+    reference: 'x'.repeat(300),
+    counterAccountNumber: '111222333',
+  });
+  assert.equal(sanitized.orderCode, 55501);
+  assert.equal('amount' in sanitized, false);
+  assert.equal('desc' in sanitized, false);
+  assert.equal('counterAccountNumber' in sanitized, false);
+  assert.equal((sanitized.reference as string).length, 128);
+});
+
+await test('307. [Mega 18 Batch 04/05] Payment mode isolation and 6-stage evidence-based readiness with stale invalidation', async () => {
+  const { getPayosEnvConfig, getServerPaymentHealthSnapshot } = await import('../api/_lib/paymentEnv');
+
+  const mockCfg = getPayosEnvConfig({
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'MOCK',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://nestra.asia',
+  });
+  assert.equal(mockCfg.enabled, false);
+  assert.equal(mockCfg.liveLinkCreationAllowed, false);
+
+  const fullEvidenceEnv: NodeJS.ProcessEnv = {
+    VERCEL_ENV: 'production',
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'LIVE',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://nestra.asia',
+    PAYOS_EVIDENCE_ENV: 'production',
+    PAYOS_EVIDENCE_WEBHOOK_URL: 'https://nestra.asia/api/payment/webhook',
+    PAYOS_AUTH_VERIFIED_AT: '2026-12-22T00:00:00.000Z',
+    PAYOS_WEBHOOK_VERIFIED_AT: '2026-12-22T00:05:00.000Z',
+    PAYOS_RECONCILIATION_VERIFIED_AT: '2026-12-22T00:10:00.000Z',
+    PAYOS_CONTROLLED_TX_VERIFIED_AT: '2026-12-22T00:15:00.000Z',
+    PAYOS_ACTIVATION_APPROVED_AT: '2026-12-22T00:20:00.000Z',
+    PAYOS_ACTIVATION_APPROVAL_REF: 'OWNER-SIGN-001',
+  };
+  const liveSnap = getServerPaymentHealthSnapshot(fullEvidenceEnv);
+  assert.equal(liveSnap.paymentReadinessStatus, 'LIVE_APPROVED');
+  assert.equal(liveSnap.paymentActivated, true);
+  assert.equal(liveSnap.readinessEvidence.length, 6);
+
+  // Changing webhook origin or env must invalidate stale evidence immediately
+  const driftedSnap = getServerPaymentHealthSnapshot({
+    ...fullEvidenceEnv,
+    APP_BASE_URL: 'https://nestra-jet-eight.vercel.app',
+  });
+  assert.equal(driftedSnap.paymentReadinessStatus, 'CONFIG_PRESENT');
+  assert.equal(driftedSnap.paymentActivated, false);
+  assert.equal(driftedSnap.webhookVerified, false);
+  assert.equal(driftedSnap.readinessEvidence.some((e) => e.stale), true);
+});
+
+await test('308. [Mega 18 Batch 06/12/25] SQL 015 strict reconciliation, conditional map disclosure, and OWNER_ACTIONS.md', async () => {
+  const fs = await import('node:fs');
+  const sql015 = fs.readFileSync('supabase/migrations/015_payment_webhook_strict_p0.sql', 'utf8');
+  assert.ok(sql015.includes('p_order_code = 123'));
+  assert.ok(sql015.includes("v_norm_data_code <> '00'"));
+  assert.ok(sql015.includes('p_received_amount_vnd <= 0'));
+  const execSql015 = sql015
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+  assert.equal(/\bDROP\s+TABLE\b/i.test(execSql015), false);
+  assert.equal(/\bTRUNCATE\s+TABLE\b/i.test(execSql015), false);
+
+  const smartMapSrc = fs.readFileSync('src/components/maps/SmartMapPage.tsx', 'utf8');
+  assert.ok(smartMapSrc.includes('hasDistanceFilter'));
+  assert.ok(fs.existsSync('OWNER_ACTIONS.md'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

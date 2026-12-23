@@ -46,6 +46,11 @@ export default defineConfig(() => {
             const rawSw = fs.readFileSync(distSw, 'utf8');
             fs.writeFileSync(distSw, rawSw.replace(/__NESTRA_BUILD_ID__/g, buildMeta.buildId), 'utf8');
           }
+          // Guarantee internal AI Studio prompt attachments are never published in production dist/
+          const distPromptArtifacts = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(distPromptArtifacts)) {
+            fs.rmSync(distPromptArtifacts, {recursive: true, force: true});
+          }
         },
       },
     ],

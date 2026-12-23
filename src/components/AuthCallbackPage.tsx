@@ -61,6 +61,9 @@ export default function AuthCallbackPage({ mode, onNavigate }: AuthCallbackPageP
           const code = url?.searchParams.get('code');
           if (code) {
             const { error: exchangeErr } = await client.auth.exchangeCodeForSession(code);
+            if (typeof window !== 'undefined' && window.history?.replaceState) {
+              window.history.replaceState({}, document.title, window.location.pathname);
+            }
             if (exchangeErr) {
               if (!active) return;
               setStatus('error');

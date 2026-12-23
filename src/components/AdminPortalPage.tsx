@@ -308,14 +308,18 @@ export function AdminPortalPage() {
             { label: tr('Tên miền chính thức', 'Official Domain'), value: 'https://nestra.asia', tone: 'connected' },
             { label: tr('Triển khai dự phòng', 'Fallback Deployment'), value: 'https://nestra-jet-eight.vercel.app', tone: 'demo' },
             { label: tr('Phiên bản & Commit', 'App Version & Commit'), value: `v${runtime.appVersion} (${buildMeta.commitSha})`, tone: 'connected' },
-            { label: tr('Phiên bản SQL Migration', 'SQL Migration Target'), value: '014_payment_security_p0 (PENDING_OWNER_EXECUTION)', tone: 'demo' },
+            { label: tr('Mã triển khai (Build ID)', 'Deployment / Build ID'), value: buildMeta.buildId, tone: 'demo' },
+            { label: tr('Phiên bản SQL Migration', 'SQL Migration Target'), value: '015_payment_webhook_strict_p0 (PENDING_OWNER_EXECUTION)', tone: 'demo' },
             { label: tr('Chế độ dữ liệu', 'Data Mode'), value: runtime.dataMode, tone: runtime.dataMode === 'CONNECTED' ? 'connected' : 'demo' },
-            { label: tr('Xác thực (Auth)', 'Auth Mode'), value: runtime.authMode, tone: runtime.authMode === 'SUPABASE_AUTH' || runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
-            { label: tr('Cơ sở dữ liệu', 'Database'), value: runtime.databaseStatus, tone: runtime.databaseStatus === 'POSTGRESQL_CONFIGURED' ? 'connected' : runtime.databaseStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
+            { label: tr('Xác thực (Auth)', 'Auth Readiness'), value: diagReport ? `${runtime.authMode} · ${diagReport.authStatus}` : runtime.authMode, tone: runtime.authMode === 'SUPABASE_AUTH' || runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
+            { label: tr('Cơ sở dữ liệu', 'Database Readiness'), value: diagReport ? `${runtime.databaseStatus} · ${diagReport.databaseStatus}` : runtime.databaseStatus, tone: runtime.databaseStatus === 'POSTGRESQL_CONFIGURED' ? 'connected' : runtime.databaseStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
             { label: tr('Lưu trữ tệp', 'File Storage'), value: runtime.storageStatus, tone: runtime.storageStatus === 'CLOUD_OBJECT_STORAGE' ? 'connected' : runtime.storageStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },
             { label: tr('Thanh toán (payOS)', 'Payment Readiness'), value: payosHealth?.paymentReadinessStatus || payosHealth?.paymentActivationStatus || 'DISABLED', tone: payosHealth?.paymentReadinessStatus === 'LIVE_APPROVED' ? 'connected' : payosHealth?.paymentReadinessStatus === 'CONFIG_PRESENT' ? 'demo' : 'off' },
             { label: tr('Xác minh Webhook payOS', 'Webhook Verification'), value: payosHealth?.webhookVerified ? 'WEBHOOK_VERIFIED' : 'PENDING_DEPLOYMENT', tone: payosHealth?.webhookVerified ? 'connected' : 'demo' },
-            { label: tr('Thương mại hóa', 'Commercial Status'), value: 'DISABLED', tone: 'off' },
+            { label: tr('Kiểm thử trình duyệt (E2E)', 'Browser E2E Status'), value: 'BLOCKED_IN_SANDBOX_CI_REQUIRED', tone: 'demo' },
+            { label: tr('Thương mại hóa', 'Commercial Flags'), value: 'DISABLED', tone: 'off' },
+            { label: tr('Chỉ mục SEO (Indexing)', 'SEO Indexing'), value: 'DISABLED', tone: 'off' },
+            { label: tr('Hành động chủ dự án', 'Owner Actions'), value: 'OWNER_ACTIONS.md / OWNER_SETUP_GUIDE_VI.md', tone: 'demo' },
             { label: tr('Thông báo', 'Notifications'), value: runtime.notificationsMode, tone: 'demo' },
             { label: tr('Trợ lý AI', 'AI Mode'), value: runtime.aiMode, tone: runtime.aiMode === 'SERVER_GEMINI_PROXY' ? 'connected' : 'demo' },
             { label: tr('Bản đồ & Định tuyến', 'Maps Mode'), value: runtime.mapsMode, tone: 'demo' },
@@ -391,9 +395,10 @@ export function AdminPortalPage() {
                     </span>
                     <span className="text-[11px] text-[#64748B] font-mono">{payosHealth.checkedAt}</span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-[11px]">
                     <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Server SB: {payosHealth.serverSupabaseStatus}</div>
                     <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">payOS Cfg: {payosHealth.payosConfigStatus}</div>
+                    <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Mode: {payosHealth.paymentMode || 'DISABLED'}</div>
                     <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Readiness: {payosHealth.paymentReadinessStatus || payosHealth.paymentActivationStatus}</div>
                     <div className="rounded bg-white border border-[#E2E8F0] px-2 py-1">Webhook: {payosHealth.webhookVerified ? 'VERIFIED' : 'PENDING'}</div>
                   </div>
@@ -405,7 +410,8 @@ export function AdminPortalPage() {
                       {payosHealth.readinessEvidence.map((ev) => (
                         <div
                           key={ev.stage}
-                          className={`rounded border px-2 py-1 flex items-center justify-between gap-2 ${
+                          title={ev.reason || ev.verifiedAt || undefined}
+                          className={`rounded border px-2 py-1.5 space-y-0.5 ${
                             ev.verified
                               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                               : ev.stale
@@ -413,10 +419,15 @@ export function AdminPortalPage() {
                               : 'bg-white border-[#E2E8F0] text-[#64748B]'
                           }`}
                         >
-                          <span className="truncate">{ev.stage}</span>
-                          <span className="font-semibold shrink-0">
-                            {ev.verified ? 'VERIFIED' : ev.stale ? 'STALE' : 'PENDING'}
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate">{ev.stage}</span>
+                            <span className="font-semibold shrink-0">
+                              {ev.verified ? 'VERIFIED' : ev.stale ? 'STALE' : 'PENDING'}
+                            </span>
+                          </div>
+                          {!ev.verified && ev.reason && (
+                            <div className="text-[9px] font-sans opacity-85 truncate">{ev.reason}</div>
+                          )}
                         </div>
                       ))}
                     </div>

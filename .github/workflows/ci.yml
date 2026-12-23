@@ -13,9 +13,12 @@ env:
   VITE_APP_ENV: BETA
   VITE_DATA_MODE: DEMO_LOCAL
   VITE_AUTH_MODE: DEMO
-  VITE_PAYMENT_MODE: SANDBOX
+  VITE_PAYMENT_MODE: DISABLED
+  PAYMENT_MODE: DISABLED
+  REAL_PAYMENT_ENABLED: "false"
+  COMMERCIAL_ENABLED: "false"
   VITE_AI_MODE: LOCAL
-  VITE_MAP_MODE: LEAFLET
+  VITE_MAP_PROVIDER: OPENFREEMAP
   VITE_NOTIFICATION_MODE: IN_APP
   VITE_NESTRA_PRO_MODE: MOCK
   VITE_COMMERCIAL_MODE: DISABLED
@@ -23,7 +26,7 @@ env:
 
 jobs:
   QUALITY_CHECK:
-    name: QUALITY_CHECK (TypeCheck & Unit Tests)
+    name: QUALITY_CHECK (TypeCheck, Serverless Check & Unit Tests)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -45,14 +48,17 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
 
-      - name: TypeScript type check
+      - name: TypeScript type check (app)
         run: bun run lint
 
-      - name: Business rules unit tests
+      - name: TypeScript NodeNext check (Vercel serverless API)
+        run: npx tsc --ignoreConfig --types node --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck --esModuleInterop --noEmit api/health.ts api/payment/*.ts
+
+      - name: Business rules & security regression tests
         run: bun run test:unit
 
   BUILD_CHECK:
-    name: BUILD_CHECK (Production Vite Beta Build)
+    name: BUILD_CHECK (Production Vite Beta Build & Hygiene)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [QUALITY_CHECK]
@@ -71,14 +77,23 @@ jobs:
       - name: Build production bundle
         run: bun run build
 
-      - name: Verify production build artifact contents
+      - name: Verify production build artifact contents & security hygiene
         run: |
+          set -euo pipefail
           test -f dist/index.html
           test -d dist/assets
           test -f dist/sw.js
           test -f dist/manifest.webmanifest
+          if [ -d dist/assets/aistudio ]; then
+            echo "ERROR: dist/assets/aistudio must not be published" >&2
+            exit 1
+          fi
           if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
             echo "ERROR: dist/sw.js still contains unstamped __NESTRA_BUILD_ID__" >&2
+            exit 1
+          fi
+          if grep -rnE 'sb_secret_[A-Za-z0-9_-]{12,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|sk_live_[A-Za-z0-9]{16,}' dist/ 2>/dev/null; then
+            echo "ERROR: potential server-only secret credential value detected in dist/" >&2
             exit 1
           fi
           echo "commit=${GITHUB_SHA:-unknown}" > dist/.build-artifact-meta
@@ -132,6 +147,10 @@ jobs:
           test -d dist/assets
           test -f dist/sw.js
           test -f dist/manifest.webmanifest
+          if [ -d dist/assets/aistudio ]; then
+            echo "ERROR: downloaded dist/assets/aistudio must not be published" >&2
+            exit 1
+          fi
           if grep -q '__NESTRA_BUILD_ID__' dist/sw.js; then
             echo "ERROR: downloaded dist/sw.js is missing build stamp" >&2
             exit 1

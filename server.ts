@@ -70,7 +70,7 @@ app.get('/api/system/status', (_req: Request, res: Response) => {
   const dataMode = process.env.VITE_DATA_MODE === 'CONNECTED' ? 'CONNECTED' : 'DEMO_LOCAL';
   const deploymentEnv = process.env.DEPLOY_ENV || (isProduction ? 'PREVIEW' : 'DEVELOPMENT');
   res.json({
-    appVersion: '2.9.0',
+    appVersion: '3.1.0-beta.1',
     deploymentEnv,
     dataMode,
     schemaVersion: 8,

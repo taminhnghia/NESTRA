@@ -77,11 +77,28 @@ export function isApprovedAppBaseUrl(rawUrl: string): boolean {
   }
 }
 
-function isValidIsoTimestamp(raw: string | undefined): string | null {
-  if (!raw || typeof raw !== 'string') return null;
+const STRICT_ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const MAX_FUTURE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+const SAFE_REF_RE = /^[A-Za-z0-9._:-]{4,64}$/;
+
+function parseStrictEvidenceTimestamp(
+  raw: string | undefined,
+  nowMs: number
+): { iso: string | null; ms: number | null; error?: string } {
+  if (!raw || typeof raw !== 'string') return { iso: null, ms: null };
   const trimmed = raw.trim();
-  if (!trimmed || Number.isNaN(Date.parse(trimmed))) return null;
-  return new Date(trimmed).toISOString();
+  if (!trimmed) return { iso: null, ms: null };
+  if (!STRICT_ISO_UTC_RE.test(trimmed)) {
+    return { iso: null, ms: null, error: 'Malformed timestamp (strict ISO-8601 UTC required)' };
+  }
+  const ms = Date.parse(trimmed);
+  if (Number.isNaN(ms)) {
+    return { iso: null, ms: null, error: 'Invalid calendar timestamp' };
+  }
+  if (ms > nowMs + MAX_FUTURE_CLOCK_SKEW_MS) {
+    return { iso: new Date(ms).toISOString(), ms, error: 'Evidence timestamp is in the future' };
+  }
+  return { iso: new Date(ms).toISOString(), ms };
 }
 
 export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEnvConfig {
@@ -163,7 +180,8 @@ export function getServerSupabaseEnvConfig(env: NodeJS.ProcessEnv = process.env)
 export function evaluatePaymentReadinessEvidence(
   env: NodeJS.ProcessEnv,
   cfg: PayosEnvConfig,
-  webhookEndpoint: string
+  webhookEndpoint: string,
+  nowMs: number = Date.now()
 ): {
   readinessStatus: PaymentReadinessStatus;
   webhookVerified: boolean;
@@ -175,11 +193,16 @@ export function evaluatePaymentReadinessEvidence(
   const evidenceEnv = (env.PAYOS_EVIDENCE_ENV || '').trim().toLowerCase();
   const evidenceWebhook = (env.PAYOS_EVIDENCE_WEBHOOK_URL || '').trim().replace(/\/+$/, '');
   const evidenceDeploymentId = (env.PAYOS_EVIDENCE_DEPLOYMENT_ID || '').trim().slice(0, 48) || null;
-  const approvalRef = (env.PAYOS_ACTIVATION_APPROVAL_REF || '').trim().slice(0, 64) || null;
+  const rawTxRef = (env.PAYOS_CONTROLLED_TX_REF || '').trim();
+  const controlledTxRef = SAFE_REF_RE.test(rawTxRef) ? rawTxRef : null;
+  const rawApprovalRef = (env.PAYOS_ACTIVATION_APPROVAL_REF || '').trim();
+  const approvalRef = SAFE_REF_RE.test(rawApprovalRef) ? rawApprovalRef : null;
 
   const envMatches = Boolean(evidenceEnv && evidenceEnv === cfg.deploymentEnv);
   const webhookMatches = Boolean(evidenceWebhook && evidenceWebhook === webhookEndpoint);
-  const contextValid = cfg.configured && cfg.appBaseUrlApproved && envMatches && webhookMatches;
+  const deploymentMatches = !cfg.deploymentId || Boolean(evidenceDeploymentId && evidenceDeploymentId === cfg.deploymentId);
+  const contextValid =
+    cfg.configured && cfg.appBaseUrlApproved && envMatches && webhookMatches && deploymentMatches;
 
   const staleReason = !cfg.configured || !cfg.appBaseUrlApproved
     ? 'Missing config or unapproved APP_BASE_URL'
@@ -187,27 +210,59 @@ export function evaluatePaymentReadinessEvidence(
     ? 'Evidence environment does not match current deployment'
     : !webhookMatches
     ? 'Evidence webhook URL does not match current endpoint'
+    : !deploymentMatches
+    ? 'Evidence deployment ID does not match active deployment'
     : undefined;
 
   const makeRecord = (
     stage: ReadinessEvidenceRecord['stage'],
     rawTimestamp: string | undefined,
     method: string,
-    extraOk: boolean = true
-  ): ReadinessEvidenceRecord => {
-    const ts = isValidIsoTimestamp(rawTimestamp);
-    const hasEvidence = Boolean(ts && extraOk);
+    extraOk: boolean = true,
+    extraMissingReason?: string
+  ): { record: ReadinessEvidenceRecord; ms: number | null } => {
+    const parsed = parseStrictEvidenceTimestamp(rawTimestamp, nowMs);
+    if (parsed.error) {
+      return {
+        record: {
+          stage,
+          verified: false,
+          stale: true,
+          verifiedAt: parsed.iso,
+          environment: evidenceEnv || cfg.deploymentEnv,
+          deploymentId: evidenceDeploymentId,
+          method,
+          approvalRef: stage === 'OWNER_ACTIVATION_APPROVED' ? approvalRef : null,
+          reason: parsed.error,
+        },
+        ms: parsed.ms,
+      };
+    }
+
+    const hasTimestamp = Boolean(parsed.iso);
+    const hasEvidence = hasTimestamp && extraOk;
     const stale = hasEvidence && !contextValid;
+    const reason = stale
+      ? staleReason
+      : hasTimestamp && !extraOk
+      ? extraMissingReason || 'Supporting verification reference missing or malformed'
+      : hasEvidence
+      ? undefined
+      : 'No verification evidence recorded';
+
     return {
-      stage,
-      verified: hasEvidence && !stale,
-      stale,
-      verifiedAt: ts,
-      environment: evidenceEnv || cfg.deploymentEnv,
-      deploymentId: evidenceDeploymentId,
-      method,
-      approvalRef: stage === 'OWNER_ACTIVATION_APPROVED' ? approvalRef : null,
-      reason: stale ? staleReason : hasEvidence ? undefined : 'No verification evidence recorded',
+      record: {
+        stage,
+        verified: hasEvidence && !stale,
+        stale,
+        verifiedAt: parsed.iso,
+        environment: evidenceEnv || cfg.deploymentEnv,
+        deploymentId: evidenceDeploymentId,
+        method,
+        approvalRef: stage === 'OWNER_ACTIVATION_APPROVED' ? approvalRef : null,
+        reason,
+      },
+      ms: parsed.ms,
     };
   };
 
@@ -228,16 +283,44 @@ export function evaluatePaymentReadinessEvidence(
         : 'APP_BASE_URL not approved HTTPS origin',
   };
 
-  const authRecord = makeRecord('PROVIDER_AUTH_VERIFIED', env.PAYOS_AUTH_VERIFIED_AT, 'PROVIDER_API_CHECK');
-  const webhookRecord = makeRecord('WEBHOOK_REGISTRATION_VERIFIED', env.PAYOS_WEBHOOK_VERIFIED_AT, 'SIGNED_SAMPLE_WEBHOOK');
-  const reconRecord = makeRecord('RECONCILIATION_VERIFIED', env.PAYOS_RECONCILIATION_VERIFIED_AT, 'ATOMIC_RPC_CHECK');
-  const txRecord = makeRecord('CONTROLLED_TRANSACTION_VERIFIED', env.PAYOS_CONTROLLED_TX_VERIFIED_AT, 'CONTROLLED_LOW_VALUE_TX');
-  const approvalRecord = makeRecord(
+  const authBuilt = makeRecord('PROVIDER_AUTH_VERIFIED', env.PAYOS_AUTH_VERIFIED_AT, 'PROVIDER_API_CHECK');
+  const webhookBuilt = makeRecord('WEBHOOK_REGISTRATION_VERIFIED', env.PAYOS_WEBHOOK_VERIFIED_AT, 'SIGNED_SAMPLE_WEBHOOK');
+  const reconBuilt = makeRecord('RECONCILIATION_VERIFIED', env.PAYOS_RECONCILIATION_VERIFIED_AT, 'ATOMIC_RPC_CHECK');
+  const txBuilt = makeRecord(
+    'CONTROLLED_TRANSACTION_VERIFIED',
+    env.PAYOS_CONTROLLED_TX_VERIFIED_AT,
+    'CONTROLLED_LOW_VALUE_TX',
+    Boolean(controlledTxRef),
+    'Timestamp alone is insufficient; PAYOS_CONTROLLED_TX_REF is required'
+  );
+  const approvalBuilt = makeRecord(
     'OWNER_ACTIVATION_APPROVED',
     env.PAYOS_ACTIVATION_APPROVED_AT,
     'OWNER_APPROVAL_REF',
-    Boolean(approvalRef)
+    Boolean(approvalRef),
+    'Valid PAYOS_ACTIVATION_APPROVAL_REF is required'
   );
+
+  // Enforce chronological order across sequential verification stages
+  const ordered = [authBuilt, webhookBuilt, reconBuilt, txBuilt, approvalBuilt];
+  let prevMs: number | null = null;
+  for (const item of ordered) {
+    if (item.record.verified && item.ms !== null) {
+      if (prevMs !== null && item.ms < prevMs) {
+        item.record.verified = false;
+        item.record.stale = true;
+        item.record.reason = 'Evidence timestamp precedes an earlier verification stage';
+      } else {
+        prevMs = item.ms;
+      }
+    }
+  }
+
+  const authRecord = authBuilt.record;
+  const webhookRecord = webhookBuilt.record;
+  const reconRecord = reconBuilt.record;
+  const txRecord = txBuilt.record;
+  const approvalRecord = approvalBuilt.record;
 
   const evidence: ReadinessEvidenceRecord[] = [
     configRecord,
@@ -279,7 +362,10 @@ export function evaluatePaymentReadinessEvidence(
   };
 }
 
-export function getServerPaymentHealthSnapshot(env: NodeJS.ProcessEnv = process.env): {
+export function getServerPaymentHealthSnapshot(
+  env: NodeJS.ProcessEnv = process.env,
+  nowMs: number = Date.now()
+): {
   officialDomain: string;
   fallbackDomain: string;
   payosConfigStatus: 'NOT_CONFIGURED' | 'CONFIG_PRESENT';
@@ -318,7 +404,7 @@ export function getServerPaymentHealthSnapshot(env: NodeJS.ProcessEnv = process.
   const fallbackDomain = 'https://nestra-jet-eight.vercel.app';
   const webhookBase = cfg.appBaseUrlApproved ? cfg.appBaseUrl : officialDomain;
   const webhookEndpoint = `${webhookBase}/api/payment/webhook`;
-  const ev = evaluatePaymentReadinessEvidence(env, cfg, webhookEndpoint);
+  const ev = evaluatePaymentReadinessEvidence(env, cfg, webhookEndpoint, nowMs);
 
   return {
     officialDomain,

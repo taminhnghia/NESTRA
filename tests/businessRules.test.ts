@@ -6991,10 +6991,12 @@ await test('307. [Mega 18 Batch 04/05] Payment mode isolation and 6-stage eviden
     PAYOS_WEBHOOK_VERIFIED_AT: '2026-12-22T00:05:00.000Z',
     PAYOS_RECONCILIATION_VERIFIED_AT: '2026-12-22T00:10:00.000Z',
     PAYOS_CONTROLLED_TX_VERIFIED_AT: '2026-12-22T00:15:00.000Z',
+    PAYOS_CONTROLLED_TX_REF: 'TX-CTRL-001',
     PAYOS_ACTIVATION_APPROVED_AT: '2026-12-22T00:20:00.000Z',
     PAYOS_ACTIVATION_APPROVAL_REF: 'OWNER-SIGN-001',
   };
-  const liveSnap = getServerPaymentHealthSnapshot(fullEvidenceEnv);
+  const fixedNow = Date.parse('2026-12-22T01:00:00.000Z');
+  const liveSnap = getServerPaymentHealthSnapshot(fullEvidenceEnv, fixedNow);
   assert.equal(liveSnap.paymentReadinessStatus, 'LIVE_APPROVED');
   assert.equal(liveSnap.paymentActivated, true);
   assert.equal(liveSnap.readinessEvidence.length, 6);
@@ -7003,7 +7005,7 @@ await test('307. [Mega 18 Batch 04/05] Payment mode isolation and 6-stage eviden
   const driftedSnap = getServerPaymentHealthSnapshot({
     ...fullEvidenceEnv,
     APP_BASE_URL: 'https://nestra-jet-eight.vercel.app',
-  });
+  }, fixedNow);
   assert.equal(driftedSnap.paymentReadinessStatus, 'CONFIG_PRESENT');
   assert.equal(driftedSnap.paymentActivated, false);
   assert.equal(driftedSnap.webhookVerified, false);
@@ -7026,6 +7028,102 @@ await test('308. [Mega 18 Batch 06/12/25] SQL 015 strict reconciliation, conditi
   const smartMapSrc = fs.readFileSync('src/components/maps/SmartMapPage.tsx', 'utf8');
   assert.ok(smartMapSrc.includes('hasDistanceFilter'));
   assert.ok(fs.existsSync('OWNER_ACTIONS.md'));
+});
+
+await test('309. [Mega 19 Batch 14] Payment evidence rejects future-dated, malformed, out-of-order, mismatched deployment, and timestamp-only tx proof', async () => {
+  const { getServerPaymentHealthSnapshot } = await import('../api/_lib/paymentEnv');
+  const fixedNow = Date.parse('2026-12-22T01:00:00.000Z');
+  const baseEnv: NodeJS.ProcessEnv = {
+    VERCEL_ENV: 'production',
+    VERCEL_DEPLOYMENT_ID: 'dpl_abc123',
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'LIVE',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://nestra.asia',
+    PAYOS_EVIDENCE_ENV: 'production',
+    PAYOS_EVIDENCE_DEPLOYMENT_ID: 'dpl_abc123',
+    PAYOS_EVIDENCE_WEBHOOK_URL: 'https://nestra.asia/api/payment/webhook',
+    PAYOS_AUTH_VERIFIED_AT: '2026-12-22T00:00:00.000Z',
+    PAYOS_WEBHOOK_VERIFIED_AT: '2026-12-22T00:05:00.000Z',
+    PAYOS_RECONCILIATION_VERIFIED_AT: '2026-12-22T00:10:00.000Z',
+    PAYOS_CONTROLLED_TX_VERIFIED_AT: '2026-12-22T00:15:00.000Z',
+    PAYOS_CONTROLLED_TX_REF: 'TX-CTRL-002',
+    PAYOS_ACTIVATION_APPROVED_AT: '2026-12-22T00:20:00.000Z',
+    PAYOS_ACTIVATION_APPROVAL_REF: 'OWNER-SIGN-002',
+  };
+
+  assert.equal(getServerPaymentHealthSnapshot(baseEnv, fixedNow).paymentReadinessStatus, 'LIVE_APPROVED');
+
+  // Future-dated timestamp rejected
+  const futureSnap = getServerPaymentHealthSnapshot({
+    ...baseEnv,
+    PAYOS_CONTROLLED_TX_VERIFIED_AT: '2027-01-01T00:00:00.000Z',
+  }, fixedNow);
+  assert.equal(futureSnap.paymentActivated, false);
+  assert.equal(futureSnap.paymentTested, false);
+
+  // Malformed loose timestamp rejected
+  const malformedSnap = getServerPaymentHealthSnapshot({
+    ...baseEnv,
+    PAYOS_WEBHOOK_VERIFIED_AT: 'Dec 22 2026',
+  }, fixedNow);
+  assert.equal(malformedSnap.webhookVerified, false);
+  assert.equal(malformedSnap.paymentActivated, false);
+
+  // Deployment ID mismatch invalidates evidence
+  const deployDriftSnap = getServerPaymentHealthSnapshot({
+    ...baseEnv,
+    PAYOS_EVIDENCE_DEPLOYMENT_ID: 'dpl_old999',
+  }, fixedNow);
+  assert.equal(deployDriftSnap.paymentActivated, false);
+  assert.equal(deployDriftSnap.webhookVerified, false);
+
+  // Timestamp-only controlled transaction without PAYOS_CONTROLLED_TX_REF rejected
+  const noTxRefSnap = getServerPaymentHealthSnapshot({
+    ...baseEnv,
+    PAYOS_CONTROLLED_TX_REF: '',
+  }, fixedNow);
+  assert.equal(noTxRefSnap.paymentTested, false);
+  assert.equal(noTxRefSnap.paymentActivated, false);
+
+  // Chronological inversion invalidates downstream approval stage
+  const outOfOrderSnap = getServerPaymentHealthSnapshot({
+    ...baseEnv,
+    PAYOS_ACTIVATION_APPROVED_AT: '2026-12-22T00:01:00.000Z',
+  }, fixedNow);
+  assert.equal(outOfOrderSnap.paymentActivated, false);
+});
+
+await test('310. [Mega 19 Batch 04/05/07/08/15/18] Master init syncs 015, CI certifies api & hygiene, tablet E2E, SW private routes, auth URL cleanup & Admin readiness', async () => {
+  const fs = await import('node:fs');
+  const masterSql = fs.readFileSync('supabase/NESTRA_MASTER_INIT.sql', 'utf8');
+  assert.ok(masterSql.includes('BEGIN 015_payment_webhook_strict_p0.sql'));
+  assert.ok(masterSql.includes('END 015_payment_webhook_strict_p0.sql'));
+
+  const ciYml = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.ok(ciYml.includes('NodeNext'));
+  assert.ok(ciYml.includes('dist/assets/aistudio'));
+  assert.ok(ciYml.includes('PAYMENT_MODE: DISABLED'));
+
+  const pwConfig = fs.readFileSync('playwright.config.ts', 'utf8');
+  assert.ok(pwConfig.includes('chromium-tablet'));
+
+  const swSrc = fs.readFileSync('public/sw.js', 'utf8');
+  assert.ok(swSrc.includes('PRIVATE_ROUTE_PREFIXES'));
+  assert.ok(swSrc.includes('CLEAR_RUNTIME_CACHE'));
+
+  const sbSvc = fs.readFileSync('src/services/supabaseService.ts', 'utf8');
+  assert.ok(sbSvc.includes('CLEAR_RUNTIME_CACHE'));
+
+  const authCb = fs.readFileSync('src/components/AuthCallbackPage.tsx', 'utf8');
+  assert.ok(authCb.includes('history.replaceState'));
+
+  const adminSrc = fs.readFileSync('src/components/AdminPortalPage.tsx', 'utf8');
+  assert.ok(adminSrc.includes('015_payment_webhook_strict_p0'));
+  assert.ok(adminSrc.includes('BLOCKED_IN_SANDBOX_CI_REQUIRED'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

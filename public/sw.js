@@ -19,8 +19,26 @@ const PUBLIC_SHELL_ASSETS = [
 const PUBLIC_SHELL_PATHS = new Set(PUBLIC_SHELL_ASSETS.map((a) => a.url));
 const VERIFIED_PUBLIC_PREFIXES = ['/assets/', '/brand/'];
 
+const PRIVATE_ROUTE_PREFIXES = [
+  '/admin',
+  '/owner',
+  '/host',
+  '/broker',
+  '/ho-so-thue',
+  '/hanh-trinh-thue',
+  '/thanh-toan',
+  '/lich-su-thanh-toan',
+  '/payment/',
+  '/auth/',
+];
+
+function isPrivateRoute(pathname) {
+  return PRIVATE_ROUTE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
+}
+
 function isAllowedPublicPath(pathname) {
   if (pathname === '/api' || pathname.startsWith('/api/')) return false;
+  if (isPrivateRoute(pathname)) return false;
   if (PUBLIC_SHELL_PATHS.has(pathname)) return true;
   return VERIFIED_PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
@@ -87,6 +105,13 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+  if (event.data && event.data.type === 'CLEAR_RUNTIME_CACHE') {
+    event.waitUntil(
+      caches.keys().then((keys) =>
+        Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX)).map((k) => caches.delete(k)))
+      )
+    );
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -97,6 +122,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
   if (request.headers.has('authorization')) return;
+
+  // Private authenticated routes must always hit the network directly
+  if (isPrivateRoute(url.pathname)) return;
 
   // Navigation requests: network-first; only cache canonical '/' or '/index.html' HTML shell
   if (request.mode === 'navigate') {

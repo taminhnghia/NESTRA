@@ -2005,3 +2005,228 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.payment_reconciliations FROM P
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.payment_audit_logs FROM PUBLIC, anon, authenticated;
 
 -- >>>>> END 014_payment_security_p0.sql <<<<<
+
+-- >>>>> BEGIN 015_payment_webhook_strict_p0.sql <<<<<
+-- NESTRA Migration 015: Mega 18 Strict Payment Webhook Reconciliation
+-- Additive, idempotent update to nestra_process_payos_webhook.
+-- NO DROP TABLE, NO TRUNCATE TABLE.
+-- Fixes:
+-- 1) Stops defaulting missing p_envelope_code, p_data_code, or p_currency to '00'/'VND'.
+-- 2) Reserves registration sample order_code = 123 so it can never mutate real orders.
+-- 3) Rejects non-positive payment amounts explicitly.
+-- 4) Requires explicit signed transaction status p_data_code = '00' before marking PAID_VERIFIED.
+
+CREATE OR REPLACE FUNCTION public.nestra_process_payos_webhook(
+  p_event_key TEXT,
+  p_order_code BIGINT,
+  p_reference TEXT,
+  p_received_amount_vnd BIGINT,
+  p_currency TEXT,
+  p_envelope_code TEXT,
+  p_data_code TEXT,
+  p_success BOOLEAN,
+  p_minimized_payload JSONB,
+  p_now TIMESTAMPTZ DEFAULT timezone('utc', now())
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_order public.payment_orders%ROWTYPE;
+  v_existing_event public.payment_webhook_events%ROWTYPE;
+  v_norm_currency TEXT := upper(coalesce(trim(p_currency), ''));
+  v_norm_env_code TEXT := coalesce(trim(p_envelope_code), '');
+  v_norm_data_code TEXT := coalesce(trim(p_data_code), '');
+  v_ref TEXT := coalesce(nullif(trim(p_reference), ''), p_event_key);
+  v_status TEXT;
+  v_http_status INTEGER;
+  v_recon_status TEXT := NULL;
+  v_next_order_status TEXT := NULL;
+  v_message TEXT;
+  v_duplicate BOOLEAN := false;
+BEGIN
+  IF coalesce(trim(p_event_key), '') = '' THEN
+    RAISE EXCEPTION 'event_key is required';
+  END IF;
+
+  -- Never allow reserved registration sample orderCode to mutate real orders
+  IF p_order_code IS NULL OR p_order_code <= 0 OR p_order_code = 123 THEN
+    RETURN jsonb_build_object(
+      'httpStatus', 422,
+      'processingStatus', 'REJECTED_STATUS',
+      'duplicate', false,
+      'reconciliationStatus', 'MANUAL_REVIEW',
+      'message', 'Invalid or reserved sample order_code rejected.'
+    );
+  END IF;
+
+  -- Fast idempotency path for already committed events
+  SELECT * INTO v_existing_event
+  FROM public.payment_webhook_events
+  WHERE event_key = p_event_key;
+
+  IF FOUND THEN
+    RETURN jsonb_build_object(
+      'httpStatus', 200,
+      'processingStatus', 'DUPLICATE',
+      'duplicate', true,
+      'message', 'Duplicate webhook delivery acknowledged idempotently.'
+    );
+  END IF;
+
+  -- Lock order row to prevent concurrent race conditions
+  SELECT * INTO v_order
+  FROM public.payment_orders
+  WHERE order_code = p_order_code
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    INSERT INTO public.payment_webhook_events (
+      provider, event_key, order_code, signature_valid, is_sample, processing_status, payload_json
+    ) VALUES (
+      'PAYOS', p_event_key, p_order_code, true, false, 'ORDER_NOT_FOUND', coalesce(p_minimized_payload, '{}'::jsonb)
+    )
+    ON CONFLICT (event_key) DO NOTHING;
+
+    RETURN jsonb_build_object(
+      'httpStatus', 404,
+      'processingStatus', 'ORDER_NOT_FOUND',
+      'duplicate', false,
+      'message', format('Order %s not found.', p_order_code)
+    );
+  END IF;
+
+  -- Protect PAID_VERIFIED from downgrade or replay
+  IF v_order.status = 'PAID_VERIFIED' THEN
+    INSERT INTO public.payment_webhook_events (
+      provider, event_key, order_code, signature_valid, is_sample, processing_status, payload_json
+    ) VALUES (
+      'PAYOS', p_event_key, p_order_code, true, false, 'DUPLICATE', coalesce(p_minimized_payload, '{}'::jsonb)
+    )
+    ON CONFLICT (event_key) DO NOTHING;
+
+    INSERT INTO public.payment_audit_logs (
+      payment_order_id, actor_user_id, action, summary, metadata_json
+    ) VALUES (
+      v_order.id, NULL, 'WEBHOOK_DUPLICATE_PAID_PROTECTED',
+      'Order already PAID_VERIFIED; webhook ignored without downgrading status.',
+      jsonb_build_object('event_key', p_event_key, 'reference', v_ref)
+    );
+
+    RETURN jsonb_build_object(
+      'httpStatus', 200,
+      'processingStatus', 'DUPLICATE',
+      'duplicate', true,
+      'nextOrderStatus', 'PAID_VERIFIED',
+      'message', 'Order already marked PAID_VERIFIED.'
+    );
+  END IF;
+
+  -- Strictly require explicit signed data.code = '00' and reject unsigned failure signals
+  IF v_norm_data_code <> '00' OR p_success IS FALSE OR (v_norm_env_code <> '' AND v_norm_env_code <> '00') THEN
+    v_http_status := 422;
+    v_status := 'REJECTED_STATUS';
+    v_recon_status := 'MANUAL_REVIEW';
+    v_next_order_status := 'FAILED';
+    v_message := format('Payment status not explicitly successful (dataCode=%s).', coalesce(nullif(v_norm_data_code, ''), 'MISSING'));
+
+  -- Require exact positive integer VND amount and explicit currency
+  ELSIF p_received_amount_vnd IS NULL OR p_received_amount_vnd <= 0 OR p_received_amount_vnd <> v_order.amount_vnd OR v_norm_currency <> 'VND' THEN
+    v_http_status := 409;
+    v_status := 'AMOUNT_MISMATCH';
+    v_recon_status := 'MISMATCH';
+    v_next_order_status := 'AMOUNT_MISMATCH';
+    v_message := format('Amount/currency mismatch: expected %s VND, got %s %s.', v_order.amount_vnd, coalesce(p_received_amount_vnd::text, 'null'), coalesce(nullif(v_norm_currency, ''), 'MISSING'));
+
+  ELSIF v_order.status = 'CANCELLED' THEN
+    v_http_status := 409;
+    v_status := 'ORDER_CANCELLED';
+    v_recon_status := 'MANUAL_REVIEW';
+    v_next_order_status := NULL;
+    v_message := 'Payment arrived for a cancelled order — flagged for manual reconciliation.';
+
+  ELSIF v_order.status = 'EXPIRED' OR (v_order.expires_at IS NOT NULL AND v_order.expires_at < p_now) THEN
+    v_http_status := 409;
+    v_status := 'ORDER_EXPIRED';
+    v_recon_status := 'MANUAL_REVIEW';
+    v_next_order_status := 'EXPIRED';
+    v_message := 'Payment arrived after order expiration — flagged for manual reconciliation.';
+
+  ELSE
+    v_http_status := 200;
+    v_status := 'PROCESSED';
+    v_recon_status := 'MATCHED';
+    v_next_order_status := 'PAID_VERIFIED';
+    v_message := 'Webhook verified and reconciled atomically.';
+  END IF;
+
+  INSERT INTO public.payment_webhook_events (
+    provider, event_key, order_code, signature_valid, is_sample, processing_status, payload_json
+  ) VALUES (
+    'PAYOS', p_event_key, p_order_code, true, false, v_status, coalesce(p_minimized_payload, '{}'::jsonb)
+  );
+
+  IF v_next_order_status IS NOT NULL THEN
+    UPDATE public.payment_orders
+    SET
+      status = v_next_order_status,
+      paid_at = CASE WHEN v_next_order_status = 'PAID_VERIFIED' THEN p_now ELSE paid_at END,
+      updated_at = p_now
+    WHERE id = v_order.id
+      AND status <> 'PAID_VERIFIED';
+  END IF;
+
+  IF v_recon_status IS NOT NULL THEN
+    INSERT INTO public.payment_reconciliations (
+      payment_order_id, expected_amount_vnd, received_amount_vnd, status, note, reconciled_at
+    ) VALUES (
+      v_order.id, v_order.amount_vnd, coalesce(p_received_amount_vnd, 0), v_recon_status, v_message, p_now
+    );
+  END IF;
+
+  IF v_next_order_status = 'PAID_VERIFIED' THEN
+    INSERT INTO public.payment_transactions (
+      payment_order_id, order_code, provider_reference, amount_vnd, direction, verified_by_webhook, raw_code
+    ) VALUES (
+      v_order.id, p_order_code, v_ref, v_order.amount_vnd, 'CHARGE', true, v_norm_data_code
+    )
+    ON CONFLICT (provider_reference, direction) DO NOTHING;
+  END IF;
+
+  INSERT INTO public.payment_audit_logs (
+    payment_order_id, actor_user_id, action, summary, metadata_json
+  ) VALUES (
+    v_order.id, NULL, 'WEBHOOK_' || v_status, v_message,
+    jsonb_build_object('event_key', p_event_key, 'reference', v_ref, 'reconciliation_status', v_recon_status)
+  );
+
+  RETURN jsonb_build_object(
+    'httpStatus', v_http_status,
+    'processingStatus', v_status,
+    'duplicate', v_duplicate,
+    'reconciliationStatus', v_recon_status,
+    'nextOrderStatus', v_next_order_status,
+    'message', v_message
+  );
+
+EXCEPTION
+  WHEN unique_violation THEN
+    RETURN jsonb_build_object(
+      'httpStatus', 200,
+      'processingStatus', 'DUPLICATE',
+      'duplicate', true,
+      'message', 'Concurrent duplicate webhook delivery acknowledged idempotently.'
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nestra_process_payos_webhook(
+  TEXT, BIGINT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, JSONB, TIMESTAMPTZ
+) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.nestra_process_payos_webhook(
+  TEXT, BIGINT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, JSONB, TIMESTAMPTZ
+) TO service_role;
+-- >>>>> END 015_payment_webhook_strict_p0.sql <<<<<

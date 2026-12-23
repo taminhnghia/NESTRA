@@ -182,6 +182,14 @@ export async function updatePassword(newPassword: string): Promise<SupabaseAuthR
 }
 
 export async function signOutSupabase(): Promise<SupabaseAuthResult<true>> {
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      reg?.active?.postMessage({ type: 'CLEAR_RUNTIME_CACHE' });
+    } catch {
+      // Non-blocking cache cleanup
+    }
+  }
   const client = getSupabaseClient();
   if (!client) return { ok: true, data: true };
   const { error } = await client.auth.signOut();

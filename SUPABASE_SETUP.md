@@ -4,7 +4,7 @@
 - **Fallback Deployment**: `https://nestra-jet-eight.vercel.app`
 - **Supabase Project URL**: `https://djnytcfxjipjdgwetksc.supabase.co`
 - **Database Migration Execution Status**: **`PENDING_OWNER_EXECUTION`** (chưa chạy trên Supabase thật từ môi trường sandbox)
-- **Latest Migration**: `014_payment_security_p0.sql` (cộng script gộp `supabase/NESTRA_MASTER_INIT.sql` cho DB trống)
+- **Latest Migration**: `015_payment_webhook_strict_p0.sql` (cộng script gộp `supabase/NESTRA_MASTER_INIT.sql` đã đồng bộ đến `015` cho DB trống)
 - **Payment Status**: **`DISABLED`** (`payOS` đã chuẩn bị adapter & Vercel Functions, chưa kích hoạt thanh toán thật)
 
 ---
@@ -53,6 +53,7 @@ Mở **Supabase Dashboard → SQL Editor → New Query** và chạy tuần tự 
 12. `012_database_functions.sql` — RPC giao dịch (`nestra_create_appointment`, `nestra_transition_appointment`, `nestra_submit_rental_offer`, `nestra_approve_commission`).
 13. `013_demo_seed_optional.sql` — *(Tùy chọn)* Danh mục tiện ích, nhóm dịch vụ & gói tham chiếu ở trạng thái `active = false`. **Không tạo tài khoản giả.**
 14. `014_payment_security_p0.sql` — Bảng `payment_webhook_security_logs` tách riêng cho chữ ký không hợp lệ, RPC nguyên tử `nestra_process_payos_webhook` (`SECURITY DEFINER SET search_path = public`, khóa `FOR UPDATE`, không ghi đè `PAID_VERIFIED`, `REVOKE ALL` khỏi `anon`/`authenticated`).
+15. `015_payment_webhook_strict_p0.sql` — Siết chặt đối soát webhook: không tự mặc định `'00'`/`'VND'`, dành riêng `order_code = 123` cho mẫu đăng ký payOS, từ chối số tiền không dương (chạy SAU `014`).
 
 > **DB trống hoàn toàn**: Có thể dùng script gộp `supabase/NESTRA_MASTER_INIT.sql`. **DB đã chạy một phần**: chỉ chạy file migration còn thiếu theo thứ tự (tuyệt đối không chạy `DROP TABLE` / `TRUNCATE`).
 

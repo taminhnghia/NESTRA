@@ -15,6 +15,13 @@ if [[ "${1:-}" == "--check" ]]; then
   exec bun "${ROOT_DIR}/scripts/check-demo-drift.ts" --strict
 fi
 
+if [[ -f "${DEMO_DIR}/DEMO_FROZEN.json" && "${1:-}" != "--allow-unfreeze" ]]; then
+  echo "BLOCKED: Standalone /demo is FROZEN (demo/DEMO_FROZEN.json)." >&2
+  echo "Do not propagate new OFFICIAL account features into /demo." >&2
+  echo "Use --check to verify DEMO security invariants, or pass --allow-unfreeze only with explicit owner approval." >&2
+  exit 2
+fi
+
 BACKUP_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "${BACKUP_DIR}"

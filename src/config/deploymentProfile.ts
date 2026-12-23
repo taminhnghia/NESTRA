@@ -43,9 +43,31 @@ export function resolveDeploymentProfile(
   override?: Record<string, string | undefined>
 ): DeploymentProfileResolution {
   const env = readRuntimeEnv(override);
-  const rawProfile = (env.VITE_DEPLOYMENT_PROFILE || '').trim().toUpperCase();
+  const rawServerProfile = (env.DEPLOYMENT_PROFILE || '').trim().toUpperCase();
+  const rawViteProfile = (env.VITE_DEPLOYMENT_PROFILE || '').trim().toUpperCase();
+  const rawProfile = rawServerProfile || rawViteProfile;
   const rawDataMode = (env.VITE_DATA_MODE || 'DEMO_LOCAL').trim().toUpperCase();
   const isConnectedDataMode = rawDataMode === 'CONNECTED_SUPABASE' || rawDataMode === 'CONNECTED';
+  const isKnownDataMode = rawDataMode === 'DEMO_LOCAL' || isConnectedDataMode;
+
+  // Reject conflicting server vs client profile declarations (fail closed)
+  if (rawServerProfile && rawViteProfile && rawServerProfile !== rawViteProfile) {
+    return {
+      profile: 'INVALID',
+      rawProfile: `${rawServerProfile}!=${rawViteProfile}`,
+      isValid: false,
+      canonicalOrigin: OFFICIAL_CANONICAL_ORIGIN,
+      demoModeAllowed: false,
+      demoAccountSwitcherAllowed: false,
+      demoSeedInjectionAllowed: false,
+      realAuthRequired: true,
+      realPaymentAllowed: false,
+      realEmailAllowed: false,
+      searchIndexingAllowed: false,
+      showPersistentDemoBanner: false,
+      reason: `Mâu thuẫn cấu hình DEPLOYMENT_PROFILE="${rawServerProfile}" và VITE_DEPLOYMENT_PROFILE="${rawViteProfile}".`,
+    };
+  }
 
   // Reject unknown explicit profiles immediately (fail closed)
   if (rawProfile && rawProfile !== 'DEMO' && rawProfile !== 'OFFICIAL') {
@@ -63,6 +85,25 @@ export function resolveDeploymentProfile(
       searchIndexingAllowed: false,
       showPersistentDemoBanner: false,
       reason: `VITE_DEPLOYMENT_PROFILE="${rawProfile}" không hợp lệ. Chỉ chấp nhận DEMO hoặc OFFICIAL.`,
+    };
+  }
+
+  // Reject unknown data mode (fail closed)
+  if (!isKnownDataMode) {
+    return {
+      profile: 'INVALID',
+      rawProfile: rawProfile || 'UNKNOWN_DATA_MODE',
+      isValid: false,
+      canonicalOrigin: OFFICIAL_CANONICAL_ORIGIN,
+      demoModeAllowed: false,
+      demoAccountSwitcherAllowed: false,
+      demoSeedInjectionAllowed: false,
+      realAuthRequired: true,
+      realPaymentAllowed: false,
+      realEmailAllowed: false,
+      searchIndexingAllowed: false,
+      showPersistentDemoBanner: false,
+      reason: `VITE_DATA_MODE="${rawDataMode}" không hợp lệ.`,
     };
   }
 

@@ -82,6 +82,9 @@ if (!demoVercel.includes('X-Robots-Tag') || !demoVercel.includes('noindex, nofol
 if (/supabase\.co/i.test(demoVercel)) {
   failures.push('DEMO vercel.json CSP must not allow supabase.co');
 }
+if (/challenges\.cloudflare\.com/i.test(demoVercel)) {
+  failures.push('DEMO vercel.json CSP must not allow challenges.cloudflare.com (CAPTCHA is OFFICIAL-only)');
+}
 
 const demoRobots = fs.readFileSync(path.join(DEMO_DIR, 'public/robots.txt'), 'utf8');
 if (!demoRobots.includes('Disallow: /')) {
@@ -96,6 +99,9 @@ if (!demoIndex.includes('noindex, nofollow') || !demoIndex.includes('NESTRA DEMO
 if (fs.existsSync(path.join(DEMO_DIR, 'src/lib/firebase-admin.ts'))) {
   failures.push('DEMO must not contain src/lib/firebase-admin.ts');
 }
+if (fs.existsSync(path.join(DEMO_DIR, 'src/components/auth/TurnstileWidget.tsx'))) {
+  failures.push('DEMO must not receive OFFICIAL TurnstileWidget.tsx');
+}
 if (fs.existsSync(path.join(DEMO_DIR, 'public/assets/aistudio'))) {
   failures.push('DEMO must not contain public/assets/aistudio/');
 }
@@ -104,6 +110,9 @@ const demoPaymentHealth = fs.readFileSync(path.join(DEMO_DIR, 'api/payment/healt
 if (/process\.env|@payos\/node|@supabase/i.test(demoPaymentHealth)) {
   failures.push('DEMO api/payment/health.ts must not read env secrets or import payment/DB SDKs');
 }
+
+const frozenMarkerPath = path.join(DEMO_DIR, 'DEMO_FROZEN.json');
+const isFrozen = fs.existsSync(frozenMarkerPath);
 
 // 2. Deterministic SHA-256 comparison of shared files
 const rootFiles = [...walkFiles(ROOT_DIR, 'src'), ...walkFiles(ROOT_DIR, 'public')].sort();
@@ -128,7 +137,13 @@ if (failures.length > 0) {
 }
 console.log('DEMO_SECURITY_INVARIANTS_OK');
 
-if (drifted.length > 0) {
+if (isFrozen) {
+  console.log(`DEMO_FROZEN_POLICY_ACTIVE (${drifted.length} OFFICIAL-only files intentionally not propagated to /demo).`);
+  if (drifted.length > 0) {
+    for (const d of drifted) console.log(`  - [FROZEN_SKIP] ${d}`);
+  }
+  console.log('ZERO_UNAUTHORIZED_DEMO_LEAKS_OK');
+} else if (drifted.length > 0) {
   console.log(`DRIFT_DETECTED (${drifted.length} files):`);
   for (const d of drifted) console.log(`  - ${d}`);
   if (strict) process.exit(1);

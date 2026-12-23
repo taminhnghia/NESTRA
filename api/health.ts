@@ -33,15 +33,27 @@ export default function handler(req: MinimalApiReq, res: MinimalApiRes): void {
       return;
     }
 
-    const rawProfile = readEnv('DEPLOYMENT_PROFILE').toUpperCase();
+    const rawServerProfile = readEnv('DEPLOYMENT_PROFILE').toUpperCase();
+    const rawViteProfile = readEnv('VITE_DEPLOYMENT_PROFILE').toUpperCase();
     const rawDataMode = readEnv('VITE_DATA_MODE').toUpperCase();
-    const deploymentProfile =
-      rawProfile === 'DEMO' || rawProfile === 'OFFICIAL'
-        ? rawProfile
-        : rawProfile
+
+    const isKnownProfile = (v: string): v is 'DEMO' | 'OFFICIAL' => v === 'DEMO' || v === 'OFFICIAL';
+    const isKnownDataMode = (v: string): boolean =>
+      v === '' || v === 'DEMO_LOCAL' || v === 'CONNECTED_SUPABASE' || v === 'CONNECTED';
+
+    const conflictingProfiles =
+      Boolean(rawServerProfile) && Boolean(rawViteProfile) && rawServerProfile !== rawViteProfile;
+    const rawProfile = rawServerProfile || rawViteProfile;
+    const invalidExplicitProfile = Boolean(rawProfile) && !isKnownProfile(rawProfile);
+    const invalidDataMode = !isKnownDataMode(rawDataMode);
+
+    const deploymentProfile: 'DEMO' | 'OFFICIAL' | 'INVALID' =
+      conflictingProfiles || invalidExplicitProfile || invalidDataMode
         ? 'INVALID'
-        : rawDataMode === 'CONNECTED_SUPABASE' || rawDataMode === 'CONNECTED'
-        ? 'OFFICIAL'
+        : isKnownProfile(rawProfile)
+        ? rawProfile
+        : rawDataMode === 'DEMO_LOCAL'
+        ? 'DEMO'
         : 'OFFICIAL';
 
     const hasSupabaseUrl = Boolean(readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL'));
@@ -54,31 +66,33 @@ export default function handler(req: MinimalApiReq, res: MinimalApiRes): void {
     const contradictory =
       (deploymentProfile === 'OFFICIAL' && rawDataMode === 'DEMO_LOCAL') ||
       (deploymentProfile === 'DEMO' && (rawDataMode === 'CONNECTED_SUPABASE' || rawDataMode === 'CONNECTED'));
+    const misconfigured = isInvalid || contradictory;
 
-    const dataMode =
-      isInvalid || contradictory
-        ? 'MISCONFIGURED'
-        : isDemo
-        ? 'DEMO_LOCAL'
-        : 'CONNECTED_SUPABASE';
+    const dataMode = misconfigured
+      ? 'MISCONFIGURED'
+      : isDemo
+      ? 'DEMO_LOCAL'
+      : 'CONNECTED_SUPABASE';
 
-    const authReadiness =
-      isDemo
-        ? 'DEMO_LOCAL_ONLY'
-        : hasSupabaseUrl && hasPublishableKey
-        ? 'CONFIG_PRESENT'
-        : 'NOT_CONFIGURED';
+    const authReadiness = misconfigured
+      ? 'MISCONFIGURED'
+      : isDemo
+      ? 'DEMO_LOCAL_ONLY'
+      : hasSupabaseUrl && hasPublishableKey
+      ? 'CONFIG_PRESENT'
+      : 'NOT_CONFIGURED';
 
-    const databaseReadiness =
-      isDemo
-        ? 'DISABLED_IN_DEMO'
-        : (hasSupabaseUrl && hasSecretKey) || hasDatabaseUrl
-        ? 'CONFIG_PRESENT'
-        : 'NOT_CONFIGURED';
+    const databaseReadiness = misconfigured
+      ? 'MISCONFIGURED'
+      : isDemo
+      ? 'DISABLED_IN_DEMO'
+      : (hasSupabaseUrl && hasSecretKey) || hasDatabaseUrl
+      ? 'CONFIG_PRESENT'
+      : 'NOT_CONFIGURED';
 
     res.status(200).json({
       service: 'NESTRA',
-      status: isInvalid || contradictory ? 'MISCONFIGURED' : 'OK',
+      status: misconfigured ? 'MISCONFIGURED' : 'OK',
       deploymentProfile,
       dataMode,
       authReadiness,

@@ -6597,28 +6597,135 @@ await test('296. [Mega 15 & 15A Reports + Local Image Assets] All 6 new reports 
   assert.ok(homeSrc.includes('lifestyle_corporate_1797951383085.jpg'));
 });
 
-await test('297. [P0 Hotfix 16B] Minimal api/health.ts has zero imports/dependencies and responds 200 JSON / 405 non-GET', async () => {
+await test('297. [P0 Hotfix 16B] Minimal api/health.ts has zero imports/dependencies and responds deterministically across OFFICIAL, DEMO, invalid & contradictory env fixtures', async () => {
   const fs = await import('node:fs');
   const src = fs.readFileSync('api/health.ts', 'utf8');
   assert.equal(/\bimport\s+/.test(src), false, 'api/health.ts must have zero imports');
   assert.equal(/\brequire\(/.test(src), false, 'api/health.ts must have zero require() calls');
 
   const healthHandler = (await import('../api/health')).default;
-  let statusCode = 0;
-  let body: Record<string, unknown> = {};
-  const mockRes = {
-    status(c: number) { statusCode = c; return mockRes; },
-    json(p: unknown) { body = p as Record<string, unknown>; },
-    setHeader() {},
-  };
-  healthHandler({ method: 'GET' }, mockRes);
-  assert.equal(statusCode, 200);
-  assert.equal(body.service, 'NESTRA');
-  assert.equal(body.status, 'OK');
-  assert.equal(typeof body.timestamp, 'string');
+  const ENV_KEYS = [
+    'DEPLOYMENT_PROFILE',
+    'VITE_DEPLOYMENT_PROFILE',
+    'VITE_DATA_MODE',
+    'VITE_SUPABASE_URL',
+    'SUPABASE_URL',
+    'VITE_SUPABASE_PUBLISHABLE_KEY',
+    'SUPABASE_SECRET_KEY',
+    'DATABASE_URL',
+  ] as const;
 
-  healthHandler({ method: 'POST' }, mockRes);
-  assert.equal(statusCode, 405);
+  const withIsolatedEnv = (overrides: Partial<Record<(typeof ENV_KEYS)[number], string>>, fn: () => void) => {
+    const backup = new Map<string, string | undefined>();
+    for (const k of ENV_KEYS) {
+      backup.set(k, process.env[k]);
+      delete process.env[k];
+    }
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v !== undefined) process.env[k] = v;
+    }
+    try {
+      fn();
+    } finally {
+      for (const [k, prev] of backup.entries()) {
+        if (prev === undefined) delete process.env[k];
+        else process.env[k] = prev;
+      }
+    }
+  };
+
+  const invoke = (method = 'GET') => {
+    let statusCode = 0;
+    let body: Record<string, unknown> = {};
+    const mockRes = {
+      status(c: number) { statusCode = c; return mockRes; },
+      json(p: unknown) { body = p as Record<string, unknown>; },
+      setHeader() {},
+    };
+    healthHandler({ method }, mockRes);
+    return { statusCode, body };
+  };
+
+  // Valid clean default (OFFICIAL)
+  withIsolatedEnv({}, () => {
+    const r = invoke('GET');
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.body.service, 'NESTRA');
+    assert.equal(r.body.status, 'OK');
+    assert.equal(r.body.deploymentProfile, 'OFFICIAL');
+    assert.equal(r.body.dataMode, 'CONNECTED_SUPABASE');
+    assert.equal(typeof r.body.timestamp, 'string');
+    assert.equal(invoke('POST').statusCode, 405);
+  });
+
+  // Valid explicit OFFICIAL
+  withIsolatedEnv(
+    {
+      DEPLOYMENT_PROFILE: 'OFFICIAL',
+      VITE_DEPLOYMENT_PROFILE: 'OFFICIAL',
+      VITE_DATA_MODE: 'CONNECTED_SUPABASE',
+    },
+    () => {
+      const r = invoke('GET');
+      assert.equal(r.statusCode, 200);
+      assert.equal(r.body.status, 'OK');
+      assert.equal(r.body.deploymentProfile, 'OFFICIAL');
+      assert.equal(r.body.dataMode, 'CONNECTED_SUPABASE');
+    }
+  );
+
+  // Valid DEMO using VITE_DEPLOYMENT_PROFILE only (CI QUALITY_CHECK shape)
+  withIsolatedEnv(
+    {
+      VITE_DEPLOYMENT_PROFILE: 'DEMO',
+      VITE_DATA_MODE: 'DEMO_LOCAL',
+    },
+    () => {
+      const r = invoke('GET');
+      assert.equal(r.statusCode, 200);
+      assert.equal(r.body.status, 'OK');
+      assert.equal(r.body.deploymentProfile, 'DEMO');
+      assert.equal(r.body.dataMode, 'DEMO_LOCAL');
+      assert.equal(r.body.authReadiness, 'DEMO_LOCAL_ONLY');
+      assert.equal(r.body.databaseReadiness, 'DISABLED_IN_DEMO');
+    }
+  );
+
+  // Fail closed: invalid explicit profile
+  withIsolatedEnv({ DEPLOYMENT_PROFILE: 'BOGUS' }, () => {
+    const r = invoke('GET');
+    assert.equal(r.body.status, 'MISCONFIGURED');
+    assert.equal(r.body.deploymentProfile, 'INVALID');
+    assert.equal(r.body.dataMode, 'MISCONFIGURED');
+  });
+
+  // Fail closed: conflicting server vs client profile declarations
+  withIsolatedEnv({ DEPLOYMENT_PROFILE: 'OFFICIAL', VITE_DEPLOYMENT_PROFILE: 'DEMO' }, () => {
+    const r = invoke('GET');
+    assert.equal(r.body.status, 'MISCONFIGURED');
+    assert.equal(r.body.deploymentProfile, 'INVALID');
+  });
+
+  // Fail closed: contradictory OFFICIAL + DEMO_LOCAL
+  withIsolatedEnv({ DEPLOYMENT_PROFILE: 'OFFICIAL', VITE_DATA_MODE: 'DEMO_LOCAL' }, () => {
+    const r = invoke('GET');
+    assert.equal(r.body.status, 'MISCONFIGURED');
+    assert.equal(r.body.dataMode, 'MISCONFIGURED');
+  });
+
+  // Fail closed: contradictory DEMO + CONNECTED_SUPABASE
+  withIsolatedEnv({ VITE_DEPLOYMENT_PROFILE: 'DEMO', VITE_DATA_MODE: 'CONNECTED_SUPABASE' }, () => {
+    const r = invoke('GET');
+    assert.equal(r.body.status, 'MISCONFIGURED');
+    assert.equal(r.body.dataMode, 'MISCONFIGURED');
+  });
+
+  // Fail closed: unknown VITE_DATA_MODE
+  withIsolatedEnv({ VITE_DATA_MODE: 'UNKNOWN_MODE' }, () => {
+    const r = invoke('GET');
+    assert.equal(r.body.status, 'MISCONFIGURED');
+    assert.equal(r.body.deploymentProfile, 'INVALID');
+  });
 });
 
 await test('298. [P0 Hotfix 16B] api/payment/health.ts is isolated from payosService/supabaseServer/SDKs and returns safe 200 JSON', async () => {
@@ -7947,6 +8054,80 @@ await test('327. [Public Auth & Account Center 360] Routes, safe redirects, erro
   assert.ok(publicAuthPage.includes('`${OFFICIAL_CANONICAL_DOMAIN}/register`'));
   const demoModal = fs.readFileSync('src/components/DemoCenterModal.tsx', 'utf8');
   assert.ok(demoModal.includes('https://nestra.asia/register'));
+});
+
+await test('328. [Final Patch Certification] Unchecked terms default, real Turnstile CAPTCHA enforcement, suspended-account RLS/RPC, client/server profile parity & /demo freeze', async () => {
+  const fs = await import('node:fs');
+  const { resolveDeploymentProfile } = await import('../src/config/deploymentProfile');
+  const {
+    requireCaptchaTokenError,
+    isAccountStatusSuspended,
+  } = await import('../src/services/supabaseService');
+
+  // 1. Client deploymentProfile rejects conflicting DEPLOYMENT_PROFILE vs VITE_DEPLOYMENT_PROFILE & unknown data modes
+  const conflict = resolveDeploymentProfile({
+    DEPLOYMENT_PROFILE: 'OFFICIAL',
+    VITE_DEPLOYMENT_PROFILE: 'DEMO',
+    VITE_DATA_MODE: 'DEMO_LOCAL',
+  });
+  assert.equal(conflict.isValid, false);
+  assert.equal(conflict.profile, 'INVALID');
+  assert.equal(conflict.demoModeAllowed, false);
+  assert.equal(conflict.realPaymentAllowed, false);
+
+  const unknownData = resolveDeploymentProfile({
+    VITE_DATA_MODE: 'BOGUS_MODE',
+  });
+  assert.equal(unknownData.isValid, false);
+  assert.equal(unknownData.profile, 'INVALID');
+
+  // 2. Terms acceptance checkbox is NEVER preselected
+  const authPage = fs.readFileSync('src/components/auth/PublicAuthPage.tsx', 'utf8');
+  assert.ok(authPage.includes('useState(false)'), 'acceptTerms must initialize to false');
+  assert.equal(authPage.includes('const [acceptTerms, setAcceptTerms] = useState(true)'), false);
+  assert.ok(authPage.includes('data-testid="auth-accept-terms"'));
+
+  // 3. CAPTCHA is genuinely enforced when configured (not just a notice banner)
+  assert.ok(fs.existsSync('src/components/auth/TurnstileWidget.tsx'));
+  assert.ok(authPage.includes('<TurnstileWidget'));
+  assert.ok(authPage.includes('requireCaptchaTokenError('));
+  assert.equal(requireCaptchaTokenError('', 'vi', ''), null);
+  assert.ok(requireCaptchaTokenError('', 'en', '0x4AAAAAA_site_key')?.toLowerCase().includes('captcha'));
+  assert.ok(requireCaptchaTokenError('   ', 'vi', '0x4AAAAAA_site_key')?.includes('CAPTCHA'));
+  assert.equal(requireCaptchaTokenError('verified-token', 'en', '0x4AAAAAA_site_key'), null);
+  const vercelRoot = fs.readFileSync('vercel.json', 'utf8');
+  assert.ok(vercelRoot.includes('https://challenges.cloudflare.com'));
+
+  // 4. Suspended accounts are blocked client-side AND at PostgreSQL RLS/RPC/trigger layers
+  assert.equal(isAccountStatusSuspended('SUSPENDED'), true);
+  assert.equal(isAccountStatusSuspended('suspended'), true);
+  assert.equal(isAccountStatusSuspended('ACTIVE'), false);
+  const supaSvc = fs.readFileSync('src/services/supabaseService.ts', 'utf8');
+  assert.ok(supaSvc.includes('assertCallerAccountActive'));
+  assert.ok(supaSvc.includes("nestra_admin_set_account_status"));
+  const sql018 = fs.readFileSync('supabase/migrations/018_public_auth_account_center.sql', 'utf8');
+  for (const snippet of [
+    'nestra_is_account_active',
+    'AS RESTRICTIVE',
+    'Account is suspended',
+    'nestra_admin_set_account_status',
+    "v_caller_status = 'SUSPENDED'",
+    "account_status <> 'SUSPENDED'",
+  ]) {
+    assert.ok(sql018.includes(snippet), `SQL 018 missing suspension safeguard: ${snippet}`);
+  }
+
+  // 5. Standalone /demo is FROZEN & isolated from new OFFICIAL auth/CAPTCHA changes
+  assert.ok(fs.existsSync('demo/DEMO_FROZEN.json'));
+  const frozenMeta = JSON.parse(fs.readFileSync('demo/DEMO_FROZEN.json', 'utf8')) as { frozen?: boolean };
+  assert.equal(frozenMeta.frozen, true);
+  assert.equal(fs.existsSync('demo/src/components/auth/TurnstileWidget.tsx'), false);
+  const demoVercel = fs.readFileSync('demo/vercel.json', 'utf8');
+  assert.equal(/supabase\.co/i.test(demoVercel), false);
+  assert.equal(/challenges\.cloudflare\.com/i.test(demoVercel), false);
+  const syncScript = fs.readFileSync('scripts/sync-demo-from-root.sh', 'utf8');
+  assert.ok(syncScript.includes('DEMO_FROZEN.json'));
+  assert.ok(syncScript.includes('--allow-unfreeze'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

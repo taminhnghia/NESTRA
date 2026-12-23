@@ -568,6 +568,19 @@ export default function AccountCenterPage({ initialSection, onNavigate }: Accoun
           </div>
         )}
 
+        {displayStatus === 'SUSPENDED' && (
+          <div
+            role="alert"
+            data-testid="account-suspended-banner"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm text-rose-900 font-medium"
+          >
+            {tr(
+              'Tài khoản của bạn đang bị tạm khóa. Mọi thao tác chỉnh sửa, gửi yêu cầu vai trò hoặc thao tác bảo vệ đều bị chặn ở máy chủ cho đến khi quản trị viên khôi phục.',
+              'Your account is currently suspended. Protected mutations, profile updates, and role applications are blocked at the server until restored by an administrator.'
+            )}
+          </div>
+        )}
+
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Sidebar Navigation */}
           <aside className="lg:col-span-3 rounded-2xl border border-[#E2E0D8] bg-white p-3">

@@ -11,8 +11,9 @@
 | Header, mobile drawer & protected-route Login/Register CTAs | **Implemented in Code** | Visible in `OFFICIAL` (`SUPABASE` mode) when signed out |
 | Google OAuth PKCE + Email/Password + Resend Verification + Password Recovery & Change | **Implemented in Code** | Uses `supabaseService.ts` + `AuthContext.tsx` |
 | Safe redirect validation (`isValidSafeRedirectPath`), client burst throttle, VI/EN error localization | **Implemented in Code** | Covered by unit tests |
-| Optional CAPTCHA readiness (`VITE_TURNSTILE_SITE_KEY`) | **Implemented in Code** | UI note & env hook ready; activate in Supabase Auth once site key is provisioned |
-| `DEMO` / `OFFICIAL` auth boundary isolation | **Implemented in Code** | `AuthContext` only attaches Supabase when `AUTH_MODE === 'SUPABASE'` |
+| Real Cloudflare Turnstile CAPTCHA enforcement (`VITE_TURNSTILE_SITE_KEY`) | **Implemented in Code** | `TurnstileWidget.tsx` loads widget, blocks submit/resend when token missing, passes `captchaToken` to Supabase Auth, CSP updated on `OFFICIAL` only |
+| Unchecked registration terms checkbox (`acceptTerms = false`) | **Implemented in Code** | Explicit opt-in required before creating an account |
+| `DEMO` / `OFFICIAL` auth boundary isolation (`/demo` frozen) | **Implemented in Code** | `demo/DEMO_FROZEN.json` locks `/demo`; no Turnstile/Supabase CSP bleed |
 | Live Resend SMTP email delivery & verification round-trip | **Pending External Verification** | Configure Resend SMTP in Supabase Dashboard and test on real browser |
 | Live Google OAuth PKCE sign-in / callback / logout | **Pending External Verification** | Enable Google Provider in Supabase Auth and verify on `https://nestra.asia` |
 | Dedicated `NESTRA-DEMO` Vercel project (`https://demo.nestra.asia`) | **Pending External Verification** | Create project with `Root Directory = demo` and attach DNS CNAME |

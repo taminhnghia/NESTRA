@@ -24,6 +24,7 @@ import {
   isValidSafeRedirectPath,
   localizeAuthError,
   OFFICIAL_CANONICAL_DOMAIN,
+  requireCaptchaTokenError,
   resendVerificationEmail,
   sendPasswordReset,
   signInWithEmailPassword,
@@ -31,6 +32,7 @@ import {
   signUpWithEmail,
 } from '../../services/supabaseService';
 import { computePasswordStrength } from '../../services/accountCenterService';
+import { TurnstileWidget } from './TurnstileWidget';
 
 interface PublicAuthPageProps {
   mode: 'login' | 'register' | 'forgot';
@@ -60,7 +62,9 @@ export default function PublicAuthPage({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [acceptTerms, setAcceptTerms] = useState(true);
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaResetCounter, setCaptchaResetCounter] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -107,10 +111,16 @@ export default function PublicAuthPage({
       );
       return;
     }
+    const captchaErr = requireCaptchaTokenError(captchaToken, lang, captchaSiteKey);
+    if (captchaErr) {
+      setErrorMsg(captchaErr);
+      return;
+    }
     setResendBusy(true);
     setErrorMsg('');
-    const res = await resendVerificationEmail(targetEmail);
+    const res = await resendVerificationEmail(targetEmail, captchaToken);
     setResendBusy(false);
+    setCaptchaResetCounter((n) => n + 1);
     if (res.ok) {
       setInfoMsg(
         tr(
@@ -160,10 +170,17 @@ export default function PublicAuthPage({
       return;
     }
 
+    const captchaErr = requireCaptchaTokenError(captchaToken, lang, captchaSiteKey);
+    if (captchaErr) {
+      setErrorMsg(captchaErr);
+      return;
+    }
+
     setBusy(true);
     try {
       if (mode === 'login') {
-        const res = await signInWithEmailPassword(email, password);
+        const res = await signInWithEmailPassword(email, password, captchaToken);
+        setCaptchaResetCounter((n) => n + 1);
         if (!res.ok) {
           const localized = localizeAuthError(res.error, lang);
           setErrorMsg(localized);
@@ -203,7 +220,9 @@ export default function PublicAuthPage({
           fullName,
           phone,
           requestedRole: 'seeker',
+          captchaToken,
         });
+        setCaptchaResetCounter((n) => n + 1);
         if (!res.ok) {
           setErrorMsg(localizeAuthError(res.error, lang));
           return;
@@ -220,7 +239,8 @@ export default function PublicAuthPage({
           onNavigate('/onboarding');
         }
       } else {
-        const res = await sendPasswordReset(email);
+        const res = await sendPasswordReset(email, captchaToken);
+        setCaptchaResetCounter((n) => n + 1);
         if (!res.ok) {
           // Avoid revealing whether a specific email exists
           if (/rate limit/i.test(res.error || '')) {
@@ -652,6 +672,7 @@ export default function PublicAuthPage({
                 <label className="flex items-start gap-2.5 text-xs text-[#58666E] cursor-pointer">
                   <input
                     type="checkbox"
+                    data-testid="auth-accept-terms"
                     checked={acceptTerms}
                     onChange={(e) => setAcceptTerms(e.target.checked)}
                     className="mt-0.5 accent-[#20A47B]"
@@ -667,12 +688,12 @@ export default function PublicAuthPage({
             )}
 
             {captchaSiteKey && !demoMode && (
-              <div className="rounded-lg border border-[#E2E0D8] bg-[#F7F6F2] px-3 py-2 text-[11px] text-[#58666E]">
-                {tr(
-                  'Đã phát hiện cấu hình CAPTCHA bảo vệ chống lạm dụng (Turnstile).',
-                  'CAPTCHA abuse protection (Turnstile) site key detected.'
-                )}
-              </div>
+              <TurnstileWidget
+                siteKey={captchaSiteKey}
+                resetSignal={captchaResetCounter}
+                lang={lang}
+                onTokenChange={setCaptchaToken}
+              />
             )}
 
             <button

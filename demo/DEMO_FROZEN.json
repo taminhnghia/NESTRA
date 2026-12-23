@@ -1,0 +1,16 @@
+{
+  "frozen": true,
+  "frozenAt": "2026-12-23",
+  "baselineCommit": "b4b0aa672e4b1a2956da525c53d07ed250eda350",
+  "policy": "FREEZE_DEMO_NO_OFFICIAL_AUTH_PROPAGATION",
+  "note": "Standalone /demo is frozen to preserve existing UI, navigation, maps, sample accounts, and workflows. Do not propagate new OFFICIAL account, CAPTCHA, or Supabase Auth features into /demo.",
+  "lockedInvariants": [
+    "DEPLOYMENT_PROFILE=DEMO",
+    "DATA_MODE=DEMO_LOCAL",
+    "AUTH_MODE=DEMO",
+    "PAYMENT_MODE=DISABLED",
+    "COMMERCIAL_MODE=DISABLED",
+    "NESTRA_PRO_MODE=MOCK",
+    "ALLOW_INDEXING=false"
+  ]
+}

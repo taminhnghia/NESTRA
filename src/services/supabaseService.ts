@@ -74,6 +74,7 @@ export async function signUpWithEmail(input: {
   fullName: string;
   requestedRole?: string;
   phone?: string;
+  captchaToken?: string;
 }): Promise<SupabaseAuthResult<{ user: User | null; session: Session | null; verificationRequired: boolean }>> {
   const email = input.email.trim().toLowerCase();
   if (!email || !email.includes('@')) {
@@ -85,6 +86,8 @@ export async function signUpWithEmail(input: {
   if (!input.fullName.trim()) {
     return { ok: false, error: 'Vui lòng nhập họ và tên.' };
   }
+  const captchaError = requireCaptchaTokenError(input.captchaToken);
+  if (captchaError) return { ok: false, error: captchaError };
 
   // Only pass sanitized non-privileged requested_role; server/DB enforces real role grants
   const safeRole = sanitizeRequestedRegistrationRole(input.requestedRole);
@@ -96,6 +99,7 @@ export async function signUpWithEmail(input: {
       password: input.password,
       options: {
         emailRedirectTo: getAuthRedirectUrl('/auth/callback'),
+        ...(input.captchaToken?.trim() ? { captchaToken: input.captchaToken.trim() } : {}),
         data: {
           full_name: input.fullName.trim(),
           phone: input.phone?.trim() || null,
@@ -119,16 +123,20 @@ export async function signUpWithEmail(input: {
 
 export async function signInWithEmailPassword(
   email: string,
-  password: string
+  password: string,
+  captchaToken?: string
 ): Promise<SupabaseAuthResult<{ user: User; session: Session }>> {
   if (!email.trim() || !password) {
     return { ok: false, error: 'Vui lòng nhập đầy đủ email và mật khẩu.' };
   }
+  const captchaError = requireCaptchaTokenError(captchaToken);
+  if (captchaError) return { ok: false, error: captchaError };
   try {
     const supabase = requireSupabaseClient();
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
+      ...(captchaToken?.trim() ? { options: { captchaToken: captchaToken.trim() } } : {}),
     });
     if (error || !data.user || !data.session) {
       return { ok: false, error: error?.message || 'Đăng nhập thất bại.' };
@@ -158,14 +166,20 @@ export async function signInWithGoogleOAuth(): Promise<SupabaseAuthResult<{ url?
   }
 }
 
-export async function sendPasswordReset(email: string): Promise<SupabaseAuthResult<true>> {
+export async function sendPasswordReset(
+  email: string,
+  captchaToken?: string
+): Promise<SupabaseAuthResult<true>> {
   if (!email.trim() || !email.includes('@')) {
     return { ok: false, error: 'Email không hợp lệ.' };
   }
+  const captchaError = requireCaptchaTokenError(captchaToken);
+  if (captchaError) return { ok: false, error: captchaError };
   try {
     const supabase = requireSupabaseClient();
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
       redirectTo: getAuthRedirectUrl('/auth/reset-password'),
+      ...(captchaToken?.trim() ? { captchaToken: captchaToken.trim() } : {}),
     });
     if (error) return { ok: false, error: error.message };
     return { ok: true, data: true };
@@ -202,6 +216,25 @@ export function getCaptchaSiteKey(): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * Returns an error string when CAPTCHA is configured (VITE_TURNSTILE_SITE_KEY)
+ * and no verification token was supplied.
+ */
+export function requireCaptchaTokenError(
+  captchaToken: string | undefined,
+  lang: 'vi' | 'en' = 'vi',
+  siteKeyOverride?: string
+): string | null {
+  const siteKey = (siteKeyOverride ?? getCaptchaSiteKey()).trim();
+  if (!siteKey) return null;
+  if (!captchaToken || !captchaToken.trim()) {
+    return lang === 'en'
+      ? 'Please complete the CAPTCHA security verification before continuing.'
+      : 'Vui lòng hoàn thành xác minh bảo mật (CAPTCHA) trước khi tiếp tục.';
+  }
+  return null;
 }
 
 const CLIENT_RATE_LIMIT_BUCKETS = new Map<string, number[]>();
@@ -278,12 +311,15 @@ export function localizeAuthError(rawError: string | undefined, lang: 'vi' | 'en
 }
 
 export async function resendVerificationEmail(
-  email: string
+  email: string,
+  captchaToken?: string
 ): Promise<SupabaseAuthResult<true>> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) {
     return { ok: false, error: 'Email không hợp lệ.' };
   }
+  const captchaError = requireCaptchaTokenError(captchaToken);
+  if (captchaError) return { ok: false, error: captchaError };
   try {
     const supabase = requireSupabaseClient();
     const { error } = await supabase.auth.resend({
@@ -291,6 +327,7 @@ export async function resendVerificationEmail(
       email: cleanEmail,
       options: {
         emailRedirectTo: getAuthRedirectUrl('/auth/callback'),
+        ...(captchaToken?.trim() ? { captchaToken: captchaToken.trim() } : {}),
       },
     });
     if (error) return { ok: false, error: error.message };
@@ -366,6 +403,29 @@ export async function fetchAccountProfileRow(userId: string): Promise<SupabaseAu
   }
 }
 
+/**
+ * Client-side pre-flight guard for suspended accounts (defense-in-depth).
+ * Authoritative enforcement lives in PostgreSQL RLS (RESTRICTIVE policies) and triggers.
+ */
+export function isAccountStatusSuspended(status: unknown): boolean {
+  return String(status || '').trim().toUpperCase() === 'SUSPENDED';
+}
+
+async function assertCallerAccountActive(
+  client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  userId: string
+): Promise<string | null> {
+  const { data } = await client
+    .from('profiles')
+    .select('account_status')
+    .eq('id', userId)
+    .maybeSingle();
+  if (data && isAccountStatusSuspended((data as { account_status?: string }).account_status)) {
+    return 'Tài khoản đang bị tạm khóa nên không thể thực hiện thao tác này. Vui lòng liên hệ quản trị viên.';
+  }
+  return null;
+}
+
 export async function updateAccountProfileRow(
   userId: string,
   patch: Record<string, unknown>
@@ -379,6 +439,8 @@ export async function updateAccountProfileRow(
     if (!forbiddenKeys.includes(k)) sanitized[k] = v;
   }
   try {
+    const suspendedErr = await assertCallerAccountActive(client, userId);
+    if (suspendedErr) return { ok: false, error: suspendedErr };
     const { error } = await client.from('profiles').update(sanitized).eq('id', userId);
     if (error) return { ok: false, error: error.message };
     return { ok: true, data: true };
@@ -400,6 +462,8 @@ export async function submitRoleApplicationRow(input: {
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
   try {
+    const suspendedErr = await assertCallerAccountActive(client, input.userId);
+    if (suspendedErr) return { ok: false, error: suspendedErr };
     const { data, error } = await client
       .from('role_applications')
       .insert({
@@ -447,6 +511,8 @@ export async function submitOrganizationRequestRow(input: {
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
   try {
+    const suspendedErr = await assertCallerAccountActive(client, input.requesterUserId);
+    if (suspendedErr) return { ok: false, error: suspendedErr };
     const { data, error } = await client
       .from('organization_requests')
       .insert({
@@ -509,6 +575,8 @@ export async function requestAccountDeletionRow(
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
   try {
+    const suspendedErr = await assertCallerAccountActive(client, userId);
+    if (suspendedErr) return { ok: false, error: suspendedErr };
     const { error } = await client
       .from('profiles')
       .update({
@@ -568,11 +636,11 @@ export async function adminUpdateUserAccountStatus(
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
   try {
-    const patch =
-      status === 'SUSPENDED'
-        ? { account_status: 'SUSPENDED', suspended_at: new Date().toISOString(), suspension_reason: reason.slice(0, 500) }
-        : { account_status: 'ACTIVE', suspended_at: null, suspension_reason: null };
-    const { error } = await client.from('profiles').update(patch).eq('id', targetUserId);
+    const { error } = await client.rpc('nestra_admin_set_account_status', {
+      p_target_user_id: targetUserId,
+      p_status: status,
+      p_reason: reason.slice(0, 500),
+    });
     if (error) return { ok: false, error: error.message };
     return { ok: true, data: true };
   } catch (err) {

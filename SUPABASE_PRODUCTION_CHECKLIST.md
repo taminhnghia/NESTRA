@@ -3,23 +3,25 @@
 > **DO NOT attach Supabase production credentials to `NESTRA-DEMO` (`demo.nestra.asia`).**  
 > **NEVER reset a production database or run fake user seeds against live data.**
 
-## 1. Migrations Audit (`001`–`016`)
-- `001_core_identity.sql` — `roles`, `permissions`, `role_permissions`, `profiles`, `access_grants`, anti-escalation trigger (`nestra_guard_profile_privilege_escalation`), auto-profile trigger (`nestra_handle_new_auth_user` defaulting to `'seeker'`).
-- `002_organizations_permissions.sql` — `organizations`, `organization_members`, `workspaces`, `workspace_members`, `SECURITY DEFINER` helpers.
-- `003`–`008` — Property inventory, marketplace, transactions, broker/operator, living marketplace, notifications/realtime.
-- `009_storage_policies.sql` — 5 public image buckets (`5MB`) + strictly private `private-documents` (`10MB`, owner/admin only, `auth.uid()` folder prefix).
-- `010_payment_foundation.sql`, `014_payment_security_p0.sql`, `015_payment_webhook_strict_p0.sql` — Payment schema & strict atomic reconciliation RPCs.
-- `011_rls_policies.sql` — RLS enabled across all exposed public tables (deny-by-default).
-- `012_database_functions.sql` — Helper functions.
-- `013_demo_seed_optional.sql` — Optional catalog reference rows ONLY (`NO fake user accounts`, all `commercial_plans.active = false`).
-- **`016_account_master_roles.sql`** *(additive & idempotent)* — Reconciles the remaining 14 role keys in `public.roles` using `INSERT ... ON CONFLICT (key) DO NOTHING`. Run in SQL Editor on `OFFICIAL` without resetting anything.
-- **`017_official_super_admin_bootstrap.sql`** *(additive & idempotent)* — Safely promotes verified `taminhnghia.com@gmail.com` (`email_confirmed_at IS NOT NULL`) to `super_admin` after first verified sign-in. Zero hardcoded passwords or frontend bypasses.
-- **`018_public_auth_account_center.sql`** *(additive & idempotent)* — Extends `public.profiles` for Account Center 360 & Onboarding, hardens `nestra_guard_profile_privilege_escalation()` (`account_status`, `suspended_*`), creates RLS-protected `role_applications`, `organization_requests`, and `security_audit_logs`, and adds `nestra_review_role_application` RPC.
+## 1. Migrations Audit & Exact Execution Order (`001`–`018`)
+Execute strictly in numerical order (NEVER reset live data, NEVER run fictional user seeds):
+1. `001_core_identity.sql` — `nestra_set_updated_at()`, `roles` (12 base roles), `permissions`, `profiles`, `access_grants`, `nestra_handle_new_auth_user()` (defaults to `'seeker'`), `nestra_guard_profile_privilege_escalation()`.
+2. `002_organizations_permissions.sql` — `organizations`, `organization_members`, `workspaces`, `workspace_members`, `nestra_is_platform_admin()`, `nestra_is_org_member()`, `nestra_has_org_role()`.
+3. `003_property_inventory.sql` → `008_notifications_realtime.sql` — Inventory, marketplace, transactions, broker/operator, living services, notifications/realtime (depend on `001`–`002`).
+4. `009_storage_policies.sql` — 5 public image buckets (`5MB`) + private `private-documents` (`10MB`, owner/admin only, `auth.uid()` prefix; depends on `nestra_is_platform_admin()` from `002`).
+5. `010_payment_foundation.sql` — Payment tables & audit logs.
+6. `011_rls_policies.sql` — Enables RLS across all exposed public tables (deny-by-default).
+7. `012_database_functions.sql` — Server-side transactional helper functions.
+8. `013_demo_seed_optional.sql` — Optional catalog reference rows ONLY (`NO fake user accounts`, all `commercial_plans.active = false`; safe to skip on zero-data `OFFICIAL`).
+9. `014_payment_security_p0.sql` & `015_payment_webhook_strict_p0.sql` — Strict atomic payment reconciliation RPCs & audit security.
+10. **`016_account_master_roles.sql`** *(missing-migration action if not yet run; additive & idempotent)* — Reconciles remaining 14 role keys in `public.roles` (`INSERT ... ON CONFLICT (key) DO NOTHING`).
+11. **`017_official_super_admin_bootstrap.sql`** *(run AFTER first verified login of `taminhnghia.com@gmail.com` on `https://nestra.asia`)* — Promotes verified account (`email_confirmed_at IS NOT NULL`) to `super_admin` and grants `admin:super`. Zero passwords or frontend bypasses.
+12. **`018_public_auth_account_center.sql`** *(additive & idempotent; depends on `001`, `002`, `011`, `016`)* — Extends `public.profiles`, adds `nestra_is_account_active()`, hardens `nestra_guard_profile_privilege_escalation()`, creates RLS-protected `role_applications`, `organization_requests`, `security_audit_logs`, adds `RESTRICTIVE` RLS policies blocking `SUSPENDED` accounts from protected mutations across 20 tables, hardens `nestra_review_role_application` RPC, and adds `nestra_admin_set_account_status` RPC with immutable audit logging.
 
 ## 2. Environment Variables on `NESTRA-OFFICIAL`
-- Browser-safe (build/client): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (must NOT start with `sb_secret_`), and optional `VITE_TURNSTILE_SITE_KEY` (Cloudflare Turnstile site key for Auth CAPTCHA readiness).
+- Browser-safe (build/client): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (must NOT start with `sb_secret_`), and optional `VITE_TURNSTILE_SITE_KEY` (enforces real Cloudflare Turnstile widget when set).
 - Server-only (Vercel Serverless Functions ONLY): **`SUPABASE_SECRET_KEY`** *(currently **missing** on live `/api/payment/health` → `serverSupabaseStatus: "NOT_CONFIGURED"`)* and `DATABASE_URL`.
-- Never place `SUPABASE_SECRET_KEY`, `DATABASE_URL`, or Google Client Secret in `VITE_*`, GitHub commits, or browser bundles.
+- Never place `SUPABASE_SECRET_KEY`, `DATABASE_URL`, Turnstile Secret Key, or Google Client Secret in `VITE_*`, GitHub commits, or browser bundles.
 
 ## 3. Supabase Auth, Google OAuth PKCE & Resend SMTP
 1. **Site URL**: `https://nestra.asia`

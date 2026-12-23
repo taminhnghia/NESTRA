@@ -18,18 +18,48 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS deletion_reason TEXT;
 
--- 2. Harden privilege-escalation guard trigger to also protect account_status & suspension fields
+-- 2. Active-account helper (blocks SUSPENDED accounts at database RLS & RPC boundaries)
+CREATE OR REPLACE FUNCTION public.nestra_is_account_active(p_user_id UUID DEFAULT auth.uid())
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    WHERE p.id = p_user_id
+      AND p.account_status <> 'SUSPENDED'
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.nestra_is_account_active(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.nestra_is_account_active(UUID) TO authenticated;
+
+-- 3. Harden privilege-escalation & suspension guard trigger
 CREATE OR REPLACE FUNCTION public.nestra_guard_profile_privilege_escalation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+  v_caller_is_active_admin BOOLEAN := false;
 BEGIN
-  IF auth.uid() IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM public.profiles p
-    WHERE p.id = auth.uid() AND p.platform_role IN ('admin', 'super_admin')
-  ) THEN
+  IF auth.uid() IS NOT NULL THEN
+    SELECT EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = auth.uid()
+        AND p.platform_role IN ('admin', 'super_admin')
+        AND p.account_status <> 'SUSPENDED'
+    ) INTO v_caller_is_active_admin;
+  END IF;
+
+  IF auth.uid() IS NOT NULL AND NOT v_caller_is_active_admin THEN
+    IF OLD.account_status = 'SUSPENDED' THEN
+      RAISE EXCEPTION 'Account is suspended: profile mutations are denied.';
+    END IF;
     IF NEW.platform_role IS DISTINCT FROM OLD.platform_role THEN
       RAISE EXCEPTION 'Unauthorized role mutation: platform_role requires authorized approval.';
     END IF;
@@ -40,7 +70,7 @@ BEGIN
       RAISE EXCEPTION 'Unauthorized verification mutation.';
     END IF;
     IF NEW.account_status IS DISTINCT FROM OLD.account_status
-       AND NEW.account_status IN ('ACTIVE', 'SUSPENDED') THEN
+       AND NEW.account_status <> 'DELETION_REQUESTED' THEN
       RAISE EXCEPTION 'Unauthorized account_status mutation: requires administrator approval.';
     END IF;
     IF NEW.suspended_at IS DISTINCT FROM OLD.suspended_at
@@ -48,12 +78,13 @@ BEGIN
       RAISE EXCEPTION 'Unauthorized suspension mutation: requires administrator approval.';
     END IF;
   END IF;
+
   NEW.revision = OLD.revision + 1;
   RETURN NEW;
 END;
 $$;
 
--- 3. Role Applications (supports 20-role Account Master approval workflow)
+-- 4. Role Applications (supports 20-role Account Master approval workflow)
 CREATE TABLE IF NOT EXISTS public.role_applications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -86,7 +117,9 @@ CREATE POLICY role_apps_select_own_or_admin ON public.role_applications
     auth.uid() = user_id
     OR EXISTS (
       SELECT 1 FROM public.profiles p
-      WHERE p.id = auth.uid() AND p.platform_role IN ('admin', 'super_admin', 'moderator')
+      WHERE p.id = auth.uid()
+        AND p.platform_role IN ('admin', 'super_admin', 'moderator')
+        AND p.account_status <> 'SUSPENDED'
     )
   );
 
@@ -94,6 +127,7 @@ DROP POLICY IF EXISTS role_apps_insert_safe_self ON public.role_applications;
 CREATE POLICY role_apps_insert_safe_self ON public.role_applications
   FOR INSERT WITH CHECK (
     auth.uid() = user_id
+    AND public.nestra_is_account_active(auth.uid())
     AND status = 'PENDING'
     AND reviewer_id IS NULL
     AND reviewer_note IS NULL
@@ -113,11 +147,13 @@ CREATE POLICY role_apps_update_admin_only ON public.role_applications
   FOR UPDATE USING (
     EXISTS (
       SELECT 1 FROM public.profiles p
-      WHERE p.id = auth.uid() AND p.platform_role IN ('admin', 'super_admin')
+      WHERE p.id = auth.uid()
+        AND p.platform_role IN ('admin', 'super_admin')
+        AND p.account_status <> 'SUSPENDED'
     )
   );
 
--- 4. Organization Approval Requests
+-- 5. Organization Approval Requests
 CREATE TABLE IF NOT EXISTS public.organization_requests (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   requester_user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -153,7 +189,9 @@ CREATE POLICY org_reqs_select_own_or_admin ON public.organization_requests
     auth.uid() = requester_user_id
     OR EXISTS (
       SELECT 1 FROM public.profiles p
-      WHERE p.id = auth.uid() AND p.platform_role IN ('admin', 'super_admin')
+      WHERE p.id = auth.uid()
+        AND p.platform_role IN ('admin', 'super_admin')
+        AND p.account_status <> 'SUSPENDED'
     )
   );
 
@@ -161,6 +199,7 @@ DROP POLICY IF EXISTS org_reqs_insert_own ON public.organization_requests;
 CREATE POLICY org_reqs_insert_own ON public.organization_requests
   FOR INSERT WITH CHECK (
     auth.uid() = requester_user_id
+    AND public.nestra_is_account_active(auth.uid())
     AND status = 'PENDING'
     AND reviewer_id IS NULL
     AND reviewer_note IS NULL
@@ -171,11 +210,13 @@ CREATE POLICY org_reqs_update_admin_only ON public.organization_requests
   FOR UPDATE USING (
     EXISTS (
       SELECT 1 FROM public.profiles p
-      WHERE p.id = auth.uid() AND p.platform_role IN ('admin', 'super_admin')
+      WHERE p.id = auth.uid()
+        AND p.platform_role IN ('admin', 'super_admin')
+        AND p.account_status <> 'SUSPENDED'
     )
   );
 
--- 5. Security Audit Logs (immutable append-only trail)
+-- 6. Security Audit Logs (immutable append-only trail)
 CREATE TABLE IF NOT EXISTS public.security_audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   actor_user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
@@ -201,15 +242,70 @@ CREATE POLICY sec_audit_select_own_or_admin ON public.security_audit_logs
     OR auth.uid() = target_user_id
     OR EXISTS (
       SELECT 1 FROM public.profiles p
-      WHERE p.id = auth.uid() AND p.platform_role IN ('admin', 'super_admin')
+      WHERE p.id = auth.uid()
+        AND p.platform_role IN ('admin', 'super_admin')
+        AND p.account_status <> 'SUSPENDED'
     )
   );
 
 DROP POLICY IF EXISTS sec_audit_insert_authenticated ON public.security_audit_logs;
 CREATE POLICY sec_audit_insert_authenticated ON public.security_audit_logs
-  FOR INSERT WITH CHECK (auth.uid() = actor_user_id);
+  FOR INSERT WITH CHECK (
+    auth.uid() = actor_user_id
+    AND public.nestra_is_account_active(auth.uid())
+  );
 
--- 6. Server-side RPC for authorized role application review (prevents client bypass)
+-- 7. RESTRICTIVE RLS policies: block SUSPENDED accounts from ALL protected direct API mutations
+DO $$
+DECLARE
+  v_tbl TEXT;
+BEGIN
+  FOREACH v_tbl IN ARRAY ARRAY[
+    'profiles',
+    'role_applications',
+    'organization_requests',
+    'security_audit_logs',
+    'organizations',
+    'properties',
+    'buildings',
+    'rooms',
+    'listings',
+    'favorites',
+    'compare_sets',
+    'saved_searches',
+    'rental_requests',
+    'rental_applications',
+    'rental_passports',
+    'passport_consents',
+    'messages',
+    'broker_leads',
+    'service_requests',
+    'support_tickets'
+  ] LOOP
+    IF to_regclass('public.' || v_tbl) IS NOT NULL THEN
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', 'nestra_block_suspended_ins_' || v_tbl, v_tbl);
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.nestra_is_account_active(auth.uid()))',
+        'nestra_block_suspended_ins_' || v_tbl,
+        v_tbl
+      );
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', 'nestra_block_suspended_upd_' || v_tbl, v_tbl);
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.nestra_is_account_active(auth.uid())) WITH CHECK (public.nestra_is_account_active(auth.uid()))',
+        'nestra_block_suspended_upd_' || v_tbl,
+        v_tbl
+      );
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', 'nestra_block_suspended_del_' || v_tbl, v_tbl);
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR DELETE TO authenticated USING (public.nestra_is_account_active(auth.uid()))',
+        'nestra_block_suspended_del_' || v_tbl,
+        v_tbl
+      );
+    END IF;
+  END LOOP;
+END $$;
+
+-- 8. Server-side RPC for authorized role application review (blocks self-approval, privileged roles & suspended admins)
 CREATE OR REPLACE FUNCTION public.nestra_review_role_application(
   p_application_id UUID,
   p_decision TEXT,
@@ -222,15 +318,16 @@ SET search_path = public
 AS $$
 DECLARE
   v_caller_role TEXT;
+  v_caller_status TEXT;
   v_app RECORD;
   v_safe_decision TEXT;
 BEGIN
-  SELECT platform_role INTO v_caller_role
+  SELECT platform_role, account_status INTO v_caller_role, v_caller_status
   FROM public.profiles
   WHERE id = auth.uid();
 
-  IF v_caller_role IS NULL OR v_caller_role NOT IN ('admin', 'super_admin') THEN
-    RAISE EXCEPTION 'Unauthorized: only admin or super_admin can review role applications.';
+  IF v_caller_role IS NULL OR v_caller_role NOT IN ('admin', 'super_admin') OR v_caller_status = 'SUSPENDED' THEN
+    RAISE EXCEPTION 'Unauthorized: only active admin or super_admin can review role applications.';
   END IF;
 
   v_safe_decision := upper(trim(coalesce(p_decision, '')));
@@ -269,6 +366,7 @@ BEGIN
       role_approved = true,
       updated_at = timezone('utc', now())
     WHERE id = v_app.user_id
+      AND account_status <> 'SUSPENDED'
       AND platform_role NOT IN ('admin', 'super_admin', 'org_admin', 'moderator');
   ELSIF v_safe_decision = 'SUSPENDED' THEN
     UPDATE public.profiles
@@ -303,3 +401,89 @@ $$;
 
 REVOKE ALL ON FUNCTION public.nestra_review_role_application(UUID, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.nestra_review_role_application(UUID, TEXT, TEXT) TO authenticated;
+
+-- 9. Server-side RPC for suspending / restoring accounts with immutable audit log
+CREATE OR REPLACE FUNCTION public.nestra_admin_set_account_status(
+  p_target_user_id UUID,
+  p_status TEXT,
+  p_reason TEXT DEFAULT ''
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_caller_role TEXT;
+  v_caller_status TEXT;
+  v_target_role TEXT;
+  v_safe_status TEXT;
+BEGIN
+  SELECT platform_role, account_status INTO v_caller_role, v_caller_status
+  FROM public.profiles
+  WHERE id = auth.uid();
+
+  IF v_caller_role IS NULL OR v_caller_role NOT IN ('admin', 'super_admin') OR v_caller_status = 'SUSPENDED' THEN
+    RAISE EXCEPTION 'Unauthorized: only active admin or super_admin can modify account status.';
+  END IF;
+
+  v_safe_status := upper(trim(coalesce(p_status, '')));
+  IF v_safe_status NOT IN ('ACTIVE', 'SUSPENDED') THEN
+    RAISE EXCEPTION 'Invalid status. Must be ACTIVE or SUSPENDED.';
+  END IF;
+
+  IF p_target_user_id = auth.uid() THEN
+    RAISE EXCEPTION 'Administrators cannot suspend or modify their own account status.';
+  END IF;
+
+  SELECT platform_role INTO v_target_role FROM public.profiles WHERE id = p_target_user_id;
+  IF v_target_role IS NULL THEN
+    RAISE EXCEPTION 'Target profile not found.';
+  END IF;
+
+  IF v_target_role = 'super_admin' AND v_caller_role <> 'super_admin' THEN
+    RAISE EXCEPTION 'Only super_admin can modify a super_admin account.';
+  END IF;
+
+  IF v_safe_status = 'SUSPENDED' THEN
+    UPDATE public.profiles
+    SET
+      account_status = 'SUSPENDED',
+      suspended_at = timezone('utc', now()),
+      suspension_reason = left(coalesce(p_reason, ''), 500),
+      updated_at = timezone('utc', now())
+    WHERE id = p_target_user_id;
+  ELSE
+    UPDATE public.profiles
+    SET
+      account_status = 'ACTIVE',
+      suspended_at = NULL,
+      suspension_reason = NULL,
+      updated_at = timezone('utc', now())
+    WHERE id = p_target_user_id;
+  END IF;
+
+  INSERT INTO public.security_audit_logs (
+    actor_user_id,
+    target_user_id,
+    action,
+    entity_type,
+    entity_id,
+    summary,
+    metadata
+  ) VALUES (
+    auth.uid(),
+    p_target_user_id,
+    'ACCOUNT_STATUS_' || v_safe_status,
+    'profiles',
+    p_target_user_id::text,
+    'Account status set to ' || v_safe_status,
+    jsonb_build_object('reason', left(coalesce(p_reason, ''), 500))
+  );
+
+  RETURN jsonb_build_object('ok', true, 'status', v_safe_status);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nestra_admin_set_account_status(UUID, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.nestra_admin_set_account_status(UUID, TEXT, TEXT) TO authenticated;

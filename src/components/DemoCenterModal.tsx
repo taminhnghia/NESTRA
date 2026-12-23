@@ -3,6 +3,7 @@ import { FlaskConical, RotateCcw, Users, X, ShieldAlert, Briefcase } from 'lucid
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { defaultRouteForWorkspace } from '../services/workspaceService';
+import { isDemoModeAllowed } from '../config/runtimeConfig';
 
 export function DemoCenterModal({
   open,
@@ -26,7 +27,7 @@ export function DemoCenterModal({
   const { lang, tr } = useLanguage();
   const [confirmReset, setConfirmReset] = useState(false);
 
-  if (!open) return null;
+  if (!open || !isDemoModeAllowed()) return null;
 
   const scenarios = [
     {
@@ -135,7 +136,7 @@ export function DemoCenterModal({
             <Users className="h-3.5 w-3.5" /> {tr('Chuyển tài khoản mẫu', 'Switch demo account')}
           </h3>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {db.users.slice(0, 8).map((u) => (
+            {db.users.map((u) => (
               <button
                 key={u.id}
                 type="button"

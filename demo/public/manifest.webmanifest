@@ -1,0 +1,33 @@
+{
+  "id": "/demo",
+  "name": "NESTRA DEMO – Bản Huấn Luyện",
+  "short_name": "NESTRA DEMO",
+  "description": "Môi trường mô phỏng an toàn để huấn luyện nhân sự và cho khách hàng trải nghiệm NESTRA.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#123D35",
+  "background_color": "#F7F6F2",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

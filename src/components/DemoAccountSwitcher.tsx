@@ -3,6 +3,7 @@ import { ChevronDown, UserCheck } from 'lucide-react';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getLocalizedRoleLabel } from '../i18n/content';
+import { isDemoModeAllowed } from '../config/runtimeConfig';
 
 export function DemoAccountSwitcher({ compact = false }: { compact?: boolean }) {
   const { db, currentUser, switchDemoUser } = useAppStore();
@@ -21,7 +22,7 @@ export function DemoAccountSwitcher({ compact = false }: { compact?: boolean }) 
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [open]);
 
-  if (!db.featureFlags.ENABLE_DEMO_MODE) return null;
+  if (!isDemoModeAllowed() || !db.featureFlags.ENABLE_DEMO_MODE) return null;
 
   return (
     <div className="relative" ref={ref}>

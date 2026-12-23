@@ -5,6 +5,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { canAccessOrganization, hasPermission, hasRole } from '../../services/authService';
 import { getLocalizedRoleLabel } from '../../i18n/content';
 import type { PermissionKey, RoleKey } from '../../types/domain';
+import { isDemoModeAllowed } from '../../config/runtimeConfig';
 
 interface UnauthorizedProps {
   title: string;
@@ -21,7 +22,7 @@ export function UnauthorizedPanel({
 }: UnauthorizedProps) {
   const { db, currentUser, switchDemoUser } = useAppStore();
   const { lang } = useLanguage();
-  const demoMode = db.featureFlags.ENABLE_DEMO_MODE;
+  const demoMode = isDemoModeAllowed() && db.featureFlags.ENABLE_DEMO_MODE;
 
   const suggestedUsers =
     suggestedRoles.length > 0

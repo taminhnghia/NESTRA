@@ -6,11 +6,23 @@
 
 export const ALLOWED_PAYMENT_MODES = ['DISABLED', 'MOCK', 'SANDBOX', 'LIVE'] as const;
 export type AllowedPaymentMode = (typeof ALLOWED_PAYMENT_MODES)[number];
+export type ServerDeploymentProfile = 'DEMO' | 'OFFICIAL';
 
 export const APPROVED_APP_BASE_ORIGINS = [
   'https://nestra.asia',
   'https://nestra-jet-eight.vercel.app',
 ] as const;
+
+export const DEMO_APP_BASE_ORIGINS = ['https://demo.nestra.asia'] as const;
+
+export function resolveServerDeploymentProfile(env: NodeJS.ProcessEnv = process.env): ServerDeploymentProfile {
+  const raw = (env.DEPLOYMENT_PROFILE || env.VITE_DEPLOYMENT_PROFILE || '').trim().toUpperCase();
+  if (raw === 'DEMO') return 'DEMO';
+  if (raw === 'OFFICIAL') return 'OFFICIAL';
+  const baseUrl = (env.APP_BASE_URL || '').trim().replace(/\/+$/, '').toLowerCase();
+  if ((DEMO_APP_BASE_ORIGINS as readonly string[]).includes(baseUrl)) return 'DEMO';
+  return 'OFFICIAL';
+}
 
 export type PaymentReadinessStatus =
   | 'DISABLED'
@@ -53,6 +65,8 @@ export interface PayosEnvConfig {
   commercialEnabled: boolean;
   paymentMode: AllowedPaymentMode;
   paymentModeValid: boolean;
+  deploymentProfile: ServerDeploymentProfile;
+  realEmailAllowed: boolean;
   deploymentEnv: string;
   deploymentId: string | null;
 }
@@ -102,18 +116,23 @@ function parseStrictEvidenceTimestamp(
 }
 
 export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEnvConfig {
-  const realPaymentEnabled = env.REAL_PAYMENT_ENABLED === 'true';
-  const commercialEnabled = env.COMMERCIAL_ENABLED === 'true';
+  const deploymentProfile = resolveServerDeploymentProfile(env);
+  const isDemoProfile = deploymentProfile === 'DEMO';
+  const realPaymentEnabled = !isDemoProfile && env.REAL_PAYMENT_ENABLED === 'true';
+  const commercialEnabled = !isDemoProfile && env.COMMERCIAL_ENABLED === 'true';
   const rawPaymentMode = (env.PAYMENT_MODE || 'DISABLED').trim().toUpperCase();
   const paymentModeValid = (ALLOWED_PAYMENT_MODES as readonly string[]).includes(rawPaymentMode);
 
-  // Unknown payment modes or legacy aliases are strictly rejected and treated as DISABLED
-  const paymentMode: AllowedPaymentMode = paymentModeValid
+  // DEMO profile ALWAYS hard-locks payments & emails server-side even if keys exist
+  const paymentMode: AllowedPaymentMode = isDemoProfile
+    ? 'DISABLED'
+    : paymentModeValid
     ? (rawPaymentMode as AllowedPaymentMode)
     : 'DISABLED';
 
   // MOCK never initiates real provider links; SANDBOX is not assumed fund-safe
   const enabled =
+    !isDemoProfile &&
     realPaymentEnabled &&
     commercialEnabled &&
     paymentModeValid &&
@@ -136,6 +155,7 @@ export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEn
   const deploymentId = rawDeployId ? rawDeployId.slice(0, 48) : null;
 
   const liveLinkCreationAllowed =
+    !isDemoProfile &&
     paymentMode === 'LIVE' &&
     realPaymentEnabled &&
     commercialEnabled &&
@@ -157,6 +177,8 @@ export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEn
     commercialEnabled,
     paymentMode,
     paymentModeValid,
+    deploymentProfile,
+    realEmailAllowed: !isDemoProfile,
     deploymentEnv,
     deploymentId,
   };
@@ -366,8 +388,11 @@ export function getServerPaymentHealthSnapshot(
   env: NodeJS.ProcessEnv = process.env,
   nowMs: number = Date.now()
 ): {
+  deploymentProfile: ServerDeploymentProfile;
   officialDomain: string;
+  demoDomain: string;
   fallbackDomain: string;
+  realEmailAllowed: boolean;
   payosConfigStatus: 'NOT_CONFIGURED' | 'CONFIG_PRESENT';
   paymentActivationStatus: 'DISABLED' | 'CONFIG_PRESENT';
   paymentReadinessStatus: PaymentReadinessStatus;
@@ -400,18 +425,26 @@ export function getServerPaymentHealthSnapshot(
   thirdPartyRentCollectionEnabled: false;
 } {
   const cfg = getPayosEnvConfig(env);
+  const isDemoProfile = cfg.deploymentProfile === 'DEMO';
   const officialDomain = 'https://nestra.asia';
+  const demoDomain = 'https://demo.nestra.asia';
   const fallbackDomain = 'https://nestra-jet-eight.vercel.app';
-  const webhookBase = cfg.appBaseUrlApproved ? cfg.appBaseUrl : officialDomain;
+  const webhookBase = isDemoProfile ? demoDomain : cfg.appBaseUrlApproved ? cfg.appBaseUrl : officialDomain;
   const webhookEndpoint = `${webhookBase}/api/payment/webhook`;
   const ev = evaluatePaymentReadinessEvidence(env, cfg, webhookEndpoint, nowMs);
 
   return {
+    deploymentProfile: cfg.deploymentProfile,
     officialDomain,
+    demoDomain,
     fallbackDomain,
+    realEmailAllowed: cfg.realEmailAllowed,
     payosConfigStatus: cfg.configured ? 'CONFIG_PRESENT' : 'NOT_CONFIGURED',
-    paymentActivationStatus: ev.readinessStatus === 'DISABLED' || ev.readinessStatus === 'NOT_CONFIGURED' ? 'DISABLED' : 'CONFIG_PRESENT',
-    paymentReadinessStatus: ev.readinessStatus,
+    paymentActivationStatus:
+      isDemoProfile || ev.readinessStatus === 'DISABLED' || ev.readinessStatus === 'NOT_CONFIGURED'
+        ? 'DISABLED'
+        : 'CONFIG_PRESENT',
+    paymentReadinessStatus: isDemoProfile ? 'DISABLED' : ev.readinessStatus,
     paymentMode: cfg.paymentMode,
     paymentModeValid: cfg.paymentModeValid,
     appBaseUrlApproved: cfg.appBaseUrlApproved,
@@ -419,21 +452,21 @@ export function getServerPaymentHealthSnapshot(
     returnUrl: `${webhookBase}/payment/return`,
     cancelUrl: `${webhookBase}/payment/cancel`,
     missingVars: cfg.missingVars,
-    webhookVerified: ev.webhookVerified,
-    reconciliationVerified: ev.reconciliationVerified,
-    paymentTested: ev.paymentTested,
-    paymentActivated: ev.liveApproved,
+    webhookVerified: isDemoProfile ? false : ev.webhookVerified,
+    reconciliationVerified: isDemoProfile ? false : ev.reconciliationVerified,
+    paymentTested: isDemoProfile ? false : ev.paymentTested,
+    paymentActivated: isDemoProfile ? false : ev.liveApproved,
     readinessEvidence: ev.evidence,
     paymentModeIsolation: {
       automatedTestingMode: 'MOCK',
       providerSandboxGuaranteed: false,
-      liveLinkCreationAllowed: ev.liveApproved,
+      liveLinkCreationAllowed: isDemoProfile ? false : ev.liveApproved,
     },
     flags: {
-      REAL_DATABASE_ENABLED: env.REAL_DATABASE_ENABLED === 'true',
-      REAL_AUTH_ENABLED: env.REAL_AUTH_ENABLED === 'true',
-      REAL_STORAGE_ENABLED: env.REAL_STORAGE_ENABLED === 'true',
-      REAL_CHAT_ENABLED: env.REAL_CHAT_ENABLED === 'true',
+      REAL_DATABASE_ENABLED: !isDemoProfile && env.REAL_DATABASE_ENABLED === 'true',
+      REAL_AUTH_ENABLED: !isDemoProfile && env.REAL_AUTH_ENABLED === 'true',
+      REAL_STORAGE_ENABLED: !isDemoProfile && env.REAL_STORAGE_ENABLED === 'true',
+      REAL_CHAT_ENABLED: !isDemoProfile && env.REAL_CHAT_ENABLED === 'true',
       REAL_PAYMENT_ENABLED: cfg.realPaymentEnabled,
       COMMERCIAL_ENABLED: cfg.commercialEnabled,
     },

@@ -1,4 +1,6 @@
 import { createSeedDatabase, SCHEMA_VERSION } from '../data/seed/nestraSeed';
+import { createEmptyOfficialDatabase, OFFICIAL_EMPTY_SEED_MARKER } from '../data/emptyOfficialDatabase';
+import { isDemoModeAllowed } from '../config/runtimeConfig';
 import type { UnifiedDatabaseState } from '../types/domain';
 import { migrateLegacyStorageIntoState } from './migration';
 import {
@@ -13,8 +15,43 @@ export interface BootRepositoryResult {
   backend: StorageBackend;
 }
 
+function containsLegacyDemoSeed(state: UnifiedDatabaseState): boolean {
+  if (state.seedVersion && state.seedVersion !== OFFICIAL_EMPTY_SEED_MARKER) {
+    return true;
+  }
+  const hasDemoUser = (state.users || []).some((u) =>
+    ['usr-seeker-1', 'usr-admin', 'usr-super-admin', 'usr-landlord-1', 'usr-owner-1'].includes(u.id)
+  );
+  const hasDemoBuilding = (state.buildings || []).some((b) => b.id === 'bld-1' || b.id === 'bld-2');
+  return hasDemoUser || hasDemoBuilding;
+}
+
 export async function bootDemoRepository(): Promise<BootRepositoryResult> {
   const { data: existing, backend } = await loadPersistedState<UnifiedDatabaseState>();
+
+  if (!isDemoModeAllowed()) {
+    // OFFICIAL mode: NEVER inject demo seed data or demo login accounts.
+    // Purge any stale local browser cache left over from an earlier DEMO build.
+    if (existing && !containsLegacyDemoSeed(existing)) {
+      return {
+        state: {
+          ...createEmptyOfficialDatabase(),
+          ...existing,
+          seedVersion: OFFICIAL_EMPTY_SEED_MARKER,
+          featureFlags: {
+            ...existing.featureFlags,
+            ENABLE_DEMO_MODE: false,
+            ENABLE_PAYMENTS: false,
+          },
+        },
+        backend,
+      };
+    }
+    if (typeof window !== 'undefined' && existing) {
+      await clearPersistedState();
+    }
+    return { state: createEmptyOfficialDatabase(), backend };
+  }
 
   if (existing && (existing.schemaVersion || 0) >= SCHEMA_VERSION && Array.isArray(existing.rooms) && existing.rooms.length > 0) {
     return { state: existing, backend };
@@ -39,6 +76,11 @@ export async function persistDemoState(state: UnifiedDatabaseState): Promise<Sto
 
 export async function resetDemoRepository(): Promise<UnifiedDatabaseState> {
   await clearPersistedState();
+  if (!isDemoModeAllowed()) {
+    const empty = createEmptyOfficialDatabase();
+    await savePersistedState(empty);
+    return empty;
+  }
   const fresh = createSeedDatabase();
   await savePersistedState(fresh);
   return fresh;
@@ -110,7 +152,7 @@ export function validateBackupPayload(
     ok: true,
     warnings,
     state: {
-      ...createSeedDatabase(),
+      ...(isDemoModeAllowed() ? createSeedDatabase() : createEmptyOfficialDatabase()),
       ...candidate,
       schemaVersion: mergedSchemaVersion,
       updatedAt: new Date().toISOString(),

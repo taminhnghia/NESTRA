@@ -5,7 +5,7 @@ import type {
   UserProfileRecord,
   WorkspaceInvitation,
 } from '../types/domain';
-import { getDataMode } from '../config/runtimeConfig';
+import { getDataMode, getOperatingMode, isSupabaseClientConfigured } from '../config/runtimeConfig';
 
 export function getDeploymentEnvironment(): DeploymentEnvironment {
   const raw = String(import.meta.env.VITE_DEPLOY_ENV || '').toUpperCase();
@@ -18,29 +18,47 @@ export function getDeploymentEnvironment(): DeploymentEnvironment {
 
 export function getAuthMethodsReadiness(): ConnectedAuthMethodStatus[] {
   const mode = getDataMode();
+  const op = getOperatingMode();
+  const hasSupabase = isSupabaseClientConfigured();
   const hasFirebase = Boolean(import.meta.env.VITE_FIREBASE_API_KEY && import.meta.env.VITE_FIREBASE_PROJECT_ID);
+  const usingSupabase = op.AUTH_MODE === 'SUPABASE' && hasSupabase;
+  const usingFirebase = op.AUTH_MODE === 'FIREBASE' && hasFirebase;
   return [
     {
       method: 'EMAIL_PASSWORD',
-      status: mode === 'CONNECTED' && hasFirebase ? 'CONNECTED' : hasFirebase ? 'DEMO_ONLY' : 'CONFIGURATION_REQUIRED',
+      status: usingSupabase || usingFirebase ? 'CONNECTED' : hasSupabase || hasFirebase ? 'DEMO_ONLY' : 'CONFIGURATION_REQUIRED',
       labelVi: 'Email & mật khẩu',
       labelEn: 'Email & password',
-      noteVi:
-        mode === 'CONNECTED' && hasFirebase
-          ? 'Đã cấu hình Firebase Auth.'
-          : 'Đang chạy tài khoản Demo cục bộ; cần Firebase Auth + Backend để đồng bộ đa thiết bị.',
-      noteEn:
-        mode === 'CONNECTED' && hasFirebase
-          ? 'Firebase Auth configured.'
-          : 'Running local Demo accounts; requires Firebase Auth + Backend for cross-device sync.',
+      noteVi: usingSupabase
+        ? 'Đã cấu hình Supabase Auth (xác thực email & khôi phục mật khẩu).'
+        : usingFirebase
+        ? 'Đang dùng cấu hình Firebase Auth cũ (nên chuyển sang Supabase cho OFFICIAL).'
+        : 'Đang chạy tài khoản Demo cục bộ; cần Supabase Auth cho môi trường OFFICIAL.',
+      noteEn: usingSupabase
+        ? 'Supabase Auth configured (email verification & password recovery).'
+        : usingFirebase
+        ? 'Using legacy Firebase Auth config (migrate OFFICIAL to Supabase).'
+        : 'Running local Demo accounts; requires Supabase Auth for OFFICIAL.',
     },
     {
       method: 'GOOGLE',
-      status: hasFirebase ? 'DEMO_ONLY' : 'CONFIGURATION_REQUIRED',
-      labelVi: 'Đăng nhập Google',
-      labelEn: 'Google Sign-In',
-      noteVi: hasFirebase ? 'Sẵn sàng gắn OAuth trên chế độ CONNECTED.' : 'Chưa cấu hình OAuth provider.',
-      noteEn: hasFirebase ? 'Ready for CONNECTED OAuth flow.' : 'OAuth provider not configured.',
+      status: usingSupabase ? 'CONNECTED' : hasSupabase || hasFirebase ? 'DEMO_ONLY' : 'CONFIGURATION_REQUIRED',
+      labelVi: 'Đăng nhập Google (PKCE)',
+      labelEn: 'Google Sign-In (PKCE)',
+      noteVi: usingSupabase
+        ? 'Đã cấu hình Google OAuth PKCE qua Supabase Auth.'
+        : hasSupabase
+        ? 'Sẵn sàng bật Google OAuth PKCE trên Supabase (OFFICIAL).'
+        : mode === 'CONNECTED'
+        ? 'Thiếu cấu hình Supabase Google OAuth provider.'
+        : 'Chỉ mô phỏng trong DEMO; cần Google OAuth trên Supabase cho OFFICIAL.',
+      noteEn: usingSupabase
+        ? 'Google OAuth PKCE configured via Supabase Auth.'
+        : hasSupabase
+        ? 'Ready to enable Google OAuth PKCE on Supabase (OFFICIAL).'
+        : mode === 'CONNECTED'
+        ? 'Missing Supabase Google OAuth provider configuration.'
+        : 'Simulated in DEMO only; requires Google OAuth on Supabase for OFFICIAL.',
     },
     {
       method: 'PHONE_OTP',

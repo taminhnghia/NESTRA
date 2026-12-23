@@ -36,12 +36,19 @@ export function sanitizeRequestedRegistrationRole(role: string | undefined): Sel
 }
 
 export const OFFICIAL_CANONICAL_DOMAIN = 'https://nestra.asia';
+export const DEMO_CANONICAL_DOMAIN = 'https://demo.nestra.asia';
 export const FALLBACK_VERCEL_DOMAIN = 'https://nestra-jet-eight.vercel.app';
 
 export function isAllowedAuthOrigin(origin: string): boolean {
   const normalized = origin.trim().replace(/\/+$/, '');
   if (!normalized) return false;
-  if (normalized === OFFICIAL_CANONICAL_DOMAIN || normalized === FALLBACK_VERCEL_DOMAIN) return true;
+  if (
+    normalized === OFFICIAL_CANONICAL_DOMAIN ||
+    normalized === DEMO_CANONICAL_DOMAIN ||
+    normalized === FALLBACK_VERCEL_DOMAIN
+  ) {
+    return true;
+  }
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) return true;
   return false;
 }

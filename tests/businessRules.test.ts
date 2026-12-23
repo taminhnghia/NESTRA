@@ -6418,8 +6418,10 @@ await test('290. [Mega 14 Batch 18 Reports & Policy Gate] All 7 release reports 
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string };
   assert.equal(pkg.version, '3.1.0-beta.1');
   const envEx = fs.readFileSync('.env.example', 'utf8');
+  const demoEnvEx = fs.readFileSync('demo/.env.example', 'utf8');
   assert.ok(envEx.includes('APP_BASE_URL=https://nestra.asia'));
-  assert.ok(envEx.includes('VITE_DATA_MODE=DEMO_LOCAL'));
+  assert.ok(envEx.includes('VITE_DATA_MODE=CONNECTED_SUPABASE'));
+  assert.ok(demoEnvEx.includes('VITE_DATA_MODE=DEMO_LOCAL'));
   assert.ok(envEx.includes('VITE_COMMERCIAL_MODE=DISABLED'));
   assert.ok(envEx.includes('PAYMENT_MODE=DISABLED'));
   assert.ok(envEx.includes('REAL_PAYMENT_ENABLED=false'));
@@ -7503,6 +7505,225 @@ await test('321. [V3.2 Certification Audit] Canonical version sync, noindex safe
   assert.ok(fs.existsSync('supabase/NESTRA_MASTER_INIT.sql'));
   const seed013 = fs.readFileSync('supabase/migrations/013_demo_seed_optional.sql', 'utf8');
   assert.ok(seed013.includes('NO fake user accounts'));
+});
+
+await test('322. [V3.2 Dual Deployment] DEMO vs OFFICIAL isolation, fail-closed profile resolution, and server-side payment/email hard lock on DEMO', async () => {
+  const {
+    resolveDeploymentProfile,
+    evaluateDualDeploymentIsolation,
+    DEMO_CANONICAL_ORIGIN,
+    OFFICIAL_CANONICAL_ORIGIN,
+  } = await import('../src/config/deploymentProfile');
+  const { getPayosEnvConfig, getServerPaymentHealthSnapshot, isApprovedAppBaseUrl } = await import('../api/_lib/paymentEnv');
+
+  // Valid DEMO profile
+  const demo = resolveDeploymentProfile({ VITE_DEPLOYMENT_PROFILE: 'DEMO', VITE_DATA_MODE: 'DEMO_LOCAL' });
+  assert.equal(demo.isValid, true);
+  assert.equal(demo.profile, 'DEMO');
+  assert.equal(demo.canonicalOrigin, DEMO_CANONICAL_ORIGIN);
+  assert.equal(demo.demoModeAllowed, true);
+  assert.equal(demo.realPaymentAllowed, false);
+  assert.equal(demo.realEmailAllowed, false);
+  assert.equal(demo.searchIndexingAllowed, false);
+  assert.equal(demo.showPersistentDemoBanner, true);
+
+  // Valid OFFICIAL profile (even with production + connected, demo is strictly blocked)
+  const official = resolveDeploymentProfile({
+    VITE_DEPLOYMENT_PROFILE: 'OFFICIAL',
+    VITE_DATA_MODE: 'CONNECTED_SUPABASE',
+    VITE_APP_ENV: 'BETA',
+    VITE_COMMERCIAL_MODE: 'DISABLED',
+  });
+  assert.equal(official.isValid, true);
+  assert.equal(official.profile, 'OFFICIAL');
+  assert.equal(official.canonicalOrigin, OFFICIAL_CANONICAL_ORIGIN);
+  assert.equal(official.demoModeAllowed, false);
+  assert.equal(official.demoAccountSwitcherAllowed, false);
+  assert.equal(official.demoSeedInjectionAllowed, false);
+  assert.equal(official.realAuthRequired, true);
+  assert.equal(official.realPaymentAllowed, false);
+  assert.equal(official.searchIndexingAllowed, false);
+  assert.equal(official.showPersistentDemoBanner, false);
+
+  // Unknown or contradictory configs fail closed (no silent DEMO fallback)
+  const invalid = resolveDeploymentProfile({ VITE_DEPLOYMENT_PROFILE: 'STAGING_X', VITE_DATA_MODE: 'DEMO_LOCAL' });
+  assert.equal(invalid.isValid, false);
+  assert.equal(invalid.demoModeAllowed, false);
+  const badOfficial = resolveDeploymentProfile({ VITE_DEPLOYMENT_PROFILE: 'OFFICIAL', VITE_DATA_MODE: 'DEMO_LOCAL' });
+  assert.equal(badOfficial.isValid, false);
+  assert.equal(badOfficial.demoModeAllowed, false);
+  const badDemo = resolveDeploymentProfile({ VITE_DEPLOYMENT_PROFILE: 'DEMO', VITE_DATA_MODE: 'CONNECTED_SUPABASE' });
+  assert.equal(badDemo.isValid, false);
+  assert.equal(badDemo.demoModeAllowed, false);
+
+  // Isolation check rejects secrets or live payment on DEMO
+  const leakedDemo = evaluateDualDeploymentIsolation({
+    VITE_DEPLOYMENT_PROFILE: 'DEMO',
+    VITE_DATA_MODE: 'DEMO_LOCAL',
+    SUPABASE_SECRET_KEY: 'sb_secret_should_not_exist_on_demo',
+    REAL_PAYMENT_ENABLED: 'true',
+  });
+  assert.equal(leakedDemo.demoSafe, false);
+  assert.ok(leakedDemo.issues.length >= 2);
+
+  // Server-side hard lock on DEMO even if someone accidentally enables LIVE & pastes PAYOS_* keys
+  const demoPayCfg = getPayosEnvConfig({
+    DEPLOYMENT_PROFILE: 'DEMO',
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'LIVE',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://demo.nestra.asia',
+  });
+  assert.equal(demoPayCfg.deploymentProfile, 'DEMO');
+  assert.equal(demoPayCfg.enabled, false);
+  assert.equal(demoPayCfg.liveLinkCreationAllowed, false);
+  assert.equal(demoPayCfg.paymentMode, 'DISABLED');
+  assert.equal(demoPayCfg.realPaymentEnabled, false);
+  assert.equal(demoPayCfg.commercialEnabled, false);
+  assert.equal(demoPayCfg.realEmailAllowed, false);
+  assert.equal(isApprovedAppBaseUrl('https://demo.nestra.asia'), false);
+
+  const demoSnap = getServerPaymentHealthSnapshot({
+    DEPLOYMENT_PROFILE: 'DEMO',
+    REAL_DATABASE_ENABLED: 'true',
+    REAL_AUTH_ENABLED: 'true',
+    REAL_STORAGE_ENABLED: 'true',
+    REAL_CHAT_ENABLED: 'true',
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'true',
+    PAYMENT_MODE: 'LIVE',
+  });
+  assert.equal(demoSnap.deploymentProfile, 'DEMO');
+  assert.equal(demoSnap.paymentReadinessStatus, 'DISABLED');
+  assert.equal(demoSnap.paymentActivated, false);
+  assert.equal(demoSnap.realEmailAllowed, false);
+  assert.deepEqual(demoSnap.flags, {
+    REAL_DATABASE_ENABLED: false,
+    REAL_AUTH_ENABLED: false,
+    REAL_STORAGE_ENABLED: false,
+    REAL_CHAT_ENABLED: false,
+    REAL_PAYMENT_ENABLED: false,
+    COMMERCIAL_ENABLED: false,
+  });
+});
+
+await test('323. [V3.2 Account Master] 20 canonical roles reconciled across authService, supabaseService, seed users, and additive SQL 016', async () => {
+  const fs = await import('node:fs');
+  const {
+    ACCOUNT_MASTER_ROLES,
+    SELF_ASSIGNABLE_ROLES,
+    PRIVILEGED_ACCOUNT_ROLES,
+    canSelfRegisterRole,
+  } = await import('../src/config/accountMaster');
+  const { SELF_REGISTRATION_ROLES, isAllowedAuthOrigin } = await import('../src/services/supabaseService');
+  const { ROLE_PERMISSIONS } = await import('../src/services/authService');
+  const { createSeedDatabase } = await import('../src/data/seed/nestraSeed');
+  const { hydrateV13DemoData } = await import('../src/data/seed/v13Seed');
+
+  assert.equal(ACCOUNT_MASTER_ROLES.length, 20);
+  const uniqueCodes = new Set(ACCOUNT_MASTER_ROLES.map((r) => r.code));
+  assert.equal(uniqueCodes.size, 20);
+
+  // SELF_ASSIGNABLE_ROLES matches supabaseService SELF_REGISTRATION_ROLES exactly
+  assert.deepEqual([...SELF_ASSIGNABLE_ROLES].sort(), [...SELF_REGISTRATION_ROLES].sort());
+
+  // Privileged roles can never self-register
+  for (const priv of PRIVILEGED_ACCOUNT_ROLES) {
+    assert.equal(canSelfRegisterRole(priv), false, `Privileged role ${priv} must not self-register`);
+  }
+  assert.equal(PRIVILEGED_ACCOUNT_ROLES.includes('admin'), true);
+  assert.equal(PRIVILEGED_ACCOUNT_ROLES.includes('super_admin'), true);
+  assert.equal(PRIVILEGED_ACCOUNT_ROLES.includes('org_admin'), true);
+  assert.equal(PRIVILEGED_ACCOUNT_ROLES.includes('moderator'), true);
+
+  // Demo users mapped in Account Master actually exist in hydrated DEMO seed
+  const hydrated = hydrateV13DemoData(createSeedDatabase());
+  const seededIds = new Set(hydrated.users.map((u) => u.id));
+  for (const r of ACCOUNT_MASTER_ROLES) {
+    assert.ok(r.nameVi && r.nameEn && r.defaultDashboard && r.crudPermissions && r.dataOwnership && r.lifecycle);
+    if (r.demoUserId) assert.ok(seededIds.has(r.demoUserId), `Missing demo fixture ${r.demoUserId} for role ${r.code}`);
+    if (r.code !== 'moderator') {
+      assert.ok(r.code in ROLE_PERMISSIONS, `Role ${r.code} missing in ROLE_PERMISSIONS`);
+    }
+  }
+
+  // SQL 016 is purely additive/idempotent and covers missing roles from SQL 001
+  const sql016 = fs.readFileSync('supabase/migrations/016_account_master_roles.sql', 'utf8');
+  assert.ok(sql016.includes('ON CONFLICT (key) DO NOTHING'));
+  assert.equal(/\bDROP\s+TABLE\b/i.test(sql016), false);
+  assert.equal(/\bTRUNCATE\b/i.test(sql016), false);
+  assert.equal(/\bDELETE\s+FROM\b/i.test(sql016), false);
+  for (const r of ACCOUNT_MASTER_ROLES.filter((x) => !x.inSql001)) {
+    assert.ok(sql016.includes(`'${r.code}'`), `SQL 016 missing role ${r.code}`);
+  }
+
+  // Auth origin allowlist recognizes demo.nestra.asia while blocking untrusted domains
+  assert.equal(isAllowedAuthOrigin('https://demo.nestra.asia'), true);
+  assert.equal(isAllowedAuthOrigin('https://nestra.asia'), true);
+  assert.equal(isAllowedAuthOrigin('https://evil.example.com'), false);
+});
+
+await test('324. [V3.2 Auth & UI Isolation] CloudAccountButton avoids Firebase/Supabase conflict and Demo controls enforce isDemoModeAllowed()', async () => {
+  const fs = await import('node:fs');
+  const cloudBtn = fs.readFileSync('src/components/CloudAccountButton.tsx', 'utf8');
+  const switcher = fs.readFileSync('src/components/DemoAccountSwitcher.tsx', 'utf8');
+  const demoModal = fs.readFileSync('src/components/DemoCenterModal.tsx', 'utf8');
+  const guards = fs.readFileSync('src/components/auth/Guards.tsx', 'utf8');
+  const header = fs.readFileSync('src/components/Header.tsx', 'utf8');
+  const store = fs.readFileSync('src/contexts/AppStoreContext.tsx', 'utf8');
+  const acctSvc = fs.readFileSync('src/services/accountService.ts', 'utf8');
+
+  assert.ok(cloudBtn.includes("authMode === 'SUPABASE'"));
+  assert.ok(cloudBtn.includes('signInWithGoogleOAuth'));
+  assert.ok(cloudBtn.includes("authMode === 'DEMO'"));
+  assert.ok(switcher.includes('isDemoModeAllowed()'));
+  assert.ok(demoModal.includes('isDemoModeAllowed()'));
+  assert.ok(guards.includes('isDemoModeAllowed()'));
+  assert.ok(header.includes('isDemoModeAllowed()'));
+  assert.ok(store.includes('if (!isDemoModeAllowed())'));
+  assert.ok(acctSvc.includes('isSupabaseClientConfigured'));
+});
+
+await test('325. [Official Clean Reset & Super Admin Bootstrap] Zero-data OFFICIAL state, safe SQL 017, and intact /demo sandbox', async () => {
+  const fs = await import('node:fs');
+  const { createEmptyOfficialDatabase, GUEST_VISITOR_USER, PRIMARY_SUPER_ADMIN_EMAIL } = await import(
+    '../src/data/emptyOfficialDatabase'
+  );
+  const emptyDb = createEmptyOfficialDatabase();
+  assert.equal(emptyDb.users.length, 0);
+  assert.equal(emptyDb.organizations.length, 0);
+  assert.equal(emptyDb.buildings.length, 0);
+  assert.equal(emptyDb.rooms.length, 0);
+  assert.equal(emptyDb.listings.length, 0);
+  assert.equal(emptyDb.contracts.length, 0);
+  assert.equal(emptyDb.invoices.length, 0);
+  assert.equal(emptyDb.payments.length, 0);
+  assert.equal(emptyDb.tickets.length, 0);
+  assert.equal(emptyDb.savedListingIds.length, 0);
+  assert.equal(emptyDb.featureFlags.ENABLE_DEMO_MODE, false);
+  assert.equal(emptyDb.featureFlags.ENABLE_PAYMENTS, false);
+
+  assert.equal(GUEST_VISITOR_USER.role, 'guest');
+  assert.equal(GUEST_VISITOR_USER.organizationIds.length, 0);
+  assert.equal(GUEST_VISITOR_USER.email, '');
+  assert.equal(PRIMARY_SUPER_ADMIN_EMAIL, 'taminhnghia.com@gmail.com');
+
+  const sql017 = fs.readFileSync('supabase/migrations/017_official_super_admin_bootstrap.sql', 'utf8');
+  assert.ok(sql017.includes('taminhnghia.com@gmail.com'));
+  assert.ok(sql017.includes('email_confirmed_at IS NOT NULL'));
+  assert.ok(sql017.includes("'super_admin'"));
+  assert.ok(!/password/i.test(sql017.replace(/Never creates passwords|Email\/Password/gi, '')));
+
+  // Standalone /demo retains full training seed & locked DEMO config
+  assert.ok(fs.existsSync('demo/src/data/seed/nestraSeed.ts'));
+  const demoRuntime = fs.readFileSync('demo/src/config/runtimeConfig.ts', 'utf8');
+  assert.ok(demoRuntime.includes("DEPLOYMENT_PROFILE: 'DEMO'"));
+  assert.ok(demoRuntime.includes("DATA_MODE: 'DEMO_LOCAL'"));
+  assert.ok(demoRuntime.includes("PAYMENT_MODE: 'DISABLED'"));
+  assert.ok(demoRuntime.includes('ALLOW_INDEXING: false'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

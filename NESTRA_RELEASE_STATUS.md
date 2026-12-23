@@ -38,6 +38,7 @@
 | Version consistency & migration audit (Test `#321`) | **VERIFIED_PASS** | Fixed duplicate `-beta` in `AdminV22Panel.tsx`; `package.json`, `releasePolicy.json`, `brand.ts`, and `server.ts` aligned at `3.1.0-beta.1`; migrations `001`–`015` verified |
 | Local Build, Lint & Secret Scan | **VERIFIED_PASS** | `compile_applet`, `tsc --noEmit`, `API_TSC_OK`, `321/321` unit tests, hygiene & OAuth secret scan clean |
 | External CI Run #2 (`51337920860`) | **VERIFIED_PASS** | `QUALITY_CHECK` (`158601511050`), `BUILD_CHECK` (`158601761604`), `BROWSER_E2E` (`158601957055`) all `success` on `fecac25416` |
+| Dual Deployment & Account Master (`#322`–`#324`) | **VERIFIED_PASS** | `DEMO` / `OFFICIAL` isolation, server-side `DEMO` lock, 20-role Account Master, additive SQL `016`, `CloudAccountButton` single-provider auth (`324/324` local unit suite) |
 | Live domains HTTP/API/headers/assets/SEO | **VERIFIED_PASS** | `dpl_DY85oWT6avAz48BKgSv8qHPpGnor` verified on both `nestra.asia` & fallback: `/api/health` 200, `/api/payment/health` 200 `DISABLED`, 14 routes 200, JS/CSS hash parity, `/assets/aistudio/` 404, `robots.txt` `Disallow: /`, `noindex, nofollow` |
-| Live interactive browser & Google OAuth | **PENDING_VERIFICATION** | `serverSupabaseStatus: NOT_CONFIGURED` (missing `SUPABASE_SECRET_KEY`); `payosConfigStatus: CONFIG_PRESENT` safely disabled; guide in `CONNECTED_BETA_SETUP_GUIDE_VI.md` |
+| External `NESTRA-DEMO` (`demo.nestra.asia`), live browser & Google OAuth | **PENDING_VERIFICATION** | `serverSupabaseStatus: NOT_CONFIGURED` (missing `SUPABASE_SECRET_KEY`); `payosConfigStatus: CONFIG_PRESENT` safely disabled; see `OWNER_ACTIONS.md` |
 | Local Playwright Chromium E2E | **BLOCKED** | `/root/.cache/ms-playwright/b` is empty |

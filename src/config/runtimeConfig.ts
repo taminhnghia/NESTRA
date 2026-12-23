@@ -1,4 +1,8 @@
 import { BRAND } from './brand';
+import {
+  resolveDeploymentProfile,
+  type DeploymentProfile,
+} from './deploymentProfile';
 import type { DataMode, SystemRuntimeStatus } from '../types/v16';
 
 export type AppEnvMode = 'BETA' | 'STAGING' | 'PRODUCTION';
@@ -15,6 +19,8 @@ export type CameraRuntimeMode = 'DISABLED' | 'CONNECTED';
 export type CommercialRuntimeMode = 'DISABLED' | 'ENABLED';
 
 export interface OperatingModeConfig {
+  DEPLOYMENT_PROFILE: DeploymentProfile;
+  DEMO_MODE_ALLOWED: boolean;
   APP_ENV: AppEnvMode;
   DATA_MODE: DataMode;
   DATA_BACKEND: 'LOCAL_DEMO' | 'CONNECTED_SUPABASE' | 'CONNECTED_API';
@@ -36,6 +42,8 @@ export interface OperatingModeConfig {
 const rawDataMode = (import.meta.env?.VITE_DATA_MODE as string | undefined)?.toUpperCase();
 const rawAppEnv = (import.meta.env?.VITE_APP_ENV as string | undefined)?.toUpperCase();
 const rawCommercial = (import.meta.env?.VITE_COMMERCIAL_MODE as string | undefined)?.toUpperCase();
+const rawPaymentMode = (import.meta.env?.VITE_PAYMENT_MODE as string | undefined)?.toUpperCase();
+const rawAllowIndexing = (import.meta.env?.VITE_ALLOW_INDEXING as string | undefined)?.toLowerCase();
 const rawEnableSw = (import.meta.env?.VITE_ENABLE_SW as string | undefined)?.toLowerCase();
 const envApiBaseUrl = (import.meta.env?.VITE_API_BASE_URL as string | undefined)?.trim() || '';
 
@@ -81,24 +89,48 @@ export function getOperatingMode(): OperatingModeConfig {
       ? 'CONNECTED'
       : 'LOCAL';
 
+  const profileResolution = resolveDeploymentProfile();
+  const effectiveProfile: DeploymentProfile =
+    profileResolution.profile === 'OFFICIAL' || isConnected ? 'OFFICIAL' : 'DEMO';
+  const demoModeAllowed = !isConnected && profileResolution.demoModeAllowed;
+
   return {
+    DEPLOYMENT_PROFILE: effectiveProfile,
+    DEMO_MODE_ALLOWED: demoModeAllowed,
     APP_ENV: appEnv,
     DATA_MODE: isConnected ? 'CONNECTED' : 'DEMO_LOCAL',
     DATA_BACKEND: isConnectedSupabase ? 'CONNECTED_SUPABASE' : isConnectedLegacy ? 'CONNECTED_API' : 'LOCAL_DEMO',
     AUTH_MODE: authMode,
     STORAGE_MODE: storageMode,
     CHAT_MODE: chatMode,
-    PAYMENT_MODE: commercialEnabled ? 'LIVE' : 'SANDBOX',
+    PAYMENT_MODE:
+      commercialEnabled && effectiveProfile === 'OFFICIAL'
+        ? 'LIVE'
+        : rawPaymentMode === 'DISABLED'
+        ? 'DISABLED'
+        : 'SANDBOX',
     AI_MODE: isConnected && envApiBaseUrl ? 'SERVER_PROXY' : 'LOCAL',
     NOTIFICATION_MODE: 'IN_APP',
     MAP_MODE: 'LEAFLET',
     NESTRA_PRO_MODE: 'MOCK',
     IOT_MODE: 'DISABLED',
     CAMERA_MODE: 'DISABLED',
-    COMMERCIAL_MODE: commercialEnabled ? 'ENABLED' : 'DISABLED',
+    COMMERCIAL_MODE: commercialEnabled && effectiveProfile === 'OFFICIAL' ? 'ENABLED' : 'DISABLED',
     ENABLE_SW: rawEnableSw !== 'false',
-    ALLOW_INDEXING: appEnv === 'PRODUCTION' && commercialEnabled,
+    ALLOW_INDEXING:
+      effectiveProfile === 'OFFICIAL' &&
+      appEnv === 'PRODUCTION' &&
+      commercialEnabled &&
+      rawAllowIndexing !== 'false',
   };
+}
+
+export function isDemoModeAllowed(): boolean {
+  return getOperatingMode().DEMO_MODE_ALLOWED;
+}
+
+export function isOfficialDeployment(): boolean {
+  return getOperatingMode().DEPLOYMENT_PROFILE === 'OFFICIAL';
 }
 
 export function getDataMode(): DataMode {

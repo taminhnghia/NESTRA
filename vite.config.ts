@@ -9,17 +9,30 @@ export default defineConfig(() => {
   const commitSha = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || 'local').slice(0, 7);
   const buildTime = new Date().toISOString();
   const buildStamp = buildTime.replace(/[-:TZ.]/g, '').slice(0, 14);
+  const deploymentProfile = (process.env.VITE_DEPLOYMENT_PROFILE || 'OFFICIAL').toUpperCase();
+  const dataMode = (process.env.VITE_DATA_MODE || 'CONNECTED_SUPABASE').toUpperCase();
+  const appEnv = (process.env.VITE_APP_ENV || 'BETA').toUpperCase();
+  const commercialMode = (process.env.VITE_COMMERCIAL_MODE || 'DISABLED').toUpperCase();
+  const paymentMode = (process.env.VITE_PAYMENT_MODE || 'DISABLED').toUpperCase();
+  const allowIndexing = (process.env.VITE_ALLOW_INDEXING || 'false').toLowerCase();
   const buildMeta = {
     version: pkg.version,
     buildId: `${pkg.version}-${commitSha}-${buildStamp}`,
     commitSha,
     buildTime,
-    dataMode: (process.env.VITE_DATA_MODE || 'DEMO_LOCAL').toUpperCase(),
+    dataMode,
+    deploymentProfile,
   };
 
   return {
     define: {
       __NESTRA_BUILD_META__: JSON.stringify(buildMeta),
+      'import.meta.env.VITE_DEPLOYMENT_PROFILE': JSON.stringify(deploymentProfile),
+      'import.meta.env.VITE_DATA_MODE': JSON.stringify(dataMode),
+      'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnv),
+      'import.meta.env.VITE_COMMERCIAL_MODE': JSON.stringify(commercialMode),
+      'import.meta.env.VITE_PAYMENT_MODE': JSON.stringify(paymentMode),
+      'import.meta.env.VITE_ALLOW_INDEXING': JSON.stringify(allowIndexing),
     },
     plugins: [
       react(),

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createSeedDatabase } from '../data/seed/nestraSeed';
+import { createEmptyOfficialDatabase, GUEST_VISITOR_USER } from '../data/emptyOfficialDatabase';
 import {
   bootDemoRepository,
   resetDemoRepository,
@@ -86,6 +87,7 @@ import {
 } from '../services/tourPlannerService';
 import { getVietnamDateString } from '../utils/vietnamTime';
 import { BRAND } from '../config/brand';
+import { isDemoModeAllowed } from '../config/runtimeConfig';
 import { migrateStateToV13 } from '../repositories/migrationV13';
 import { migrateStateToV15 } from '../repositories/migrationV15';
 import { migrateStateToV16 } from '../repositories/migrationV16';
@@ -133,20 +135,23 @@ export interface MutationResult {
 }
 
 function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
-  const seed = createSeedDatabase();
-  const buildings = state.buildings.map((b) => {
-    if (typeof b.latitude === 'number' && typeof b.longitude === 'number') return b;
-    const match = seed.buildings.find((sb) => sb.id === b.id);
-    return match
-      ? {
-          ...b,
-          latitude: match.latitude,
-          longitude: match.longitude,
-          coordinatesVerified: match.coordinatesVerified,
-          coordinatesSource: match.coordinatesSource,
-        }
-      : b;
-  });
+  const demoAllowed = isDemoModeAllowed();
+  const seed = demoAllowed ? createSeedDatabase() : null;
+  const buildings = seed
+    ? state.buildings.map((b) => {
+        if (typeof b.latitude === 'number' && typeof b.longitude === 'number') return b;
+        const match = seed.buildings.find((sb) => sb.id === b.id);
+        return match
+          ? {
+              ...b,
+              latitude: match.latitude,
+              longitude: match.longitude,
+              coordinatesVerified: match.coordinatesVerified,
+              coordinatesSource: match.coordinatesSource,
+            }
+          : b;
+      })
+    : state.buildings;
   const v12 = {
     ...state,
     buildings,
@@ -165,12 +170,16 @@ function hydrateV12Defaults(state: UnifiedDatabaseState): UnifiedDatabaseState {
     seoConfig: state.seoConfig || DEFAULT_SEO_CONFIG,
     recentSearches: state.recentSearches || [],
   };
+  if (!demoAllowed) return v12;
   const { nextState: migrated } = migrateStateToV13(v12);
   return migrated;
 }
 
 async function hydrateV13Async(state: UnifiedDatabaseState): Promise<UnifiedDatabaseState> {
   const base = hydrateV12Defaults(state);
+  if (!isDemoModeAllowed()) {
+    return base;
+  }
   const [v13Mod, v14Mod, v15Mod, v22MigMod, v29MigMod] = await Promise.all([
     import('../data/seed/v13Seed'),
     import('../data/seed/v14Seed'),
@@ -326,13 +335,17 @@ interface AppStoreContextValue {
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const [db, setDb] = useState<UnifiedDatabaseState>(() => hydrateV12Defaults(createSeedDatabase()));
+  const [db, setDb] = useState<UnifiedDatabaseState>(() =>
+    isDemoModeAllowed() ? hydrateV12Defaults(createSeedDatabase()) : createEmptyOfficialDatabase()
+  );
   const [ready, setReady] = useState(false);
   const [loadState, setLoadState] = useState<AppLoadState>('INITIALIZING');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
   const [storageBackend, setStorageBackend] = useState<StorageBackend>('indexeddb');
-  const [currentUserId, setCurrentUserId] = useState<string>(() => loadCurrentUserId('usr-seeker-1'));
+  const [currentUserId, setCurrentUserId] = useState<string>(() =>
+    isDemoModeAllowed() ? loadCurrentUserId('usr-seeker-1') : ''
+  );
   const [costProfile, setCostProfile] = useState<UserCostProfile>(DEFAULT_COST_DEFAULTS);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
@@ -470,7 +483,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [currentUserId, db.users]);
 
   const currentUser = useMemo<DemoUser>(
-    () => db.users.find((u) => u.id === currentUserId) || db.users[0],
+    () =>
+      db.users.find((u) => u.id === currentUserId) ||
+      (isDemoModeAllowed() ? db.users[0] : undefined) ||
+      GUEST_VISITOR_USER,
     [db.users, currentUserId]
   );
 
@@ -530,6 +546,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const switchDemoUser = useCallback(
     (userId: string) => {
+      if (!isDemoModeAllowed()) {
+        showToast('Không thể chuyển tài khoản Demo trên môi trường OFFICIAL.', 'info');
+        return;
+      }
       const target = db.users.find((u) => u.id === userId);
       if (!target) return;
       setCurrentUserId(target.id);
@@ -1377,6 +1397,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const resetDemoData = useCallback(async () => {
+    if (!isDemoModeAllowed()) {
+      showToast('Chức năng đặt lại dữ liệu Demo bị khóa trên môi trường OFFICIAL.', 'info');
+      return;
+    }
     if (importLockRef.current) {
       showToast('Đang xử lý tác vụ dữ liệu khác, vui lòng thử lại.', 'info');
       return;

@@ -3,11 +3,13 @@ import { FlaskConical, Heart, Menu, MessageSquare, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { NotificationCenter } from './NotificationCenter';
 import { DemoAccountSwitcher } from './DemoAccountSwitcher';
+import { CloudAccountButton } from './CloudAccountButton';
 import { LanguageToggle } from './LanguageToggle';
 import { BRAND } from '../config/brand';
 import { useAppStore } from '../contexts/AppStoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { hasPermission, hasRole } from '../services/authService';
+import { getOperatingMode, isDemoModeAllowed } from '../config/runtimeConfig';
 
 export type AppView =
   | 'home'
@@ -138,7 +140,7 @@ export function Header({
             <MessageSquare className="w-4 h-4" />
           </button>
 
-          {onOpenDemoCenter && (
+          {onOpenDemoCenter && isDemoModeAllowed() && (
             <button
               type="button"
               onClick={onOpenDemoCenter}
@@ -156,9 +158,15 @@ export function Header({
             <LanguageToggle />
           </div>
 
-          <div className="hidden md:block">
-            <DemoAccountSwitcher />
-          </div>
+          {isDemoModeAllowed() ? (
+            <div className="hidden md:block">
+              <DemoAccountSwitcher />
+            </div>
+          ) : getOperatingMode().AUTH_MODE === 'SUPABASE' ? (
+            <div className="hidden md:block">
+              <CloudAccountButton />
+            </div>
+          ) : null}
 
           <button
             type="button"
@@ -185,7 +193,11 @@ export function Header({
         <div className="xl:hidden border-t border-[#E2E0D8] bg-[#FCFBF8] px-4 py-3 space-y-1">
           <div className="pb-2.5 mb-2 border-b border-[#E2E0D8] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <DemoAccountSwitcher compact />
+              {isDemoModeAllowed() ? (
+                <DemoAccountSwitcher compact />
+              ) : getOperatingMode().AUTH_MODE === 'SUPABASE' ? (
+                <CloudAccountButton />
+              ) : null}
               <LanguageToggle compact />
             </div>
             <button

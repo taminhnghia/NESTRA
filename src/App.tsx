@@ -17,7 +17,7 @@ import { Toast } from './components/Toast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { BRAND } from './config/brand';
-import { getPublicBuildMetadata } from './config/runtimeConfig';
+import { getPublicBuildMetadata, isDemoModeAllowed } from './config/runtimeConfig';
 import type { GuideTopic } from './data/guideContent';
 import type { AmenityKey, AutoSearchAlert, RentalCategory, RentalListing } from './types/rental';
 import type { Landmark, MarketplaceListingView, SearchFilter, SearchSortOption } from './types/domain';
@@ -807,11 +807,13 @@ function NestraShell() {
         onOpenDemoCenter={() => setDemoCenterOpen(true)}
       />
 
-      <div className="bg-[#123D35] text-[#E4EEE9] text-center text-[10px] sm:text-[11px] font-medium px-2 sm:px-3 py-0.5 sm:py-1 leading-tight">
-        {lang === 'en'
-          ? 'Beta preview – Sample illustration data (no real transactions)'
-          : 'Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)'}
-      </div>
+      {isDemoModeAllowed() && (
+        <div className="bg-[#123D35] text-[#E4EEE9] text-center text-[10px] sm:text-[11px] font-medium px-2 sm:px-3 py-0.5 sm:py-1 leading-tight">
+          {lang === 'en'
+            ? 'Beta preview – Sample illustration data (no real transactions)'
+            : 'Bản thử nghiệm – Dữ liệu minh họa (chưa phát sinh giao dịch thật)'}
+        </div>
+      )}
 
       <main className="flex-1">
         <div key={loadState === 'READY' ? route.path : loadState} className="nestra-route-enter">
@@ -1628,7 +1630,7 @@ function NestraShell() {
           <PostListingModal isOpen={postModalOpen} onClose={() => setPostModalOpen(false)} onCreateListing={handleCreateListingFromModal} />
         </Suspense>
       )}
-      {demoCenterOpen && (
+      {demoCenterOpen && isDemoModeAllowed() && (
         <Suspense fallback={null}>
           <DemoCenterModal open={demoCenterOpen} onClose={() => setDemoCenterOpen(false)} onNavigate={navigatePath} />
         </Suspense>

@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /
+
+# NESTRA DEMO — Training & Customer Sandbox (https://demo.nestra.asia)
+# Search engine indexing is permanently disabled for the DEMO environment.

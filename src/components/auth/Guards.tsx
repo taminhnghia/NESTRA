@@ -29,7 +29,12 @@ export function UnauthorizedPanel({
       : [];
 
   return (
-    <div className="max-w-[720px] mx-auto px-4 sm:px-6 py-16">
+    <div
+      className="max-w-[720px] mx-auto px-4 sm:px-6 py-16"
+      data-testid="unauthorized-panel"
+      data-current-user={currentUser.id}
+      data-current-role={currentUser.role}
+    >
       <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-5">
         <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />

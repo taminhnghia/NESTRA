@@ -1,15 +1,15 @@
-# NESTRA — Release Status (Final E2E Root Cause Fix)
+# NESTRA — Release Status (Final Patch: Owner & Host RBAC)
 
 - **Version**: **`3.1.0-beta.1`** (**HELD** — do NOT bump until Gate A passes two consecutive clean GitHub Actions `BROWSER_E2E` runs + live Vercel verification)
 - **Official Domain**: `https://nestra.asia`
 - **Fallback Domain**: `https://nestra-jet-eight.vercel.app`
 - **Repository**: `https://github.com/taminhnghia/NESTRA.git`
-- **Baseline Commit**: `51f5c55bf2ebd9c166cd4a0d88b97d9db9e8bd00`
-- **Prior Verified CI Failures**:
-  - Run **`51312002550`** / Job **`158513764874`**: Unit Tests **`318/318 PASS`**, `QUALITY_CHECK` **`PASS`**, `BUILD_CHECK` **`PASS`**, `BROWSER_E2E` **`VERIFIED_FAIL`** (`123 PASS, 24 FAIL, 147 total`, `14.9 minutes`) — **all 3 root causes fixed locally** (key mismatch `18/24`, persistence race `6/24`, `FavoritesPage` locator mismatch on `FLOW A`).
-  - Mega 21 Run **`51305880885`** / Job **`158492305008`**: `QUALITY_CHECK` FAIL at `tests/businessRules.test.ts:6400` (**Test 289**: missing `` `MOCK` `` and `auto-lock on debt` statements in this file — **FIXED in Mega 21.1**).
-  - Mega 20 Run **`51299646248`** / Job **`158471583906`**: `BROWSER_E2E` FAIL (`144` total · `116` passed · `21` failed · `7` flaky).
-- **Canonical Policy Manifest**: `src/config/releasePolicy.json` (cross-checked against `package.json`, `runtimeConfig.ts`, `nestraProSyncService.ts`, and this document by Test `317`).
+- **Baseline Commit**: `cc37ff1a7f2bf533da38b07032212d26c6260d8f`
+- **Verified CI Runs**:
+  - Run **`51323809724`** / Job **`158554064609`**: `QUALITY_CHECK` **PASS**, `BUILD_CHECK` **PASS**, Vercel **PASS**, `BROWSER_E2E` **`141 PASS, 6 FAIL, 147 total`** (only `FLOW C` & `FLOW I` × 3 failed due to Owner vs Landlord RBAC conflation — **fixed locally**).
+  - Run **`51312002550`** / Job **`158513764874`**: `BROWSER_E2E` `123 PASS, 24 FAIL, 147 total` (18/24 resolved & verified PASS in `51323809724`).
+  - Run **`51305880885`** / Job **`158492305008`**: Test `289` (`MOCK` + `auto-lock on debt`, fixed in Mega 21.1).
+- **Canonical Policy Manifest**: `src/config/releasePolicy.json` (cross-checked by Test `317`).
 
 ## Mandatory NESTRA Pro & Tenant Safety Policy (Verified Against Source Code)
 
@@ -35,16 +35,9 @@
 | Area | Status | Notes |
 |---|---|---|
 | Test 289 & 317 policy gate (`MOCK` + `auto-lock on debt`) | **VERIFIED_PASS** | Preserved above + verified against runtime source + guarded by Test `317` |
-| E2E root-cause fixes (`#7`–`#9`, Test `#319`) | **VERIFIED_PASS** | Canonical user key, immediate persistence + `dbPersistedRev` commit signal, `saved-item-card` / `remove-saved-item` / `compare-bar` |
-| `QUALITY_CHECK` local (Node `v22.24.0`, Bun `1.4.5`) | **VERIFIED_PASS** | `tsc --noEmit` exit `0`, `API_TSC_OK`, **`319/319`** tests passing, Playwright **`147`** tests parsed |
-| `BUILD_CHECK` local (Vite + hygiene + secret scan) | **VERIFIED_PASS** | `compile_applet` PASS, hygiene/secret scan clean (`dist/assets/aistudio` absent) |
-| Local Playwright Chromium E2E | **BLOCKED** | `/root/.cache/ms-playwright/b` is empty (no Chromium binary in sandbox) |
-| External GitHub Actions CI (2 consecutive clean runs) | **PENDING_EXTERNAL_CI** | Push fix to `main` and confirm all `147` Browser E2E tests pass twice consecutively |
-| Live Vercel domains (`nestra.asia`, fallback) | **NOT_TESTED** | No external network access inside sandbox |
-| Supabase Connected Mode / payOS Live | **NOT_TESTED** | Intentionally disabled (`DEMO_LOCAL` / `DISABLED`) pending owner setup |
-
-## Exact Next Gate to V3.2 Stable Beta
-1. Push this commit to `https://github.com/taminhnghia/NESTRA.git` (`main`).
-2. Confirm **two consecutive clean** GitHub Actions runs (`QUALITY_CHECK`, `BUILD_CHECK`, `BROWSER_E2E` all PASS, `147/147`, `0` failed, `0` flaky, `0` skipped).
-3. Verify live `https://nestra.asia` and `https://nestra-jet-eight.vercel.app` (`/api/health`, `/api/payment/health`, mobile `/hanh-trinh-thue`).
-4. Only after both CI runs and live checks pass, bump `package.json` from `3.1.0-beta.1` → `3.2.0-beta.1`.
+| Owner vs Landlord/Host RBAC & Google OAuth guard (Test `#320`) | **VERIFIED_PASS** | Zero RBAC bypass; `FLOW C` & `FLOW I` aligned with real roles & data isolation; `CLIENT_SECRET` blocked in `VITE_*` |
+| `QUALITY_CHECK` local | **VERIFIED_PASS** | `tsc --noEmit` exit `0`, `API_TSC_OK`, **`320/320`** tests passing, Playwright **`147`** tests parsed |
+| `BUILD_CHECK` local | **VERIFIED_PASS** | `compile_applet` PASS, hygiene/secret scan clean |
+| Local Playwright Chromium E2E | **BLOCKED** | `/root/.cache/ms-playwright/b` is empty |
+| External GitHub Actions CI (`147/147` × 2 runs) | **PENDING_EXTERNAL_CI** | Push this patch to `main` and confirm 2 consecutive clean runs |
+| Live Google OAuth & Vercel domains | **NOT_TESTED** | No external network access inside sandbox |

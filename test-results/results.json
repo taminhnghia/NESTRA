@@ -291,7 +291,7 @@
               "column": 3
             },
             {
-              "title": "FLOW C [@BUSINESS]: Landlord workspace exposes buildings, rooms, and listing management",
+              "title": "FLOW C [@BUSINESS]: Direct landlord manages buildings/rooms/bookings on /host and property owner accesses scoped /owner/dashboard",
               "ok": true,
               "tags": [
                 "BUSINESS]:"
@@ -325,7 +325,7 @@
                   "status": "skipped"
                 }
               ],
-              "id": "b5856d32452c1f435377-109ceeae353208aff3de",
+              "id": "b5856d32452c1f435377-1669fd781befd7a277cf",
               "file": "flows-a-to-f.spec.ts",
               "line": 104,
               "column": 3
@@ -367,7 +367,7 @@
               ],
               "id": "b5856d32452c1f435377-67b91764565801be442e",
               "file": "flows-a-to-f.spec.ts",
-              "line": 120,
+              "line": 156,
               "column": 3
             },
             {
@@ -408,7 +408,7 @@
               ],
               "id": "b5856d32452c1f435377-6c8239d833e3f864345e",
               "file": "flows-a-to-f.spec.ts",
-              "line": 132,
+              "line": 168,
               "column": 3
             },
             {
@@ -449,7 +449,7 @@
               ],
               "id": "b5856d32452c1f435377-28bc8a34d48562ff2d70",
               "file": "flows-a-to-f.spec.ts",
-              "line": 142,
+              "line": 178,
               "column": 3
             }
           ]
@@ -567,7 +567,7 @@
           "column": 6,
           "specs": [
             {
-              "title": "FLOW I [UI_CHECK]: Owner & Host workspaces render scoped labels, interactive controls, and DEMO_LOCAL boundary",
+              "title": "FLOW I [UI_CHECK]: Owner/Host RBAC enforces /host denial for property_owner, authorized landlord controls, isolation, persistence, and DEMO_LOCAL boundary",
               "ok": true,
               "tags": [],
               "tests": [
@@ -599,7 +599,7 @@
                   "status": "skipped"
                 }
               ],
-              "id": "553a8a6ae594f259f8c2-7bea1e7dd0717a853688",
+              "id": "553a8a6ae594f259f8c2-1c1a769773aca198c282",
               "file": "flows-i-to-o.spec.ts",
               "line": 18,
               "column": 3
@@ -639,7 +639,7 @@
               ],
               "id": "553a8a6ae594f259f8c2-ee42be7fbf65522dc9d4",
               "file": "flows-i-to-o.spec.ts",
-              "line": 41,
+              "line": 81,
               "column": 3
             },
             {
@@ -677,7 +677,7 @@
               ],
               "id": "553a8a6ae594f259f8c2-52b73e2c272a7d825a03",
               "file": "flows-i-to-o.spec.ts",
-              "line": 59,
+              "line": 99,
               "column": 3
             },
             {
@@ -715,7 +715,7 @@
               ],
               "id": "553a8a6ae594f259f8c2-89458cb61eb7ea818590",
               "file": "flows-i-to-o.spec.ts",
-              "line": 76,
+              "line": 116,
               "column": 3
             },
             {
@@ -753,7 +753,7 @@
               ],
               "id": "553a8a6ae594f259f8c2-a648557e4822cbbcd3ab",
               "file": "flows-i-to-o.spec.ts",
-              "line": 96,
+              "line": 136,
               "column": 3
             },
             {
@@ -793,7 +793,7 @@
               ],
               "id": "553a8a6ae594f259f8c2-f19c04a3e7b12a7425ff",
               "file": "flows-i-to-o.spec.ts",
-              "line": 152,
+              "line": 192,
               "column": 3
             },
             {
@@ -831,7 +831,7 @@
               ],
               "id": "553a8a6ae594f259f8c2-f6d20495b2ab5dc521b7",
               "file": "flows-i-to-o.spec.ts",
-              "line": 189,
+              "line": 229,
               "column": 3
             }
           ]
@@ -2166,8 +2166,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-23T11:28:39.705Z",
-    "duration": 1487.9790000000003,
+    "startTime": "2026-12-23T11:58:02.410Z",
+    "duration": 1803.7730000000001,
     "expected": 0,
     "skipped": 147,
     "unexpected": 0,

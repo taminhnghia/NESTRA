@@ -1,22 +1,20 @@
-# NESTRA — Release Gate Evidence (Final E2E Root Cause Fix)
+# NESTRA — Release Gate Evidence (Final Patch: Owner & Host RBAC)
 
 **Current Version**: **`3.1.0-beta.1`** (**HELD** — no bump until two consecutive clean CI runs + live Vercel verification pass)  
-**Baseline Commit**: `51f5c55bf2ebd9c166cd4a0d88b97d9db9e8bd00`  
+**Baseline Commit**: `cc37ff1a7f2bf533da38b07032212d26c6260d8f`  
 **Prior CI Evidence**:
-- Run **`51312002550`** / Job **`158513764874`**: Unit Tests **`318/318 PASS`**, `QUALITY_CHECK` **`PASS`**, `BUILD_CHECK` **`PASS`**, `BROWSER_E2E` **`VERIFIED_FAIL`** (`123 PASS, 24 FAIL, 147 total`, `14.9 minutes`).
-- Run **`51305880885`** / Job **`158492305008`**: `QUALITY_CHECK` **`VERIFIED_FAIL`** (`Test 289`, fixed in Mega 21.1).
-- Run **`51299646248`** / Job **`158471583906`**: `BROWSER_E2E` **`VERIFIED_FAIL`** (`116/144` pass, `21` fail, `7` flaky).
+- Run **`51323809724`** / Job **`158554064609`**: `QUALITY_CHECK` **PASS**, `BUILD_CHECK` **PASS**, Vercel deployment **PASS**, `BROWSER_E2E` **`141 PASS, 6 FAIL, 147 total`** (only `FLOW C` & `FLOW I` × 3 failed).
+- Run **`51312002550`** / Job **`158513764874`**: `BROWSER_E2E` `123 PASS, 24 FAIL, 147 total`.
 
 ## Release Gate Table
 
 | Gate | Requirement | Status | Evidence |
 |---|---|---|---|
 | **Test 289 & 317 Policy Gate** | Explicit `` `MOCK` `` + `auto-lock on debt` + biometrics/fingerprint/smart-lock/camera/physical access policy in `NESTRA_RELEASE_STATUS.md` | **VERIFIED_PASS** | Preserved + cross-checked via `src/config/releasePolicy.json` & Test `317` |
-| **E2E Root Cause Regression Gate (`#319`)** | Canonical `UI_PREF_CURRENT_USER_KEY`, `persistStateNow`, `pagehide`, `dbPersistedRev`, `compare-bar`, `saved-item-card`, `remove-saved-item`, `waitForDbPersisted` | **VERIFIED_PASS** | Locked down by Test `319` (`319/319` local unit suite) |
-| **Quality Check (Local CI Parity)** | Node `v22.24.0`, Bun `1.4.5`, `tsc --noEmit`, NodeNext API check, `319/319` unit tests | **VERIFIED_PASS** | Verified after all code & doc edits; Playwright `1.66.1` lists **`147`** tests across `4` files |
-| **Build Check (Local CI Parity)** | Vite production build, `dist/assets/aistudio` absent, `sw.js` stamped, secret scan clean | **VERIFIED_PASS** | `compile_applet` + hygiene/secret scan clean |
+| **RBAC & Google OAuth Guard (`#320`)** | Owner vs Landlord/Host isolation, negative `/host` denial, PKCE redirect allowlist, `VITE_GOOGLE_CLIENT_SECRET` blocked | **VERIFIED_PASS** | Test `#320` (`320/320` local suite) |
+| **Quality Check (Local CI Parity)** | `tsc --noEmit`, API NodeNext `tsc`, `320/320` unit tests, Playwright `147` tests parsed | **VERIFIED_PASS** | Executed after all edits and doc updates |
+| **Build Check (Local CI Parity)** | Production Vite build, `dist/assets/aistudio` absent, secret scan clean | **VERIFIED_PASS** | `compile_applet` + hygiene/secret scan clean |
 | **Gate A — Browser E2E (Local)** | Playwright Chromium in sandbox | **BLOCKED** | `/root/.cache/ms-playwright/b` empty |
-| **Gate A — Browser E2E (CI)** | **2 consecutive clean runs** (`0` fail, `0` flaky, `0` skip, `147` executions) | **PENDING_EXTERNAL_CI** | Requires pushing this fix to `main` and running GitHub Actions |
-| **Live Production Probes** | `https://nestra.asia` & `https://nestra-jet-eight.vercel.app` | **NOT_TESTED** | No external network access in sandbox |
-| **Safety Defaults** | `BETA`, `DEMO_LOCAL`, `DISABLED`, `false`, `MOCK` | **VERIFIED_PASS** | Unchanged across `releasePolicy.json`, `runtimeConfig.ts`, `.env.example`, `.github/workflows/ci.yml` |
-| **Connected Beta (Supabase / payOS)** | Owner credentials & migration `015` | **NOT_TESTED** | Intentionally disabled until owner setup |
+| **Gate A — Browser E2E (CI)** | **2 consecutive clean runs** (`147/147`, `0` fail, `0` flaky, `0` skip) | **PENDING_EXTERNAL_CI** | Push this patch to `main` |
+| **Google OAuth Live Sign-In** | Real Supabase Google OAuth round-trip on `nestra.asia` / fallback | **NOT_TESTED** | Client created externally; no live network probe in sandbox |
+| **Safety Defaults** | `BETA`, `DEMO_LOCAL`, `DISABLED`, `false`, `MOCK` | **VERIFIED_PASS** | Unchanged |

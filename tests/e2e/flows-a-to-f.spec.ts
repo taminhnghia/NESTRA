@@ -101,19 +101,55 @@ test.describe('NESTRA V3.1.0-beta.1 — Classified E2E Flows (A–F)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('FLOW C [@BUSINESS]: Landlord workspace exposes buildings, rooms, and listing management', async ({ page }) => {
+  test('FLOW C [@BUSINESS]: Direct landlord manages buildings/rooms/bookings on /host and property owner accesses scoped /owner/dashboard', async ({ page }) => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
-    await switchDemoRole(page, 'usr-owner-1');
-    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-owner-1');
+
+    // 1. Direct landlord (usr-landlord-1) manages buildings, rooms, and bookings on /host
+    await switchDemoRole(page, 'usr-landlord-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-landlord-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-role', 'landlord');
 
     await page.goto('/host');
-    await waitForRouteReady(page, { minMainTextLength: 60 });
-    await expect(page.locator('main')).toContainText(/chủ nhà|phòng|owner|host|tòa nhà|tin đăng/i);
+    await waitForRouteReady(page, { testId: 'host-portal', minMainTextLength: 80 });
+    const hostPortal = page.getByTestId('host-portal');
+    await expect(hostPortal).toHaveAttribute('data-current-user', 'usr-landlord-1');
+    expect(Number(await hostPortal.getAttribute('data-building-count'))).toBeGreaterThan(0);
+    expect(Number(await hostPortal.getAttribute('data-room-count'))).toBeGreaterThan(0);
+    await expect(page.getByTestId('host-building-filter')).toBeVisible();
+
+    await page.getByTestId('host-tab-rooms').click();
+    await expect(page.getByTestId('host-portal')).toContainText(/Phòng|Rooms|P\./i);
+    await page.getByTestId('host-tab-bookings').click();
+    await expect(page.getByTestId('host-portal')).toContainText(/Lịch xem|Bookings|Appointments/i);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForRouteReady(page, { testId: 'host-portal', minMainTextLength: 80 });
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-landlord-1');
+
+    // 2. Property owner (usr-owner-1) accesses Owner Portal business tabs (NOT /host)
+    await switchDemoRole(page, 'usr-owner-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-owner-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-role', 'property_owner');
 
     await page.goto('/owner/dashboard');
-    await waitForRouteReady(page, { testId: 'owner-portal', minMainTextLength: 60 });
-    await expect(page.getByTestId('owner-portal')).toContainText(/chủ nhà|phòng|owner|doanh thu|tài sản/i);
+    await waitForRouteReady(page, { testId: 'owner-portal', minMainTextLength: 80 });
+    const ownerPortal = page.getByTestId('owner-portal');
+    await expect(ownerPortal).toHaveAttribute('data-owner-id', 'own-seed-1');
+    expect(Number(await ownerPortal.getAttribute('data-property-count'))).toBeGreaterThan(0);
+    await expect(page.getByTestId('owner-kpis')).toBeVisible();
+
+    await page.getByTestId('owner-tab-properties').click();
+    await expect(ownerPortal).toContainText(/Bất động sản|Owned Properties|Tòa nhà|Building/i);
+    await page.getByTestId('owner-tab-agreements').click();
+    await expect(ownerPortal).toContainText(/Thỏa thuận|Agreements/i);
+    await page.getByTestId('owner-tab-payments').click();
+    await expect(ownerPortal).toContainText(/Lịch thanh toán|Payment Schedule/i);
+    await page.getByTestId('owner-tab-settlements').click();
+    await expect(ownerPortal).toContainText(/đối soát|Settlements/i);
+    await page.getByTestId('owner-tab-documents').click();
+    await expect(ownerPortal).toContainText(/tài liệu|documents|DEMO_DRAFT|Bản nháp/i);
+
     expect(errors).toEqual([]);
   });
 

@@ -25,6 +25,7 @@ export interface SupabaseEnvCheck {
 
 const FORBIDDEN_BROWSER_KEY_PATTERNS = [
   'SECRET_KEY',
+  'CLIENT_SECRET',
   'SERVICE_ROLE',
   'DATABASE_URL',
   'PAYOS_',

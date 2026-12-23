@@ -284,7 +284,13 @@ export function HostPortalPage({
   ];
 
   return (
-    <div className="bg-[#F6F8FB] min-h-[calc(100vh-4rem)] py-8 md:py-10">
+    <div
+      className="bg-[#F6F8FB] min-h-[calc(100vh-4rem)] py-8 md:py-10"
+      data-testid="host-portal"
+      data-building-count={buildings.length}
+      data-room-count={rooms.length}
+      data-current-user={currentUser.id}
+    >
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6">
         {/* Top bar */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -302,6 +308,7 @@ export function HostPortalPage({
               value={selectedBuildingId}
               onChange={(e) => setSelectedBuildingId(e.target.value)}
               aria-label={t.hostSelectBuildingAria}
+              data-testid="host-building-filter"
               className="h-10 px-3 bg-white border border-[#E2E8F0] rounded-lg text-sm font-medium text-[#0F172A] cursor-pointer"
             >
               <option value="all">{t.hostAllBuildings(buildings.length)}</option>
@@ -340,6 +347,7 @@ export function HostPortalPage({
               <button
                 key={item.id}
                 type="button"
+                data-testid={`host-tab-${item.id}`}
                 onClick={() => setTab(item.id)}
                 className={`px-3.5 py-2.5 text-sm font-medium rounded-t-lg border-b-2 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
                   active

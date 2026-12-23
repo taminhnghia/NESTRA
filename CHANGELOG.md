@@ -1,5 +1,13 @@
 # NESTRA — Changelog
 
+## 3.1.0-beta.1 (Final Patch — Owner & Host RBAC, Run `51323809724`, Unreleased to Live)
+- Verified Run **`51323809724`** / Job **`158554064609`** (baseline commit `cc37ff1a7f2bf533da38b07032212d26c6260d8f`): `QUALITY_CHECK` **PASS**, `BUILD_CHECK` **PASS**, Vercel deployment **PASS**, `BROWSER_E2E` **`141 PASS, 6 FAIL, 147 total`** (all 11 responsive widths passed; only `FLOW C` and `FLOW I` × 3 failed).
+- Added semantic test IDs with zero visual/RBAC changes: `unauthorized-panel` (`src/components/auth/Guards.tsx`), `owner-portal-empty`, `owner-kpis`, `owner-tab-*` (`src/components/OwnerPortalPage.tsx`), and `host-portal`, `host-building-filter`, `host-tab-*` (`src/components/HostPortalPage.tsx`).
+- Fixed **`FLOW C`** (`tests/e2e/flows-a-to-f.spec.ts`): tests direct-landlord operations under authorized `usr-landlord-1` on `/host` (buildings, rooms, bookings, reload persistence) and property-owner capabilities under `usr-owner-1` on `/owner/dashboard` across semantic business tabs.
+- Fixed **`FLOW I`** (`tests/e2e/flows-i-to-o.spec.ts`): verifies `usr-owner-1` on `/owner/dashboard`, asserts negative RBAC denial (`unauthorized-panel`) on `/host`, switches to `usr-landlord-1` for `/host` controls and `DEMO_LOCAL` boundaries, confirms data isolation (`owner-portal-empty` on `/owner/dashboard`), and verifies reload persistence.
+- Audited Supabase Google OAuth PKCE flow (`src/lib/supabase.ts`, `src/services/supabaseService.ts`, `src/components/AuthCallbackPage.tsx`, `supabase/migrations/001_core_identity.sql`): added `'CLIENT_SECRET'` to `FORBIDDEN_BROWSER_KEY_PATTERNS` and stripped stale `?error=` query parameters on callback.
+- Added regression unit test **`#320`** (`320/320` local suite) and updated all 7 release/E2E reports.
+
 ## 3.1.0-beta.1 (Final E2E Root Cause Fix — Run `51312002550`, Unreleased to Live)
 - Fixed all 3 confirmed root causes behind the **24 Browser E2E failures** in GitHub Actions Run **`51312002550`** / Job **`158513764874`** (baseline commit `51f5c55bf2ebd9c166cd4a0d88b97d9db9e8bd00`; `123 PASS, 24 FAIL, 147 total`, `14.9 minutes`):
   - **Root Cause #7 (`18/24`: `FLOW C, D, F, I, J, L` × 3)**: exported canonical `UI_PREF_CURRENT_USER_KEY = 'nestra_v2_current_user_id'` from `src/repositories/storageRepository.ts`, fixed dead `'nestra_demo_current_user_id'` key in `src/contexts/AppStoreContext.tsx` and `tests/e2e/helpers.ts`, cleared both keys on reset/switch, exposed `data-app-ready`/`data-current-user` on `<html>`, and asserted switched user IDs across all 6 role flows.

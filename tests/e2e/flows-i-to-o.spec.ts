@@ -15,26 +15,66 @@ import {
  * eliminating React.lazy `<Suspense>` skeleton races (`innerText() === ""`).
  */
 test.describe('NESTRA V3.1.0-beta.1 — Classified Browser Checks (Flows I–O)', () => {
-  test('FLOW I [UI_CHECK]: Owner & Host workspaces render scoped labels, interactive controls, and DEMO_LOCAL boundary', async ({ page }) => {
+  test('FLOW I [UI_CHECK]: Owner/Host RBAC enforces /host denial for property_owner, authorized landlord controls, isolation, persistence, and DEMO_LOCAL boundary', async ({ page }) => {
     const errors = attachConsoleErrorGuard(page);
     await resetBrowserStorage(page);
+
+    // 1. Authorized property_owner (usr-owner-1) accesses /owner/dashboard
     await switchDemoRole(page, 'usr-owner-1');
     await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-owner-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-role', 'property_owner');
 
     await page.goto('/owner/dashboard');
     await waitForRouteReady(page, { testId: 'owner-portal', minMainTextLength: 80 });
-    const ownerText = await page.getByTestId('owner-portal').innerText();
+    const ownerPortal = page.getByTestId('owner-portal');
+    await expect(ownerPortal).toHaveAttribute('data-owner-id', 'own-seed-1');
+    await expect(page.getByTestId('owner-kpis')).toBeVisible();
+    const ownerText = await ownerPortal.innerText();
     expect(ownerText.length).toBeGreaterThan(80);
-    expect(ownerText).toMatch(/Chủ nhà|Vận hành|Master Lease|Phòng|Doanh thu|Owner/i);
-    expect(await page.getByTestId('owner-portal').locator('button, a').count()).toBeGreaterThan(0);
+    expect(ownerText).toMatch(/Chủ sở hữu|Bất động sản|Hợp đồng|Thanh toán|Đối soát|Tài liệu|Owner/i);
+    expect(await ownerPortal.locator('button, a').count()).toBeGreaterThan(0);
+
+    // 2. Negative RBAC check: property_owner MUST be denied on /host
+    await page.goto('/host');
+    await waitForRouteReady(page, { testId: 'unauthorized-panel', minMainTextLength: 40 });
+    const denied = page.getByTestId('unauthorized-panel');
+    await expect(denied).toHaveAttribute('data-current-user', 'usr-owner-1');
+    await expect(denied).toHaveAttribute('data-current-role', 'property_owner');
+    await expect(denied).toContainText(/Bạn không có quyền truy cập khu vực này|You do not have access to this area/i);
+    await expect(page.getByTestId('host-portal')).toHaveCount(0);
+
+    // 3. Switch to authorized direct landlord (usr-landlord-1) and verify /host workspace
+    await switchDemoRole(page, 'usr-landlord-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-landlord-1');
+    await expect(page.locator('html')).toHaveAttribute('data-current-role', 'landlord');
 
     await page.goto('/host');
-    await waitForRouteReady(page, { minMainTextLength: 80 });
-    const hostText = await page.locator('main').innerText();
-    expect(hostText).toMatch(/Tin đăng|Lịch hẹn|Phòng|Đề nghị|Hợp đồng|Listings/i);
-    expect(await page.locator('main button, main a').count()).toBeGreaterThan(0);
+    await waitForRouteReady(page, { testId: 'host-portal', minMainTextLength: 80 });
+    await expect(page.getByTestId('unauthorized-panel')).toHaveCount(0);
+    const hostPortal = page.getByTestId('host-portal');
+    await expect(hostPortal).toHaveAttribute('data-current-user', 'usr-landlord-1');
+    expect(Number(await hostPortal.getAttribute('data-room-count'))).toBeGreaterThan(0);
+    await page.getByTestId('host-tab-rooms').click();
+    await page.getByTestId('host-tab-bookings').click();
+    const hostText = await hostPortal.innerText();
+    expect(hostText).toMatch(/Phòng|Lịch xem|Hợp đồng|Hóa đơn|Bảo trì|Rooms|Bookings/i);
+    expect(await hostPortal.locator('button, a').count()).toBeGreaterThan(0);
     // Verify DEMO_LOCAL boundary does not fabricate real legal contracts or real bank transfers
     expect(hostText).not.toMatch(/ĐÃ KÝ SỐ PHÁP LÝ|CHUYỂN KHOẢN THẬT THÀNH CÔNG/i);
+
+    // 4. Data isolation: direct landlord (no linked PropertyOwner record) must NOT see own-seed-1 data on /owner/dashboard
+    await page.goto('/owner/dashboard');
+    await waitForRouteReady(page, { testId: 'owner-portal-empty', minMainTextLength: 40 });
+    await expect(page.getByTestId('owner-portal-empty')).toHaveAttribute('data-current-user', 'usr-landlord-1');
+    await expect(page.getByTestId('owner-portal')).toHaveCount(0);
+
+    // 5. Persistence after reload on /host
+    await page.goto('/host');
+    await waitForRouteReady(page, { testId: 'host-portal', minMainTextLength: 80 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForRouteReady(page, { testId: 'host-portal', minMainTextLength: 80 });
+    await expect(page.locator('html')).toHaveAttribute('data-current-user', 'usr-landlord-1');
+    await expect(page.getByTestId('host-portal')).toHaveAttribute('data-current-user', 'usr-landlord-1');
     expect(errors).toEqual([]);
   });
 

@@ -1,45 +1,28 @@
-# NESTRA — E2E & CI Root Cause Report (Final E2E Root Cause Fix)
+# NESTRA — E2E & CI Root Cause Report (Final Patch)
 
-**Baseline Commit**: `51f5c55bf2ebd9c166cd4a0d88b97d9db9e8bd00`  
-**Failed CI Run**: **`51312002550`** · Job **`158513764874`** (`123 PASS, 24 FAIL, 147 total`, `14.9 minutes`)  
-**Unit/Quality/Build on Run `51312002550`**: Unit Tests **`318/318 PASS`** · Quality Check **`PASS`** · Production Build **`PASS`**.
+**Baseline Commit**: `cc37ff1a7f2bf533da38b07032212d26c6260d8f`  
+**Verified CI Run**: **`51323809724`** · Browser Job: **`158554064609`** (`141 PASS, 6 FAIL, 147 total`).
 
-## Newly Identified & Fixed Root Causes (#7–#9 — Account for 24 / 24 Failures)
+## Root Cause #10 — Owner vs Direct Landlord RBAC Conflation in `FLOW C` & `FLOW I` (`6 / 6` remaining failures)
+- **Canonical RBAC Model (Verified in `src/services/authService.ts`, `src/App.tsx`, `src/data/seed/nestraSeed.ts`, `src/data/seed/v13Seed.ts`)**:
+  - **`property_owner`** (`usr-owner-1` — *Nguyễn An Demo*, `own-seed-1`): permissions `['marketplace:read', 'owner:access', 'finance:reports']`. Authorized for `/owner/dashboard` (*Chủ sở hữu, Bất động sản, Hợp đồng và thỏa thuận, Thanh toán và cọc, Đối soát, Tài liệu*). **Correctly denied** on `/host` and `/host/*`.
+  - **`landlord`** (`usr-landlord-1` — *Nguyễn Minh Quân*, `org-nestra-saigon`): permissions include `ALL_HOST_PERMS` (`host:access`, `rooms:manage`, `booking:manage`, `contracts:manage`, `invoices:manage`, `maintenance:manage`). Authorized for `/host` (*buildings, rooms, bookings, contracts, invoices, maintenance*). Sees `owner-portal-empty` on `/owner/dashboard` because no `PropertyOwner` record is linked to `usr-landlord-1`.
+  - **`rental_operator`** (`usr-operator-1` — *Minh Home Demo*): holds active `roleAssignments` for both `rental_operator` and `property_owner`.
+- **Why `FLOW C` Failed (`flows-a-to-f.spec.ts:116`)**:
+  - Switched to `usr-owner-1`, visited `/host` (denied), then checked `/owner/dashboard` with a stale regex expecting `chủ nhà` instead of actual Owner Portal business capabilities (`Chủ sở hữu`, `Bất động sản`, `Thỏa thuận`, `Thanh toán`, `Đối soát`, `Tài liệu`).
+- **Why `FLOW I` Failed (`flows-i-to-o.spec.ts:34`)**:
+  - Switched to `usr-owner-1`, passed `/owner/dashboard`, then navigated to `/host`, which correctly rendered `<RoleGuard>` denial `"Bạn không có quyền truy cập khu vực này"`.
+- **Fix (Zero RBAC Weakening)**:
+  1. Added semantic `data-testid` attributes on `UnauthorizedPanel` (`unauthorized-panel`), `OwnerPortalPage` (`owner-portal`, `owner-portal-empty`, `owner-kpis`, `owner-tab-*`), and `HostPortalPage` (`host-portal`, `host-building-filter`, `host-tab-*`).
+  2. Updated `FLOW C` to verify direct-landlord operations under `usr-landlord-1` on `/host` (building filter, rooms, bookings, reload persistence) and property-owner business tabs under `usr-owner-1` on `/owner/dashboard`.
+  3. Updated `FLOW I` to verify `usr-owner-1` on `/owner/dashboard`, assert `unauthorized-panel` denies `usr-owner-1` on `/host`, switch to `usr-landlord-1`, verify `/host` controls + `DEMO_LOCAL` boundaries, verify data isolation (`owner-portal-empty` on `/owner/dashboard`), and confirm persistence after reload.
 
-### Root Cause #7 — Wrong `localStorage` Key for Demo User Switching (`18 / 24` failures: `FLOW C, D, F, I, J, L` × 3 projects)
-- **Category**: `AUTH_SESSION_KEY_MISMATCH`
-- **Evidence**:
-  - `src/repositories/storageRepository.ts:6` reads/writes **`'nestra_v2_current_user_id'`**.
-  - `src/contexts/AppStoreContext.tsx` (cross-tab `storage` listener) and `tests/e2e/helpers.ts` (`DEMO_USER_STORAGE_KEY`) both used dead key **`'nestra_demo_current_user_id'`**.
-- **Impact**: `switchDemoRole(page, 'usr-owner-1' | 'usr-broker-1' | 'usr-admin')` never switched the active user. Every Owner, Broker, and Admin test remained stuck as `usr-seeker-1` and was blocked by `<RoleGuard>`.
-- **Fix**:
-  1. Exported canonical `UI_PREF_CURRENT_USER_KEY = 'nestra_v2_current_user_id'` from `src/repositories/storageRepository.ts`.
-  2. Replaced the dead listener key in `src/contexts/AppStoreContext.tsx` with `UI_PREF_CURRENT_USER_KEY` and exposed deterministic `data-app-ready`, `data-load-state`, `data-current-user`, `data-current-role`, `data-saved-count`, `data-compare-count`, `data-db-rev`, and `data-db-persisted-rev` attributes on `document.documentElement`.
-  3. Updated `tests/e2e/helpers.ts` to use `'nestra_v2_current_user_id'`, clear both canonical and legacy keys during reset/switch, wait for `data-app-ready === 'true'` in `waitForRouteReady`, and wait for `data-current-user === expectedUserId` in `switchDemoRole`.
-  4. Added explicit `toHaveAttribute('data-current-user', ...)` assertions in `FLOW C, D, F, I, J, L`.
+## Google OAuth & PKCE Configuration Audit
+- **Preserved**: `src/lib/supabase.ts` (`flowType: 'pkce'`, `persistSession: true`, `autoRefreshToken: true`, `detectSessionInUrl: true`, `storageKey: 'nestra-supabase-auth'`), `src/services/supabaseService.ts` (`signInWithGoogleOAuth`, `getAuthRedirectUrl('/auth/callback')`, `isAllowedAuthOrigin` allowing `https://nestra.asia`, `https://nestra-jet-eight.vercel.app`, and `localhost`/`127.0.0.1`), `src/components/AuthCallbackPage.tsx` (`exchangeCodeForSession`, URL cleanup, logout on error), and `supabase/migrations/001_core_identity.sql` (`nestra_handle_new_auth_user()` assigns default `platform_role = 'seeker'`, `role_approved = false`).
+- **Hardened**:
+  1. Added `'CLIENT_SECRET'` to `FORBIDDEN_BROWSER_KEY_PATTERNS` in `src/lib/supabase.ts` so `VITE_GOOGLE_CLIENT_SECRET` (or any OAuth client secret) is strictly rejected.
+  2. Stripped stale `?error=` / `?error_description=` query parameters in `src/components/AuthCallbackPage.tsx` via `window.history.replaceState`.
+- **Important Audit Observation**: `src/components/CloudAccountButton.tsx` invokes Firebase `signInWithGoogle()`, whereas Supabase `signInWithGoogleOAuth()` in `src/services/supabaseService.ts` is ready and preserved but not yet mounted in a Supabase auth modal button (per no-new-features scope, no new login UI was added). Live Google OAuth sign-in is **`NOT_TESTED`** inside this sandbox.
 
-### Root Cause #8 — 180ms Debounced Persistence Drops Save/Compare on Navigation/Reload (`6 / 24` failures: `FLOW A, N` × 3 projects)
-- **Category**: `ASYNC_PERSISTENCE_RACE`
-- **Evidence**:
-  - `src/contexts/AppStoreContext.tsx` debounced all `db` writes by `180ms` with no `pagehide` flush and no immediate write on Save/Compare mutations.
-  - Even after switching to immediate async IndexedDB writes (`persistStateNow`), calling `page.goto('/da-luu')` or `page.goto('/so-sanh')` immediately after a click can abort an in-flight `withSharedDbLock` → IndexedDB transaction, leaving `compareListingIds` empty (`[]`) so `CompareModal` returns `null` and `#compare-modal-title` never mounts.
-- **Fix**:
-  1. Added `persistStateNow(nextState)` (immediate `withSharedDbLock` + `savePersistedStateWithRevision`) and wired it into `toggleSaveListing`, `toggleCompareListing`, `clearCompareListings`, and `removeListingFromCollection`.
-  2. Added a `pagehide` flush listener to the background persist effect.
-  3. Added monotonic `data-db-rev` / `data-db-persisted-rev` DOM attributes and `waitForDbPersisted(page)` in `tests/e2e/helpers.ts`, invoked before full-document navigations in `FLOW A` and `FLOW N`.
-  4. Added `data-testid="compare-bar"` and `data-count={db.compareListingIds.length}` on the floating Compare bar in `src/App.tsx`; updated `FLOW A` & `FLOW N` to click `compareButtons.first()` twice (avoiding the flipped `aria-label` trap) and assert `data-count="2"` + `#compare-modal-title` contains `2/4`.
-
-### Root Cause #9 — Wrong Remove Button Locator on `/da-luu` (`FLOW A` secondary blocker)
-- **Category**: `STALE_TEST_LOCATOR`
-- **Evidence**: `src/components/FavoritesPage.tsx` labels the remove button `'Xóa'` / `'Remove'`, while `FLOW A` queried `/Bỏ lưu tin này|Remove from saved/i` (the `ListingCard` label on `/`).
-- **Fix**:
-  1. Added `data-testid="saved-item-card"`, `data-listing-id={listing.id}`, and `data-testid="remove-saved-item"` in `src/components/FavoritesPage.tsx`.
-  2. Updated `FLOW A` to assert persisted `saved-item-card` count after reload, click `remove-saved-item`, and verify the card count decrements before calling `waitForDbPersisted(page)`.
-
-## Prior Root Causes (#1–#6 — Fixed & Preserved)
-1. **Wrong Admin Demo ID (`usr-admin-1` → `usr-admin`)** — `FLOW F`, `FLOW L` (`TEST_FIXTURE_BUG`).
-2. **React.lazy `<Suspense>` Skeleton Race** — `waitForRouteReady()` (`ASYNC_RENDERING`).
-3. **Desktop/Laptop Header Horizontal Overflow (`1024–1440px`)** — `Header.tsx` `xl:flex` (`RESPONSIVE_OVERFLOW`).
-4. **Mobile Card & Grid Overflow** — `RentalJourneyPage` + `GroupRentalPage` `min-w-0` (`RESPONSIVE_OVERFLOW`).
-5. **Empty `/so-sanh` Modal & Missing Semantic Hooks** — Portal `data-testid`/`data-status` hooks (`STALE_TEST_EXPECTATION`).
-6. **Test 289 Doc Policy Regression (Run `51305880885`)** — Restored mandatory `NESTRA_RELEASE_STATUS.md` policy + `src/config/releasePolicy.json` + Test `317` (`DOC_POLICY_REGRESSION`).
+## Prior Resolved Root Causes (#1–#9)
+- Run `51323809724` externally confirmed fixes #7–#9 resolved all 18 failures across `FLOW A, D, F, J, L, N` and all 11 responsive widths.

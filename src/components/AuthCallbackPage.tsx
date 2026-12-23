@@ -52,6 +52,9 @@ export default function AuthCallbackPage({ mode, onNavigate }: AuthCallbackPageP
           const url = typeof window !== 'undefined' ? new URL(window.location.href) : null;
           const errorDesc = url?.searchParams.get('error_description') || url?.searchParams.get('error');
           if (errorDesc) {
+            if (typeof window !== 'undefined' && window.history?.replaceState) {
+              window.history.replaceState({}, document.title, window.location.pathname);
+            }
             if (!active) return;
             setStatus('error');
             setMessage(`Xác thực thất bại: ${errorDesc}`);

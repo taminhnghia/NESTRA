@@ -7408,4 +7408,65 @@ await test('319. [Final E2E Root Cause Fix] Canonical demo user key, immediate p
   assert.ok(specIO.includes("toHaveAttribute('data-current-user', 'usr-admin')"));
 });
 
+await test('320. [Final Patch] Owner vs Landlord/Host RBAC isolation, semantic test IDs, and Google OAuth PKCE/secret safeguards', async () => {
+  const fs = await import('node:fs');
+  const { hasPermission, hasRole } = await import('../src/services/authService');
+  const { detectForbiddenBrowserKeys, inspectSupabaseEnv } = await import('../src/lib/supabase');
+  const { getAuthRedirectUrl, isAllowedAuthOrigin, sanitizeRequestedRegistrationRole } = await import('../src/services/supabaseService');
+
+  const ownerActor = { id: 'usr-owner-1', fullName: 'Nguyễn An Demo', email: 'an.owner@nestra.demo', phone: '', role: 'property_owner' as const, ownerId: 'own-seed-1', organizationIds: ['org-nestra-saigon'], avatarInitials: 'NA', description: '' };
+  const landlordActor = { id: 'usr-landlord-1', fullName: 'Nguyễn Minh Quân', email: 'quan.host@nestra.vn', phone: '', role: 'landlord' as const, organizationIds: ['org-nestra-saigon'], avatarInitials: 'MQ', description: '' };
+  const operatorActor = { id: 'usr-operator-1', fullName: 'Minh Home Demo', email: 'operator@nestra.demo', phone: '', role: 'rental_operator' as const, organizationIds: ['org-nestra-saigon'], avatarInitials: 'MH', description: '' };
+
+  assert.equal(hasPermission(ownerActor, 'owner:access'), true);
+  assert.equal(hasPermission(ownerActor, 'host:access'), false);
+  assert.equal(hasRole(ownerActor, ['landlord', 'rental_operator']), false);
+  assert.equal(hasPermission(landlordActor, 'host:access'), true);
+  assert.equal(hasPermission(landlordActor, 'rooms:manage'), true);
+  assert.equal(hasPermission(operatorActor, 'host:access'), true);
+
+  // Google OAuth secret protection & redirect allowlist
+  assert.deepEqual(
+    detectForbiddenBrowserKeys({ VITE_GOOGLE_CLIENT_SECRET: 'GOCSPX-fake-value-for-test' }),
+    ['VITE_GOOGLE_CLIENT_SECRET']
+  );
+  const badOAuthEnv = inspectSupabaseEnv({
+    VITE_DATA_MODE: 'CONNECTED_SUPABASE',
+    VITE_SUPABASE_URL: 'https://example.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'pk_test_123456',
+    VITE_GOOGLE_CLIENT_SECRET: 'GOCSPX-should-be-blocked',
+  });
+  assert.equal(badOAuthEnv.isValidConfig, false);
+  assert.equal(badOAuthEnv.status, 'ERROR');
+  assert.equal(isAllowedAuthOrigin('https://nestra.asia'), true);
+  assert.equal(isAllowedAuthOrigin('https://nestra-jet-eight.vercel.app'), true);
+  assert.equal(isAllowedAuthOrigin('https://evil.example.com'), false);
+  assert.equal(getAuthRedirectUrl('/auth/callback', 'https://nestra.asia'), 'https://nestra.asia/auth/callback');
+  assert.equal(getAuthRedirectUrl('/auth/callback', 'https://nestra-jet-eight.vercel.app'), 'https://nestra-jet-eight.vercel.app/auth/callback');
+  assert.equal(getAuthRedirectUrl('/auth/callback', 'https://evil.example.com'), 'https://nestra.asia/auth/callback');
+  assert.equal(sanitizeRequestedRegistrationRole('admin'), 'seeker');
+  assert.equal(sanitizeRequestedRegistrationRole('super_admin'), 'seeker');
+
+  const guardsSrc = fs.readFileSync('src/components/auth/Guards.tsx', 'utf8');
+  const ownerSrc = fs.readFileSync('src/components/OwnerPortalPage.tsx', 'utf8');
+  const hostSrc = fs.readFileSync('src/components/HostPortalPage.tsx', 'utf8');
+  const callbackSrc = fs.readFileSync('src/components/AuthCallbackPage.tsx', 'utf8');
+  const specAF = fs.readFileSync('tests/e2e/flows-a-to-f.spec.ts', 'utf8');
+  const specIO = fs.readFileSync('tests/e2e/flows-i-to-o.spec.ts', 'utf8');
+
+  assert.ok(guardsSrc.includes('data-testid="unauthorized-panel"'));
+  assert.ok(ownerSrc.includes('data-testid="owner-portal-empty"'));
+  assert.ok(ownerSrc.includes('data-testid={`owner-tab-${item.key}`}'));
+  assert.ok(hostSrc.includes('data-testid="host-portal"'));
+  assert.ok(hostSrc.includes('data-testid={`host-tab-${item.id}`}'));
+  assert.ok(callbackSrc.includes('exchangeCodeForSession'));
+  assert.ok(callbackSrc.includes('window.history.replaceState'));
+
+  assert.ok(specAF.includes("switchDemoRole(page, 'usr-landlord-1')"));
+  assert.ok(specAF.includes("getByTestId('owner-tab-settlements')"));
+  assert.ok(specIO.includes("getByTestId('unauthorized-panel')"));
+  assert.ok(specIO.includes("switchDemoRole(page, 'usr-landlord-1')"));
+  assert.ok(specIO.includes("getByTestId('owner-portal-empty')"));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

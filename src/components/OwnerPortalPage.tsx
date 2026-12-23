@@ -39,7 +39,7 @@ export default function OwnerPortalPage({
 
   if (!scope) {
     return (
-      <div className="max-w-[760px] mx-auto px-4 py-16">
+      <div className="max-w-[760px] mx-auto px-4 py-16" data-testid="owner-portal-empty" data-current-user={currentUser.id}>
         <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-4">
           <ShieldCheck className="w-10 h-10 text-[#00A982] mx-auto" />
           <h1 className="text-xl font-bold text-[#102A43]">{t.ownerPortalTitle}</h1>
@@ -68,7 +68,12 @@ export default function OwnerPortalPage({
   ];
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] pb-16" data-testid="owner-portal">
+    <div
+      className="min-h-screen bg-[#F5F7FA] pb-16"
+      data-testid="owner-portal"
+      data-owner-id={scope.primaryOwner.id}
+      data-property-count={scope.properties.length}
+    >
       <div className="bg-[#102A43] text-white">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-7 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
@@ -85,6 +90,7 @@ export default function OwnerPortalPage({
               <button
                 key={item.key}
                 type="button"
+                data-testid={`owner-tab-${item.key}`}
                 onClick={() => {
                   setTab(item.key);
                   onNavigatePath(item.key === 'overview' ? '/owner/dashboard' : `/owner/${item.key}`);
@@ -109,7 +115,7 @@ export default function OwnerPortalPage({
 
         {tab === 'overview' && (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="owner-kpis">
               {[
                 { label: tr('Bất động sản sở hữu', 'Owned Properties'), value: String(scope.properties.length), icon: Building2 },
                 { label: tr('Khoản dự kiến nhận', 'Expected Receivable'), value: fmt(scope.expectedReceivable), icon: Wallet },

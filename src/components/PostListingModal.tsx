@@ -1,8 +1,16 @@
-import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ImagePlus, Loader2, Upload, X } from 'lucide-react';
 import { CITIES, PRESET_ROOM_IMAGES } from '../data/mockListings';
 import type { AmenityKey, RentalCategory, RentalListing } from '../types/rental';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useAuth } from '../contexts/AuthContext';
+import { isDemoModeAllowed } from '../config/runtimeConfig';
+import { uploadToSupabaseStorage } from '../services/supabaseService';
+import {
+  MAX_LISTING_IMAGES,
+  readImageAsOptimizedDataUrl,
+  validateImageFile,
+} from '../utils/imageUpload';
 import { getAmenityLabel, getCityLabel } from '../i18n/labels';
 import { getLocalizedDistrict } from '../i18n/content';
 
@@ -31,6 +39,9 @@ export function PostListingModal({
   onCreateListing,
 }: PostListingModalProps) {
   const { lang, tr } = useLanguage();
+  const { authUser, isSupabaseReady } = useAuth();
+  const demoMode = isDemoModeAllowed();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<Exclude<RentalCategory, 'all'>>('phong-tro');
   const [city, setCity] = useState(CITIES[0].name);
@@ -43,6 +54,10 @@ export function PostListingModal({
   const [waterFee, setWaterFee] = useState('100.000 đ/người');
   const [maxOccupants, setMaxOccupants] = useState('2');
   const [selectedImage, setSelectedImage] = useState(PRESET_ROOM_IMAGES[0].url);
+  const [uploadedImages, setUploadedImages] = useState<string[]>([]);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [isDraggingImages, setIsDraggingImages] = useState(false);
   const [selectedAmenities, setSelectedAmenities] = useState<AmenityKey[]>([
     'dieu-hoa',
     'gio-tu-do',
@@ -75,6 +90,109 @@ export function PostListingModal({
     setSelectedAmenities((prev) =>
       prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
     );
+  };
+
+  const handleImageFiles = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+    setUploadError('');
+
+    const remaining = MAX_LISTING_IMAGES - uploadedImages.length;
+    if (remaining <= 0) {
+      setUploadError(
+        tr(
+          `Bạn đã tải tối đa ${MAX_LISTING_IMAGES} ảnh. Hãy xóa bớt ảnh cũ để thêm ảnh mới.`,
+          `You can upload up to ${MAX_LISTING_IMAGES} photos. Remove one to add more.`
+        )
+      );
+      return;
+    }
+
+    if (!demoMode && (!isSupabaseReady || !authUser)) {
+      setUploadError(
+        tr(
+          'Vui lòng đăng nhập tài khoản để tải ảnh thật lên (hoặc chọn ảnh minh họa bên dưới).',
+          'Please sign in to upload real photos (or select a sample photo below).'
+        )
+      );
+      return;
+    }
+
+    const batch = incoming.slice(0, remaining);
+    const added: string[] = [];
+    const errors: string[] = [];
+
+    setUploadBusy(true);
+    try {
+      for (const file of batch) {
+        const validation = validateImageFile(file, lang);
+        if (!validation.ok) {
+          errors.push(`${file.name}: ${validation.error}`);
+          continue;
+        }
+        if (demoMode) {
+          try {
+            const dataUrl = await readImageAsOptimizedDataUrl(file, {
+              maxDimension: 1280,
+              quality: 0.8,
+            });
+            added.push(dataUrl);
+          } catch {
+            errors.push(
+              `${file.name}: ${tr('Không thể đọc tệp ảnh này.', 'Could not read this image file.')}`
+            );
+          }
+        } else if (authUser) {
+          const uploaded = await uploadToSupabaseStorage({
+            bucket: 'listing-images',
+            file,
+            ownerScopeId: authUser.id,
+          });
+          if (!uploaded.ok || !uploaded.data?.publicUrl) {
+            errors.push(
+              `${file.name}: ${uploaded.error || tr('Tải ảnh thất bại.', 'Upload failed.')}`
+            );
+            continue;
+          }
+          added.push(uploaded.data.publicUrl);
+        }
+      }
+
+      if (added.length > 0) {
+        setUploadedImages((prev) => {
+          const next = [...prev, ...added].slice(0, MAX_LISTING_IMAGES);
+          return next;
+        });
+        setSelectedImage((prev) =>
+          uploadedImages.includes(prev) ? prev : added[0]
+        );
+      }
+
+      if (incoming.length > remaining) {
+        errors.push(
+          tr(
+            `Chỉ thêm ${remaining} ảnh đầu tiên (tối đa ${MAX_LISTING_IMAGES} ảnh mỗi tin).`,
+            `Added only the first ${remaining} photo(s) (max ${MAX_LISTING_IMAGES} per listing).`
+          )
+        );
+      }
+      if (errors.length > 0) {
+        setUploadError(errors[0]);
+      }
+    } finally {
+      setUploadBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveUploadedImage = (urlToRemove: string) => {
+    setUploadedImages((prev) => {
+      const next = prev.filter((u) => u !== urlToRemove);
+      if (selectedImage === urlToRemove) {
+        setSelectedImage(next[0] || PRESET_ROOM_IMAGES[0].url);
+      }
+      return next;
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -115,7 +233,10 @@ export function PostListingModal({
       district,
       ward: district,
       address: address.trim(),
-      images: [selectedImage],
+      images: [
+        selectedImage,
+        ...uploadedImages.filter((url) => url !== selectedImage),
+      ].slice(0, MAX_LISTING_IMAGES),
       verified: false,
       hasVideoReview: false,
       postedHoursAgo: 0,
@@ -141,6 +262,9 @@ export function PostListingModal({
     setTitle('');
     setAddress('');
     setDescription('');
+    setUploadedImages([]);
+    setSelectedImage(PRESET_ROOM_IMAGES[0].url);
+    setUploadError('');
     setError('');
     onClose();
   };
@@ -349,33 +473,167 @@ export function PostListingModal({
             </div>
           </div>
 
-          <div>
-            <span className="block text-sm font-medium text-[#0F172A] mb-2">
-              {tr('Chọn ảnh minh họa phù hợp', 'Choose a cover photo')}
-            </span>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
-              {PRESET_ROOM_IMAGES.map((img) => {
-                const selected = selectedImage === img.url;
-                return (
-                  <button
-                    key={img.id}
-                    type="button"
-                    onClick={() => setSelectedImage(img.url)}
-                    className={`rounded-lg overflow-hidden border-2 text-left transition-all cursor-pointer ${
-                      selected ? 'border-[#00A982] ring-2 ring-[#00A982]/20' : 'border-transparent hover:border-[#CBD5E1]'
-                    }`}
-                  >
-                    <div className="aspect-[4/3] w-full bg-[#EDF2F7]">
-                      <img
-                        src={img.url}
-                        alt={img.label}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  </button>
-                );
-              })}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-sm font-medium text-[#0F172A]">
+                {tr('Ảnh phòng (tải ảnh lên hoặc chọn ảnh minh họa)', 'Room photos (upload or choose a sample)')}
+              </span>
+              <span className="text-xs text-[#64748B] tabular-nums">
+                {uploadedImages.length}/{MAX_LISTING_IMAGES} {tr('ảnh đã tải', 'uploaded')}
+              </span>
+            </div>
+
+            {/* Drag-and-drop & file picker upload zone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingImages(true);
+              }}
+              onDragLeave={() => setIsDraggingImages(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingImages(false);
+                if (e.dataTransfer.files?.length) {
+                  void handleImageFiles(e.dataTransfer.files);
+                }
+              }}
+              className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
+                isDraggingImages
+                  ? 'border-[#00A982] bg-[#E5F8F2]/60'
+                  : 'border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#00A982]'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                multiple
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    void handleImageFiles(e.target.files);
+                  }
+                }}
+                className="hidden"
+                data-testid="post-listing-image-input"
+              />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-white border border-[#E2E8F0] flex items-center justify-center text-[#007F64] shrink-0">
+                    {uploadBusy ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="text-xs">
+                    <p className="font-semibold text-[#0F172A]">
+                      {tr('Tải ảnh thật của phòng từ máy tính hoặc điện thoại', 'Upload real photos from your device')}
+                    </p>
+                    <p className="text-[#64748B] mt-0.5">
+                      {tr(
+                        `Kéo thả hoặc bấm nút bên cạnh · JPG, PNG, WebP, AVIF · Tối đa ${MAX_LISTING_IMAGES} ảnh, 5 MB/ảnh`,
+                        `Drag & drop or click upload · JPG, PNG, WebP, AVIF · Up to ${MAX_LISTING_IMAGES} photos, 5 MB each`
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={uploadBusy || uploadedImages.length >= MAX_LISTING_IMAGES}
+                  onClick={() => fileInputRef.current?.click()}
+                  data-testid="post-listing-upload-btn"
+                  className="h-9 px-3.5 rounded-lg bg-[#123D35] hover:bg-[#167F5E] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadBusy
+                    ? tr('Đang tải...', 'Uploading...')
+                    : tr('Tải ảnh lên', 'Upload photos')}
+                </button>
+              </div>
+              {uploadError && (
+                <p className="text-xs text-rose-600 mt-2.5" role="alert">
+                  {uploadError}
+                </p>
+              )}
+            </div>
+
+            {/* Uploaded photos preview strip */}
+            {uploadedImages.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-[#334155]">
+                  {tr('Ảnh bạn đã tải lên (bấm ảnh để đặt làm ảnh bìa)', 'Your uploaded photos (click to set as cover)')}
+                </p>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5" data-testid="post-listing-uploaded-grid">
+                  {uploadedImages.map((url, idx) => {
+                    const isCover = selectedImage === url;
+                    return (
+                      <div
+                        key={`${idx}-${url.slice(0, 32)}`}
+                        className={`relative rounded-lg overflow-hidden border-2 transition-all group ${
+                          isCover ? 'border-[#00A982] ring-2 ring-[#00A982]/20' : 'border-[#E2E8F0] hover:border-[#94A3B8]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedImage(url)}
+                          className="block w-full aspect-[4/3] bg-[#EDF2F7] cursor-pointer"
+                          aria-label={tr(`Đặt ảnh ${idx + 1} làm ảnh bìa`, `Set photo ${idx + 1} as cover`)}
+                        >
+                          <img
+                            src={url}
+                            alt={tr(`Ảnh phòng đã tải ${idx + 1}`, `Uploaded room photo ${idx + 1}`)}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                        {isCover && (
+                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#123D35]/90 text-white text-[10px] font-semibold leading-none">
+                            {tr('Ảnh bìa', 'Cover')}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveUploadedImage(url)}
+                          aria-label={tr(`Xóa ảnh ${idx + 1}`, `Remove photo ${idx + 1}`)}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#0F172A]/75 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Preset gallery fallback */}
+            <div>
+              <span className="block text-xs font-medium text-[#64748B] mb-2">
+                {tr('Hoặc chọn ảnh minh họa phù hợp', 'Or choose a sample cover photo')}
+              </span>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+                {PRESET_ROOM_IMAGES.map((img) => {
+                  const selected = selectedImage === img.url;
+                  return (
+                    <button
+                      key={img.id}
+                      type="button"
+                      onClick={() => setSelectedImage(img.url)}
+                      className={`rounded-lg overflow-hidden border-2 text-left transition-all cursor-pointer ${
+                        selected ? 'border-[#00A982] ring-2 ring-[#00A982]/20' : 'border-transparent hover:border-[#CBD5E1]'
+                      }`}
+                    >
+                      <div className="aspect-[4/3] w-full bg-[#EDF2F7]">
+                        <img
+                          src={img.url}
+                          alt={img.label}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

@@ -302,7 +302,7 @@ export class SupabaseRepository {
     if (authErr || !userRes.user) throw new Error('Vui lòng đăng nhập để xem hồ sơ cá nhân.');
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, phone, avatar_url, active_role, created_at, updated_at')
+      .select('id, full_name, phone, avatar_url, platform_role, role_approved, created_at, updated_at')
       .eq('id', userRes.user.id)
       .maybeSingle();
     if (error) throw new Error(`Không thể tải hồ sơ: ${error.message}`);
@@ -313,7 +313,7 @@ export class SupabaseRepository {
     const supabase = requireSupabaseClient();
     const { data, error } = await supabase
       .from('organizations')
-      .select('id, name, slug, org_type, owner_user_id, created_at')
+      .select('id, name, slug, operating_model, owner_user_id, created_at')
       .order('created_at', { ascending: false });
     if (error) throw new Error(`Không thể tải tổ chức: ${error.message}`);
     return (data ?? []) as Record<string, unknown>[];
@@ -323,7 +323,7 @@ export class SupabaseRepository {
     const supabase = requireSupabaseClient();
     let req = supabase
       .from('workspaces')
-      .select('id, organization_id, name, workspace_type, created_at')
+      .select('id, organization_id, name, kind, created_at')
       .order('created_at', { ascending: false });
     if (organizationId) req = req.eq('organization_id', organizationId);
     const { data, error } = await req;

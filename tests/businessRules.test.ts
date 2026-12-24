@@ -8186,4 +8186,164 @@ await test('329. [Final Production Certification] SW private-route exclusions, s
   assert.equal(/window\.prompt/i.test(adminPanel), false);
 });
 
+await test('330. [Image Upload] Safe multi-photo listing upload (Supabase OFFICIAL / compressed DEMO preview) and avatar upload validation', async () => {
+  const fs = await import('node:fs');
+  const {
+    validateImageFile,
+    isSafeImageUrl,
+    normalizeListingImages,
+    MAX_LISTING_IMAGES,
+    MAX_UPLOAD_IMAGE_BYTES,
+  } = await import('../src/utils/imageUpload');
+
+  assert.equal(validateImageFile({ type: 'image/jpeg', size: 1024 }, 'vi').ok, true);
+  assert.equal(validateImageFile({ type: 'image/webp', size: MAX_UPLOAD_IMAGE_BYTES }, 'en').ok, true);
+  assert.equal(validateImageFile({ type: 'image/svg+xml', size: 512 }, 'vi').ok, false);
+  assert.equal(validateImageFile({ type: 'application/pdf', size: 512 }, 'en').ok, false);
+  assert.equal(validateImageFile({ type: 'image/png', size: MAX_UPLOAD_IMAGE_BYTES + 1 }, 'vi').ok, false);
+  assert.equal(validateImageFile({ type: 'image/png', size: 0 }, 'vi').ok, false);
+
+  assert.equal(isSafeImageUrl('https://cdn.example.com/room.webp'), true);
+  assert.equal(isSafeImageUrl('data:image/webp;base64,UklGRh4AAABXRUJQ'), true);
+  assert.equal(isSafeImageUrl('data:image/svg+xml;base64,PHN2Zz4='), false);
+  assert.equal(isSafeImageUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeImageUrl('//evil.example/x.jpg'), false);
+
+  const normalized = normalizeListingImages(
+    [
+      'https://cdn.example.com/1.jpg',
+      'javascript:bad()',
+      'https://cdn.example.com/1.jpg',
+      'https://cdn.example.com/2.jpg',
+      'https://cdn.example.com/3.jpg',
+      'https://cdn.example.com/4.jpg',
+      'https://cdn.example.com/5.jpg',
+      'https://cdn.example.com/6.jpg',
+      'https://cdn.example.com/7.jpg',
+    ],
+    'https://cdn.example.com/fallback.jpg'
+  );
+  assert.equal(normalized.length, MAX_LISTING_IMAGES);
+  assert.equal(normalized[0], 'https://cdn.example.com/1.jpg');
+  assert.equal(normalized.includes('javascript:bad()'), false);
+
+  const modalSrc = fs.readFileSync('src/components/PostListingModal.tsx', 'utf8');
+  assert.ok(modalSrc.includes('uploadToSupabaseStorage'));
+  assert.ok(modalSrc.includes('readImageAsOptimizedDataUrl'));
+  assert.ok(modalSrc.includes('listing-images'));
+  assert.ok(modalSrc.includes('post-listing-image-input'));
+  assert.ok(modalSrc.includes('post-listing-upload-btn'));
+  assert.ok(modalSrc.includes('post-listing-uploaded-grid'));
+
+  const listingSvc = fs.readFileSync('src/services/listingService.ts', 'utf8');
+  assert.ok(listingSvc.includes('normalizeListingImages(input.images, input.imageUrl)'));
+
+  const acctSrc = fs.readFileSync('src/components/auth/AccountCenterPage.tsx', 'utf8');
+  assert.ok(acctSrc.includes('readImageAsOptimizedDataUrl'));
+  assert.ok(acctSrc.includes('image/avif'));
+});
+
+await test('331. [Google One Tap ID] Nonce SHA-256 pair, signInWithIdToken guards, CSP & frozen /demo isolation', async () => {
+  const fs = await import('node:fs');
+  const {
+    createGoogleOneTapNoncePair,
+    getGoogleClientId,
+    signInWithGoogleIdToken,
+  } = await import('../src/services/supabaseService');
+
+  assert.equal(getGoogleClientId(' 12345.apps.googleusercontent.com '), '12345.apps.googleusercontent.com');
+  const pair = await createGoogleOneTapNoncePair();
+  assert.equal(pair.rawNonce.length, 64);
+  assert.equal(pair.hashedNonce.length, 64);
+  assert.notEqual(pair.rawNonce, pair.hashedNonce);
+
+  const missingToken = await signInWithGoogleIdToken('', pair.rawNonce);
+  assert.equal(missingToken.ok, false);
+  const missingNonce = await signInWithGoogleIdToken('fake-jwt-token', '');
+  assert.equal(missingNonce.ok, false);
+
+  const oneTapSrc = fs.readFileSync('src/components/auth/GoogleOneTap.tsx', 'utf8');
+  assert.ok(oneTapSrc.includes('https://accounts.google.com/gsi/client'));
+  assert.ok(oneTapSrc.includes('createGoogleOneTapNoncePair'));
+  assert.ok(oneTapSrc.includes('signInWithGoogleIdToken'));
+  assert.ok(oneTapSrc.includes('use_fedcm_for_prompt: true'));
+  assert.equal(/CLIENT_SECRET/i.test(oneTapSrc), false);
+
+  const authPageSrc = fs.readFileSync('src/components/auth/PublicAuthPage.tsx', 'utf8');
+  assert.ok(authPageSrc.includes('<GoogleOneTap'));
+  assert.ok(authPageSrc.includes('getGoogleClientId()'));
+
+  const rootVercel = fs.readFileSync('vercel.json', 'utf8');
+  assert.ok(rootVercel.includes('https://accounts.google.com'));
+  assert.ok(rootVercel.includes('https://lh3.googleusercontent.com'));
+
+  // Standalone /demo remains frozen & completely isolated from Google One Tap
+  assert.equal(fs.existsSync('demo/src/components/auth/GoogleOneTap.tsx'), false);
+  const demoVercel = fs.readFileSync('demo/vercel.json', 'utf8');
+  assert.equal(/accounts\.google\.com/i.test(demoVercel), false);
+});
+
+await test('332. [Activation Audit Fixes] SQL 019 schema match, supabaseRepository columns, zero-data OFFICIAL listing guard & UUID audit filter check', async () => {
+  const fs = await import('node:fs');
+  const { createUnifiedListing } = await import('../src/services/listingService');
+  const { createEmptyOfficialDatabase } = await import('../src/data/emptyOfficialDatabase');
+  const { listSecurityAuditRows } = await import('../src/services/supabaseService');
+
+  // 1. SQL 019 aligns strictly with 002_organizations_permissions.sql columns & checks role_approved
+  const sql019 = fs.readFileSync('supabase/migrations/019_admin_org_review_and_audit.sql', 'utf8');
+  assert.ok(sql019.includes('INSERT INTO public.organizations (slug, name, operating_model, owner_user_id)'));
+  assert.ok(sql019.includes('INSERT INTO public.organization_members (organization_id, user_id, role_key, active, invited_by)'));
+  assert.equal(sql019.includes('contact_phone'), false);
+  assert.ok(sql019.includes('role_approved = true'));
+  assert.ok(sql019.includes('v_caller_approved IS DISTINCT FROM true'));
+
+  // 2. supabaseRepository matches actual SQL 001/002 columns
+  const repoSrc = fs.readFileSync('src/repositories/supabaseRepository.ts', 'utf8');
+  assert.ok(repoSrc.includes('platform_role, role_approved'));
+  assert.ok(repoSrc.includes('operating_model, owner_user_id'));
+  assert.ok(repoSrc.includes('organization_id, name, kind, created_at'));
+  assert.equal(repoSrc.includes('active_role'), false);
+  assert.equal(repoSrc.includes('org_type'), false);
+  assert.equal(repoSrc.includes('workspace_type'), false);
+
+  // 3. createUnifiedListing fails gracefully on empty OFFICIAL database (zero TypeError crash)
+  const emptyDb = createEmptyOfficialDatabase();
+  const res = createUnifiedListing(
+    emptyDb,
+    {
+      title: 'Test studio',
+      category: 'can-ho',
+      city: 'TP.HCM',
+      district: 'Quận 1',
+      address: '123 Lê Lợi',
+      price: 5_000_000,
+      deposit: 5_000_000,
+      area: 30,
+      maxOccupants: 2,
+      electricityRate: 3500,
+      waterRate: 100000,
+      amenities: ['wifi'],
+      description: 'Clean studio',
+      imageUrl: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267',
+      landlordName: 'Host',
+      landlordPhone: '0900000000',
+    },
+    {
+      id: 'usr-test',
+      fullName: 'Host',
+      email: 'host@example.com',
+      phone: '0900000000',
+      role: 'landlord',
+      organizationIds: [],
+      avatarInitials: 'HO',
+      description: '',
+    }
+  );
+  assert.equal(res.ok, false);
+
+  // 4. listSecurityAuditRows rejects non-UUID filter input cleanly
+  const badAudit = await listSecurityAuditRows('not-a-uuid,id.neq.0');
+  assert.equal(badAudit.ok, false);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

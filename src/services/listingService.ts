@@ -3,6 +3,7 @@ import type { DemoUser, Listing, MarketplaceListingView, Room, UnifiedDatabaseSt
 import { evaluateRoomAvailability } from './availabilityService';
 import { describeRoomFees } from './costCalculatorService';
 import { formatRelativeTimeVi, toSlug } from '../utils/slug';
+import { normalizeListingImages } from '../utils/imageUpload';
 
 export function buildMarketplaceListings(
   state: UnifiedDatabaseState,
@@ -115,6 +116,7 @@ export interface CreateUnifiedListingInput {
   amenities: AmenityKey[];
   description: string;
   imageUrl: string;
+  images?: string[];
   landlordName: string;
   landlordPhone: string;
 }
@@ -134,6 +136,12 @@ export function createUnifiedListing(
 
   const matchedBuilding =
     state.buildings.find((b) => b.city === input.city) || state.buildings[0];
+  if (!matchedBuilding) {
+    return {
+      ok: false,
+      error: 'Chưa có tòa nhà hoặc tổ chức nào trên hệ thống. Vui lòng tạo tòa nhà trước khi đăng tin.',
+    };
+  }
   const id = `user-${Date.now()}`;
   const roomId = `rm-u-${Date.now()}`;
 
@@ -177,7 +185,7 @@ export function createUnifiedListing(
     landlordUserId: actor.id,
     title: input.title.trim(),
     category: input.category,
-    images: [input.imageUrl],
+    images: normalizeListingImages(input.images, input.imageUrl),
     hasVideoReview: false,
     description:
       input.description.trim() ||

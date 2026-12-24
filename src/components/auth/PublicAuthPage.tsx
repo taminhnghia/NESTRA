@@ -21,6 +21,7 @@ import {
   checkClientAuthRateLimit,
   DEMO_CANONICAL_DOMAIN,
   getCaptchaSiteKey,
+  getGoogleClientId,
   isValidSafeRedirectPath,
   localizeAuthError,
   OFFICIAL_CANONICAL_DOMAIN,
@@ -33,6 +34,7 @@ import {
 } from '../../services/supabaseService';
 import { computePasswordStrength } from '../../services/accountCenterService';
 import { TurnstileWidget } from './TurnstileWidget';
+import { GoogleOneTap } from './GoogleOneTap';
 
 interface PublicAuthPageProps {
   mode: 'login' | 'register' | 'forgot';
@@ -51,6 +53,7 @@ export default function PublicAuthPage({
   const { isSupabaseReady, isAuthenticated, authUser } = useAuth();
   const demoMode = isDemoModeAllowed();
   const captchaSiteKey = getCaptchaSiteKey();
+  const googleClientId = getGoogleClientId();
 
   const nextPath = useMemo(() => {
     const params = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
@@ -490,6 +493,19 @@ export default function PublicAuthPage({
 
           {!demoMode && mode !== 'forgot' && (
             <>
+              {isSupabaseReady && googleClientId && (
+                <GoogleOneTap
+                  clientId={googleClientId}
+                  mode={mode}
+                  lang={lang}
+                  enablePrompt={true}
+                  onSuccess={() => {
+                    onNavigate(mode === 'register' ? '/onboarding' : nextPath === '/' ? '/account' : nextPath);
+                  }}
+                  onError={(msg) => setErrorMsg(msg)}
+                />
+              )}
+
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
@@ -507,7 +523,9 @@ export default function PublicAuthPage({
                     <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
                   </svg>
                 )}
-                {tr('Tiếp tục với Google (PKCE)', 'Continue with Google (PKCE)')}
+                {isSupabaseReady && googleClientId
+                  ? tr('Hoặc tiếp tục qua Google OAuth (PKCE)', 'Or continue via Google OAuth (PKCE)')
+                  : tr('Tiếp tục với Google', 'Continue with Google')}
               </button>
 
               <div className="flex items-center gap-3 text-xs text-[#58666E]">

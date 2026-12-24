@@ -166,6 +166,69 @@ export async function signInWithGoogleOAuth(): Promise<SupabaseAuthResult<{ url?
   }
 }
 
+export function getGoogleClientId(override?: string): string {
+  if (typeof override === 'string') return override.trim();
+  const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
+  return (env.VITE_GOOGLE_CLIENT_ID || '').trim();
+}
+
+export async function createGoogleOneTapNoncePair(): Promise<{
+  rawNonce: string;
+  hashedNonce: string;
+}> {
+  const bytes = new Uint8Array(32);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    throw new Error('Secure random generator unavailable.');
+  }
+  const rawNonce = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  const encoded = new TextEncoder().encode(rawNonce);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  const hashedNonce = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  return { rawNonce, hashedNonce };
+}
+
+export async function signInWithGoogleIdToken(
+  credential: string,
+  rawNonce: string
+): Promise<SupabaseAuthResult<{ userId: string; email: string }>> {
+  const token = (credential || '').trim();
+  const nonce = (rawNonce || '').trim();
+  if (!token || !nonce) {
+    return { ok: false, error: 'Thiếu mã xác thực Google ID hoặc nonce bảo mật.' };
+  }
+  try {
+    const supabase = requireSupabaseClient();
+    const { data, error } = await supabase.auth.signInWithIdToken({
+      provider: 'google',
+      token,
+      nonce,
+    });
+    if (error || !data.user) {
+      return { ok: false, error: error?.message || 'Đăng nhập Google 1 chạm không thành công.' };
+    }
+    return {
+      ok: true,
+      data: {
+        userId: data.user.id,
+        email: data.user.email || '',
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Google 1 chạm chưa được kích hoạt trên Supabase.',
+    };
+  }
+}
+
 export async function sendPasswordReset(
   email: string,
   captchaToken?: string
@@ -557,7 +620,12 @@ export async function listSecurityAuditRows(
   if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
   try {
     let q = client.from('security_audit_logs').select('*').order('created_at', { ascending: false }).limit(50);
-    if (userId) q = q.or(`actor_user_id.eq.${userId},target_user_id.eq.${userId}`);
+    if (userId) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+        return { ok: false, error: 'Định dạng userId không hợp lệ.' };
+      }
+      q = q.or(`actor_user_id.eq.${userId},target_user_id.eq.${userId}`);
+    }
     const { data, error } = await q;
     if (error) return { ok: false, error: error.message };
     return { ok: true, data: (data as Record<string, unknown>[]) || [] };

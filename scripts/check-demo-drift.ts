@@ -85,6 +85,9 @@ if (/supabase\.co/i.test(demoVercel)) {
 if (/challenges\.cloudflare\.com/i.test(demoVercel)) {
   failures.push('DEMO vercel.json CSP must not allow challenges.cloudflare.com (CAPTCHA is OFFICIAL-only)');
 }
+if (/accounts\.google\.com/i.test(demoVercel)) {
+  failures.push('DEMO vercel.json CSP must not allow accounts.google.com (Google One Tap is OFFICIAL-only)');
+}
 
 const demoRobots = fs.readFileSync(path.join(DEMO_DIR, 'public/robots.txt'), 'utf8');
 if (!demoRobots.includes('Disallow: /')) {
@@ -101,6 +104,9 @@ if (fs.existsSync(path.join(DEMO_DIR, 'src/lib/firebase-admin.ts'))) {
 }
 if (fs.existsSync(path.join(DEMO_DIR, 'src/components/auth/TurnstileWidget.tsx'))) {
   failures.push('DEMO must not receive OFFICIAL TurnstileWidget.tsx');
+}
+if (fs.existsSync(path.join(DEMO_DIR, 'src/components/auth/GoogleOneTap.tsx'))) {
+  failures.push('DEMO must not receive OFFICIAL GoogleOneTap.tsx');
 }
 if (fs.existsSync(path.join(DEMO_DIR, 'public/assets/aistudio'))) {
   failures.push('DEMO must not contain public/assets/aistudio/');

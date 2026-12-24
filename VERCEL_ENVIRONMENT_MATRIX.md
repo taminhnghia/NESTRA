@@ -28,6 +28,7 @@
 | `VITE_SUPABASE_URL` | Browser/Build | *(leave empty)* | `<your-supabase-project-url>` |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Browser/Build | *(leave empty)* | `<your-publishable-anon-key>` |
 | `VITE_TURNSTILE_SITE_KEY` | Browser/Build | *(leave empty — **never set**)* | `<optional-cloudflare-turnstile-site-key>` *(enforces CAPTCHA widget when set)* |
+| `VITE_GOOGLE_CLIENT_ID` | Browser/Build | *(leave empty — **never set**)* | `<optional-google-web-client-id>` *(public ID only for Google One Tap; **NEVER** set Client Secret)* |
 | `SUPABASE_SECRET_KEY` | **Server ONLY** | **NEVER SET** | `<server-secret-key>` *(missing on current live)* |
 | `DATABASE_URL` | **Server ONLY** | **NEVER SET** | `<pooler-or-direct-postgres-url>` |
 | `REAL_DATABASE_ENABLED` | Server | `false` | `false` → `true` after DB check |

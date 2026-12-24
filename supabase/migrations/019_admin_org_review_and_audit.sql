@@ -11,6 +11,7 @@ CREATE POLICY role_apps_update_admin_only ON public.role_applications
       SELECT 1 FROM public.profiles p
       WHERE p.id = auth.uid()
         AND p.platform_role IN ('admin', 'super_admin')
+        AND p.role_approved = true
         AND p.account_status <> 'SUSPENDED'
     )
   );
@@ -23,6 +24,7 @@ CREATE POLICY org_reqs_update_admin_only ON public.organization_requests
       SELECT 1 FROM public.profiles p
       WHERE p.id = auth.uid()
         AND p.platform_role IN ('admin', 'super_admin')
+        AND p.role_approved = true
         AND p.account_status <> 'SUSPENDED'
     )
   );
@@ -41,17 +43,23 @@ AS $$
 DECLARE
   v_caller_role TEXT;
   v_caller_status TEXT;
+  v_caller_approved BOOLEAN;
   v_req RECORD;
   v_safe_decision TEXT;
+  v_operating_model TEXT;
   v_org_id UUID;
   v_slug TEXT;
 BEGIN
-  SELECT platform_role, account_status INTO v_caller_role, v_caller_status
+  SELECT platform_role, account_status, role_approved
+  INTO v_caller_role, v_caller_status, v_caller_approved
   FROM public.profiles
   WHERE id = auth.uid();
 
-  IF v_caller_role IS NULL OR v_caller_role NOT IN ('admin', 'super_admin') OR v_caller_status = 'SUSPENDED' THEN
-    RAISE EXCEPTION 'Unauthorized: only active admin or super_admin can review organization requests.';
+  IF v_caller_role IS NULL
+     OR v_caller_role NOT IN ('admin', 'super_admin')
+     OR v_caller_approved IS DISTINCT FROM true
+     OR v_caller_status = 'SUSPENDED' THEN
+    RAISE EXCEPTION 'Unauthorized: only active approved admin or super_admin can review organization requests.';
   END IF;
 
   v_safe_decision := upper(trim(coalesce(p_decision, '')));
@@ -78,24 +86,33 @@ BEGIN
   WHERE id = p_request_id;
 
   IF v_safe_decision = 'APPROVED' THEN
+    v_operating_model := CASE upper(coalesce(v_req.organization_type, 'LANDLORD'))
+      WHEN 'OPERATOR' THEN 'MANAGED_OPERATION'
+      WHEN 'BROKER_AGENCY' THEN 'BROKER_AGENCY'
+      WHEN 'SERVICE_PROVIDER' THEN 'SERVICE_PROVIDER'
+      ELSE 'DIRECT_LANDLORD'
+    END;
     v_slug := regexp_replace(lower(trim(v_req.organization_name)), '[^a-z0-9]+', '-', 'g')
               || '-' || substr(p_request_id::text, 1, 6);
     IF EXISTS (SELECT 1 FROM public.profiles WHERE id = v_req.requester_user_id AND account_status <> 'SUSPENDED') THEN
-      INSERT INTO public.organizations (name, slug, city, contact_phone, owner_user_id)
+      INSERT INTO public.organizations (slug, name, operating_model, owner_user_id)
       VALUES (
-        v_req.organization_name,
         v_slug,
-        coalesce(nullif(trim(v_req.city), ''), 'Ho Chi Minh City'),
-        nullif(trim(v_req.phone), ''),
+        v_req.organization_name,
+        v_operating_model,
         v_req.requester_user_id
       )
       ON CONFLICT (slug) DO NOTHING
       RETURNING id INTO v_org_id;
 
+      IF v_org_id IS NULL THEN
+        SELECT id INTO v_org_id FROM public.organizations WHERE slug = v_slug LIMIT 1;
+      END IF;
+
       IF v_org_id IS NOT NULL THEN
-        INSERT INTO public.organization_members (organization_id, user_id, role)
-        VALUES (v_org_id, v_req.requester_user_id, 'org_admin')
-        ON CONFLICT DO NOTHING;
+        INSERT INTO public.organization_members (organization_id, user_id, role_key, active, invited_by)
+        VALUES (v_org_id, v_req.requester_user_id, 'org_admin', true, auth.uid())
+        ON CONFLICT (organization_id, user_id) DO NOTHING;
       END IF;
     END IF;
   END IF;
@@ -142,14 +159,19 @@ AS $$
 DECLARE
   v_caller_role TEXT;
   v_caller_status TEXT;
+  v_caller_approved BOOLEAN;
   v_target_role TEXT;
 BEGIN
-  SELECT platform_role, account_status INTO v_caller_role, v_caller_status
+  SELECT platform_role, account_status, role_approved
+  INTO v_caller_role, v_caller_status, v_caller_approved
   FROM public.profiles
   WHERE id = auth.uid();
 
-  IF v_caller_role IS NULL OR v_caller_role NOT IN ('admin', 'super_admin') OR v_caller_status = 'SUSPENDED' THEN
-    RAISE EXCEPTION 'Unauthorized: only active admin or super_admin can revoke roles.';
+  IF v_caller_role IS NULL
+     OR v_caller_role NOT IN ('admin', 'super_admin')
+     OR v_caller_approved IS DISTINCT FROM true
+     OR v_caller_status = 'SUSPENDED' THEN
+    RAISE EXCEPTION 'Unauthorized: only active approved admin or super_admin can revoke roles.';
   END IF;
 
   IF p_target_user_id = auth.uid() THEN

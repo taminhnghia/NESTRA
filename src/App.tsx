@@ -650,6 +650,7 @@ function NestraShell() {
       amenities: item.amenities,
       description: item.description,
       imageUrl: item.images[0],
+      images: item.images,
       landlordName: item.landlordName,
       landlordPhone: item.landlordPhone,
     });

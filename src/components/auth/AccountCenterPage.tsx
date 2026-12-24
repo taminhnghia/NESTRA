@@ -261,12 +261,37 @@ export default function AccountCenterPage({ initialSection, onNavigate }: Accoun
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (demoMode) {
-      showToast(tr('DEMO không tải tệp thật lên Supabase Storage.', 'DEMO skips real Supabase Storage uploads.'), 'info');
+    const { validateImageFile, readImageAsOptimizedDataUrl } = await import('../../utils/imageUpload');
+    const check = validateImageFile(file, lang);
+    if (!check.ok) {
+      showToast(check.error, 'info');
       e.target.value = '';
       return;
     }
-    if (!authUser || !isSupabaseReady) return;
+    if (demoMode) {
+      setAvatarBusy(true);
+      try {
+        const dataUrl = await readImageAsOptimizedDataUrl(file, { maxDimension: 512, quality: 0.82 });
+        setAvatarUrl(dataUrl);
+        patchLocalProfile({ avatarUrl: dataUrl });
+        showToast(
+          tr('Đã cập nhật ảnh đại diện (xem trước cục bộ trong DEMO).', 'Avatar updated (local preview in DEMO).'),
+          'success'
+        );
+      } finally {
+        setAvatarBusy(false);
+        e.target.value = '';
+      }
+      return;
+    }
+    if (!authUser || !isSupabaseReady) {
+      showToast(
+        tr('Vui lòng đăng nhập để tải ảnh đại diện lên.', 'Please sign in to upload your avatar.'),
+        'info'
+      );
+      e.target.value = '';
+      return;
+    }
     setAvatarBusy(true);
     try {
       const res = await uploadToSupabaseStorage({
@@ -638,7 +663,7 @@ export default function AccountCenterPage({ initialSection, onNavigate }: Accoun
                     <label className="px-3.5 py-2 rounded-xl border border-[#C9DBD2] bg-white hover:bg-[#F7F6F2] text-xs font-semibold text-[#123D35] inline-flex items-center gap-1.5 cursor-pointer">
                       {avatarBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                       {tr('Đổi ảnh đại diện', 'Upload avatar')}
-                      <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleAvatarUpload} />
+                      <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" onChange={handleAvatarUpload} />
                     </label>
                     {!demoMode && !isEmailVerified && displayEmail && (
                       <button

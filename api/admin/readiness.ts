@@ -28,6 +28,7 @@ export interface ReadinessServiceItem {
 
 interface ApiReq {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 interface ApiRes {
@@ -40,6 +41,80 @@ const BUILD_VERSION = '3.1.0-beta.1';
 
 function readEnv(key: string): string {
   return (process.env[key] || '').trim();
+}
+
+function readHeader(headers: ApiReq['headers'], name: string): string {
+  if (!headers) return '';
+  const val = headers[name] ?? headers[name.toLowerCase()];
+  if (Array.isArray(val)) return (val[0] || '').trim();
+  return typeof val === 'string' ? val.trim() : '';
+}
+
+function isValidSupabaseOrigin(rawUrl: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '169.254.169.254' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyActiveAdminBearer(
+  baseUrl: string,
+  publishableKey: string,
+  secretKey: string,
+  authHeader: string
+): Promise<boolean> {
+  if (!authHeader.toLowerCase().startsWith('bearer ') || !baseUrl || !secretKey) return false;
+  const token = authHeader.slice(7).trim();
+  if (!token) return false;
+  try {
+    const userRes = await fetch(`${baseUrl}/auth/v1/user`, {
+      method: 'GET',
+      headers: { apikey: publishableKey || secretKey, Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!userRes.ok) return false;
+    const user = (await userRes.json().catch(() => ({}))) as { id?: string };
+    if (!user.id) return false;
+    const profRes = await fetch(
+      `${baseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=platform_role,role_approved,account_status&limit=1`,
+      {
+        method: 'GET',
+        headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` },
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!profRes.ok) return false;
+    const rows = (await profRes.json().catch(() => [])) as Array<{
+      platform_role?: string;
+      role_approved?: boolean;
+      account_status?: string;
+    }>;
+    const p = rows[0];
+    return Boolean(
+      p &&
+        p.account_status !== 'SUSPENDED' &&
+        p.role_approved === true &&
+        (p.platform_role === 'admin' || p.platform_role === 'super_admin')
+    );
+  } catch {
+    return false;
+  }
 }
 
 function resolveProfile(): 'DEMO' | 'OFFICIAL' | 'INVALID' {
@@ -119,13 +194,32 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   const webhookVerifiedAt = readEnv('PAYOS_WEBHOOK_VERIFIED_AT');
   const appUrl = readEnv('APP_URL') || readEnv('APP_BASE_URL') || '';
 
-  const canProbeDb = !isDemo && profile === 'OFFICIAL' && Boolean(supabaseUrl && secretKey);
-  const canProbeAuth = !isDemo && profile === 'OFFICIAL' && Boolean(supabaseUrl && (publishableKey || secretKey));
+  const validSupabaseUrl = isValidSupabaseOrigin(supabaseUrl);
+  const authHeader = readHeader(req.headers, 'authorization');
+  const hasLiveCreds = !isDemo && profile === 'OFFICIAL' && validSupabaseUrl && Boolean(secretKey);
+  const callerAuthorizedForLiveProbe = hasLiveCreds
+    ? await verifyActiveAdminBearer(supabaseUrl, publishableKey, secretKey, authHeader)
+    : false;
 
-  let dbStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : canProbeDb ? 'DISCONNECTED' : 'NOT_CONFIGURED';
+  const canProbeDb = hasLiveCreds && callerAuthorizedForLiveProbe;
+  const canProbeAuth = !isDemo && profile === 'OFFICIAL' && validSupabaseUrl && Boolean(publishableKey || secretKey) && (!secretKey || callerAuthorizedForLiveProbe);
+
+  let dbStatus: ReadinessServiceStatus = isDemo
+    ? 'NOT_CONFIGURED'
+    : !validSupabaseUrl || !secretKey
+    ? 'NOT_CONFIGURED'
+    : !callerAuthorizedForLiveProbe
+    ? 'VERIFICATION_REQUIRED'
+    : 'DISCONNECTED';
   let migrationStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : 'VERIFICATION_REQUIRED';
   let rlsStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : 'VERIFICATION_REQUIRED';
-  let authStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : canProbeAuth ? 'DISCONNECTED' : 'NOT_CONFIGURED';
+  let authStatus: ReadinessServiceStatus = isDemo
+    ? 'NOT_CONFIGURED'
+    : !validSupabaseUrl || (!publishableKey && !secretKey)
+    ? 'NOT_CONFIGURED'
+    : secretKey && !callerAuthorizedForLiveProbe
+    ? 'VERIFICATION_REQUIRED'
+    : 'DISCONNECTED';
   let storageStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : 'VERIFICATION_REQUIRED';
 
   const missingMigrations: string[] = [];

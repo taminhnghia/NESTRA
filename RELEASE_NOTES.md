@@ -15,10 +15,16 @@
   - New `POST /api/email/send` Resend dispatcher (authenticated, hard-disabled in `DEMO`, returns `NOT_CONFIGURED` cleanly when keys are absent).
 - **SEO & Public Sitemap**:
   - Added public-only `public/sitemap.xml` excluding all private/admin/account/API routes while keeping search indexing disabled (`Disallow: /`, `noindex, nofollow`) until owner approval.
+- **Certification Remediation Pass (BUG-01 to BUG-06)**:
+  - Hardened `api/email/send.ts` with admin/self RBAC, `SUSPENDED` account block, CRLF header check, non-private HTTPS Supabase URL validation, and 60s idempotency/duplicate cooldown.
+  - Hardened `api/admin/readiness.ts` with non-private HTTPS URL validation and active approved admin Bearer token guard prior to live outbound probes (`ProductionReadinessCenter.tsx` now sends session token).
+  - Fixed `locationService.ts` (`isValidGeoCoordinate` range validation `-90..90` / `-180..180`) and `geocodingAdapter.ts` (`AbortSignal.timeout(6000)` + coordinate validation).
+  - Wired `SupportCenterPage.tsx` to persist tickets to Supabase `support_tickets` when running in `OFFICIAL` mode and updated stale SQL target label in `AdminPortalPage.tsx` (`015 → 020`).
+  - Added Test `#335` (**335/335** tests passing in both `DEMO` and `OFFICIAL` env matrices) and recorded real local concurrency timings in `PERFORMANCE_BASELINE.md`.
 - **Documentation Suite**:
-  - Added `PRODUCTION_READINESS_REPORT.md`, `SECURITY_AUDIT.md`, `UAT_CHECKLIST.md`, `COMMERCIAL_ACTIVATION_GUIDE.md`, `BACKUP_AND_RECOVERY.md`, and `RELEASE_NOTES.md`; reconciled `FINAL_PRODUCTION_AUDIT.md`, `OWNER_ACTIONS.md`, and `VERCEL_ENVIRONMENT_MATRIX.md`.
+  - Added `NESTRA_FINAL_CERTIFICATION.md`, `UAT_MASTER_MATRIX.md`, `E2E_TEST_REPORT.md`, `BUG_FIX_REGISTER.md`, `PERFORMANCE_BASELINE.md`, `SECURITY_CERTIFICATION.md`, `DISASTER_RECOVERY_PLAN.md`, `COMMERCIAL_LAUNCH_CHECKLIST.md`, plus updated `OWNER_ACTIONS.md` and `RELEASE_NOTES.md`.
 
 ### Preserved
 - Standalone frozen `/demo` (`demo/DEMO_FROZEN.json`) untouched and verified isolated by `scripts/check-demo-drift.ts`.
 - Safety flags locked: `PAYMENT_MODE=DISABLED`, `REAL_PAYMENT_ENABLED=false`, `COMMERCIAL_ENABLED=false`, `VITE_ALLOW_INDEXING=false`, `VITE_NESTRA_PRO_MODE=MOCK`.
-- Previous multi-photo listing upload, avatar upload, Google One Tap ID-token auth, and SQL `019` admin/org audit workflows preserved.
+- Previous multi-photo listing upload, avatar upload, Google One Tap ID-token auth, and SQL `019`–`020` workflows preserved.

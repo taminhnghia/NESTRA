@@ -10,6 +10,8 @@ import {
   exportBetaFeedbackJson,
 } from '../services/supportFeedbackService';
 import { BRAND } from '../config/brand';
+import { isDemoModeAllowed } from '../config/runtimeConfig';
+import { getSupabaseClient } from '../lib/supabase';
 
 function triggerDownload(content: string, filename: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -40,8 +42,57 @@ export default function SupportCenterPage() {
   const tickets = db.supportTickets || [];
   const feedbacks = db.betaFeedbacks || [];
 
-  const handleSubmitTicket = (e: React.FormEvent) => {
+  const handleSubmitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!tktSubject.trim() || !tktMessage.trim()) {
+      showToast(
+        isVi ? 'Vui lòng nhập tiêu đề và nội dung cần hỗ trợ.' : 'Please enter both subject and message.',
+        'info'
+      );
+      return;
+    }
+
+    if (!isDemoModeAllowed()) {
+      const sb = getSupabaseClient();
+      if (!sb) {
+        showToast(
+          isVi ? 'Chưa cấu hình kết nối Supabase để gửi yêu cầu hỗ trợ.' : 'Supabase connection is not configured yet.',
+          'info'
+        );
+        return;
+      }
+      const { data: userData } = await sb.auth.getUser();
+      const userId = userData?.user?.id;
+      if (!userId) {
+        showToast(
+          isVi ? 'Vui lòng đăng nhập để gửi ticket hỗ trợ.' : 'Please sign in to submit a support ticket.',
+          'info'
+        );
+        return;
+      }
+      const { error } = await sb.from('support_tickets').insert({
+        user_id: userId,
+        category: tktCategory,
+        subject: tktSubject.trim(),
+        body: tktMessage.trim(),
+        status: 'OPEN',
+      });
+      if (error) {
+        showToast(
+          isVi ? 'Không thể lưu yêu cầu hỗ trợ lên hệ thống.' : 'Unable to save support ticket to server.',
+          'info'
+        );
+        return;
+      }
+      setTktSubject('');
+      setTktMessage('');
+      showToast(
+        isVi ? 'Đã gửi yêu cầu hỗ trợ lên hệ thống NESTRA.' : 'Support ticket submitted to NESTRA.',
+        'success'
+      );
+      return;
+    }
+
     const res = createLocalSupportTicket(db, currentUser.id, {
       name: currentUser.fullName,
       contactRef: currentUser.email,
@@ -57,8 +108,8 @@ export default function SupportCenterPage() {
     commitDbState(
       res.nextState,
       isVi
-        ? 'Đã lưu ticket hỗ trợ cục bộ (Beta chưa gửi email/CSKH thật).'
-        : 'Saved local support ticket (Beta does not send real emails).'
+        ? 'Đã lưu ticket hỗ trợ cục bộ (DEMO không gửi email/CSKH thật).'
+        : 'Saved local support ticket (DEMO does not send real emails).'
     );
     setTktSubject('');
     setTktMessage('');
@@ -98,9 +149,13 @@ export default function SupportCenterPage() {
           {isVi ? 'Trung tâm hỗ trợ & Phản hồi Beta' : 'Support Center & Beta Feedback'}
         </h1>
         <p className="text-slate-300 text-sm mt-1">
-          {isVi
-            ? 'Lưu ý trung thực: Trong bản thử nghiệm Vercel Beta, ticket và phản hồi chỉ được lưu cục bộ trên trình duyệt — chưa gửi email hay kết nối đội ngũ CSKH trực tiếp.'
-            : 'Honest notice: In Vercel Beta mode, tickets and feedback are stored locally in your browser — no real email or live staff connection is active.'}
+          {isDemoModeAllowed()
+            ? isVi
+              ? 'Lưu ý trung thực: Trong bản DEMO, ticket và phản hồi chỉ được lưu cục bộ trên trình duyệt — chưa gửi email hay kết nối đội ngũ CSKH thật.'
+              : 'Honest notice: In DEMO mode, tickets and feedback are stored locally in your browser — no real email or live staff connection is active.'
+            : isVi
+              ? 'Khi đã đăng nhập, yêu cầu hỗ trợ sẽ được lưu trực tiếp vào hệ thống Supabase (email phản hồi tự động chỉ hoạt động sau khi cấu hình Resend SMTP).'
+              : 'When signed in, support tickets persist directly in Supabase (outbound email alerts activate after Resend SMTP is configured).'}
         </p>
       </div>
 
@@ -131,7 +186,9 @@ export default function SupportCenterPage() {
         <form onSubmit={handleSubmitTicket} className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
           <h2 className="text-base font-semibold text-[#102A43] flex items-center gap-2">
             <LifeBuoy className="h-4 w-4 text-[#00A982]" />
-            {isVi ? 'Tạo ticket hỗ trợ (cục bộ)' : 'Create local support ticket'}
+            {isDemoModeAllowed()
+              ? isVi ? 'Tạo ticket hỗ trợ (cục bộ)' : 'Create local support ticket'
+              : isVi ? 'Gửi yêu cầu hỗ trợ' : 'Submit support ticket'}
           </h2>
           <select
             value={tktCategory}
@@ -141,7 +198,7 @@ export default function SupportCenterPage() {
             <option value="SEARCH_FILTER">{isVi ? 'Tìm kiếm & Bộ lọc' : 'Search & Filters'}</option>
             <option value="BOOKING_TOUR">{isVi ? 'Đặt lịch & Hành trình xem phòng' : 'Bookings & Tour'}</option>
             <option value="COST_CALC">{isVi ? 'Tính chi phí thực tế' : 'Cost Calculator'}</option>
-            <option value="ACCOUNT_DEMO">{isVi ? 'Tài khoản Demo' : 'Demo Account'}</option>
+            <option value="ACCOUNT_DEMO">{isVi ? 'Tài khoản' : 'Account'}</option>
             <option value="PARTNER">{isVi ? 'Đối tác / Chủ nhà' : 'Partners / Hosts'}</option>
             <option value="OTHER">{isVi ? 'Khác' : 'Other'}</option>
           </select>
@@ -162,7 +219,9 @@ export default function SupportCenterPage() {
             type="submit"
             className="w-full rounded-xl bg-[#102A43] hover:bg-[#1b3c5d] text-white font-semibold py-2.5 text-sm"
           >
-            {isVi ? 'Lưu ticket cục bộ' : 'Save local ticket'}
+            {isDemoModeAllowed()
+              ? isVi ? 'Lưu ticket cục bộ' : 'Save local ticket'
+              : isVi ? 'Gửi yêu cầu hỗ trợ' : 'Submit support ticket'}
           </button>
           {tickets.length > 0 && (
             <div className="pt-3 border-t border-[#E2E8F0] space-y-2">

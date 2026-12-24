@@ -1,3 +1,5 @@
+import { isValidGeoCoordinate } from './locationService';
+
 /**
  * Independent Geocoding & Routing Adapter (No API key required).
  * - OpenFreeMap does NOT include geocoding; manual pin selection works completely offline/local.
@@ -23,6 +25,9 @@ const geocodeCache = new Map<string, GeocodingResult | null>();
 let lastRequestAt = 0;
 
 export function createManualPinResult(lat: number, lng: number, label?: string): GeocodingResult {
+  if (!isValidGeoCoordinate(lat, lng)) {
+    throw new RangeError('Invalid latitude/longitude coordinates.');
+  }
   return {
     latitude: Number(lat.toFixed(6)),
     longitude: Number(lng.toFixed(6)),
@@ -56,6 +61,7 @@ export const nominatimGeocodingAdapter: GeocodingProvider = {
         headers: {
           Accept: 'application/json',
         },
+        signal: AbortSignal.timeout(6000),
       });
       if (!res.ok) return null;
       const rows = (await res.json()) as Array<{ lat?: string; lon?: string; display_name?: string }>;
@@ -66,7 +72,7 @@ export const nominatimGeocodingAdapter: GeocodingProvider = {
       }
       const lat = Number(first.lat);
       const lng = Number(first.lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      if (!isValidGeoCoordinate(lat, lng)) return null;
       const result: GeocodingResult = {
         latitude: lat,
         longitude: lng,
@@ -91,6 +97,7 @@ export const defaultRoutingAdapter: RoutingProviderAdapter = {
   id: 'EXTERNAL_LINK_ONLY',
   providesEstimatedTime: false,
   getDirectionsUrl(lat: number, lng: number, provider: 'google' | 'osm' = 'google'): string {
+    if (!isValidGeoCoordinate(lat, lng)) return '#';
     return provider === 'osm'
       ? `https://www.openstreetmap.org/directions?to=${lat.toFixed(6)},${lng.toFixed(6)}`
       : `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}`;

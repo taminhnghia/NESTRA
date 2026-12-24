@@ -11,6 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { getSupabaseClient } from '../../lib/supabase';
 import {
   evaluateReleaseGates,
   OWNER_CONFIG_WIZARD_ITEMS,
@@ -37,7 +38,15 @@ export function ProductionReadinessCenter() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/admin/readiness');
+      const headers: Record<string, string> = {};
+      const sb = getSupabaseClient();
+      if (sb) {
+        const { data } = await sb.auth.getSession();
+        if (data?.session?.access_token) {
+          headers.Authorization = `Bearer ${data.session.access_token}`;
+        }
+      }
+      const res = await fetch('/api/admin/readiness', { headers });
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
         setErrorMsg(

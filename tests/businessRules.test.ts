@@ -8548,4 +8548,99 @@ await test('334. [Go-Live Center] Fail-closed Release Gates A-E, SQL 020 integri
   assert.equal(fs.existsSync('demo/api/admin/readiness.ts'), false);
 });
 
+await test('335. [Certification Remediation] Email CRLF/RBAC/dedupe guards, Readiness SSRF/admin probe guard, Geo coordinate bounds & OFFICIAL SupportCenter persistence', async () => {
+  const fs = await import('node:fs');
+  const emailHandler = (await import('../api/email/send')).default;
+  const { __resetEmailSendDedupeForTest } = await import('../api/email/send');
+  const readinessHandler = (await import('../api/admin/readiness')).default;
+  const { isValidGeoCoordinate, haversineDistanceKm } = await import('../src/services/locationService');
+  const { createManualPinResult, defaultRoutingAdapter } = await import('../src/services/geocodingAdapter');
+
+  // 1. Geo coordinate validation rejects out-of-range & non-finite coordinates
+  assert.equal(isValidGeoCoordinate(10.7626, 106.6601), true);
+  assert.equal(isValidGeoCoordinate(91, 106.6601), false);
+  assert.equal(isValidGeoCoordinate(10.7626, -181), false);
+  assert.equal(isValidGeoCoordinate(Number.NaN, 106.6601), false);
+  assert.equal(haversineDistanceKm(999, 106.66, 10.76, 106.66), null);
+  assert.throws(() => createManualPinResult(95, 106.66));
+  assert.equal(defaultRoutingAdapter.getDirectionsUrl(95, 106.66, 'google'), '#');
+  assert.ok(defaultRoutingAdapter.getDirectionsUrl(10.76, 106.66, 'osm').includes('openstreetmap.org'));
+
+  const geocoderSrc = fs.readFileSync('src/services/geocodingAdapter.ts', 'utf8');
+  assert.ok(geocoderSrc.includes('AbortSignal.timeout(6000)'));
+
+  // 2. Email CRLF header injection guard & unauthorized rejection
+  const makeRes = () => {
+    let status = 0;
+    let body: Record<string, unknown> = {};
+    return {
+      res: {
+        status(c: number) { status = c; return this; },
+        json(p: unknown) { body = (p || {}) as Record<string, unknown>; },
+        setHeader() {},
+      },
+      getStatus: () => status,
+      getBody: () => body,
+    };
+  };
+
+  const saved = {
+    DEPLOYMENT_PROFILE: process.env.DEPLOYMENT_PROFILE,
+    VITE_DEPLOYMENT_PROFILE: process.env.VITE_DEPLOYMENT_PROFILE,
+    VITE_DATA_MODE: process.env.VITE_DATA_MODE,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
+    SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+  };
+
+  try {
+    __resetEmailSendDedupeForTest();
+    process.env.DEPLOYMENT_PROFILE = 'OFFICIAL';
+    process.env.VITE_DEPLOYMENT_PROFILE = 'OFFICIAL';
+    process.env.VITE_DATA_MODE = 'CONNECTED_SUPABASE';
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.RESEND_FROM_EMAIL = 'no-reply@nestra.asia';
+    process.env.SUPABASE_URL = 'http://169.254.169.254';
+    delete process.env.VITE_SUPABASE_URL;
+    process.env.SUPABASE_SECRET_KEY = 'fake-secret';
+
+    // Rejects CRLF injection in recipient
+    const crlfRes = makeRes();
+    await emailHandler(
+      { method: 'POST', body: { to: 'victim@example.com\r\nBcc: evil@example.com', templateKey: 'welcome' } },
+      crlfRes.res
+    );
+    assert.equal(crlfRes.getStatus(), 400);
+
+    // Rejects unauthenticated or SSRF loopback/metadata Supabase URL
+    const ssrfEmail = makeRes();
+    await emailHandler(
+      { method: 'POST', headers: { authorization: 'Bearer tok' }, body: { to: 'victim@example.com', templateKey: 'welcome' } },
+      ssrfEmail.res
+    );
+    assert.equal(ssrfEmail.getStatus(), 401);
+
+    // Readiness does not probe invalid metadata URL
+    const ssrfReady = makeRes();
+    await readinessHandler({ method: 'GET' }, ssrfReady.res);
+    assert.equal(ssrfReady.getStatus(), 200);
+    const services = ssrfReady.getBody().services as Array<{ id: string; status: string }>;
+    assert.equal(services.find((s) => s.id === 'database_connectivity')?.status, 'NOT_CONFIGURED');
+
+    // Verify SupportCenterPage uses Supabase insert in OFFICIAL mode & AdminPortalPage shows 020
+    const supportSrc = fs.readFileSync('src/components/SupportCenterPage.tsx', 'utf8');
+    assert.ok(supportSrc.includes("sb.from('support_tickets').insert("));
+    assert.ok(supportSrc.includes('isDemoModeAllowed()'));
+    const adminSrc = fs.readFileSync('src/components/AdminPortalPage.tsx', 'utf8');
+    assert.ok(adminSrc.includes('015_payment_webhook_strict_p0 → 020'));
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

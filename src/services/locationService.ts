@@ -3,8 +3,24 @@ import type { Landmark, LandmarkCategory } from '../types/domain';
 const EARTH_RADIUS_KM = 6371;
 
 /**
+ * Validates geographic coordinates (rejects NaN, Infinity, and out-of-range lat/lon).
+ */
+export function isValidGeoCoordinate(lat?: number, lon?: number): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+/**
  * Pure Haversine straight-line distance in km.
- * Returns null if any coordinate is missing or invalid (never invents fake distance!).
+ * Returns null if any coordinate is missing, non-finite, or out of range (never invents fake distance!).
  */
 export function haversineDistanceKm(
   lat1?: number,
@@ -17,10 +33,8 @@ export function haversineDistanceKm(
     typeof lon1 !== 'number' ||
     typeof lat2 !== 'number' ||
     typeof lon2 !== 'number' ||
-    !Number.isFinite(lat1) ||
-    !Number.isFinite(lon1) ||
-    !Number.isFinite(lat2) ||
-    !Number.isFinite(lon2)
+    !isValidGeoCoordinate(lat1, lon1) ||
+    !isValidGeoCoordinate(lat2, lon2)
   ) {
     return null;
   }

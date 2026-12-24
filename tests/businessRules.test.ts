@@ -8346,4 +8346,206 @@ await test('332. [Activation Audit Fixes] SQL 019 schema match, supabaseReposito
   assert.equal(badAudit.ok, false);
 });
 
+await test('333. [Go-Live Center] Readiness API (15 services, non-secret, DEMO isolated), 11 escaped email templates & Resend send endpoint guards', async () => {
+  const readinessHandler = (await import('../api/admin/readiness')).default;
+  const emailHandler = (await import('../api/email/send')).default;
+  const {
+    EMAIL_TEMPLATE_KEYS,
+    renderEmailTemplate,
+    sanitizeActionUrl,
+  } = await import('../api/_lib/emailTemplates');
+
+  const createMockRes = () => {
+    let statusCode = 0;
+    let body: unknown = null;
+    const headers: Record<string, string> = {};
+    return {
+      res: {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(payload: unknown) {
+          body = payload;
+        },
+        setHeader(k: string, v: string) {
+          headers[k] = v;
+        },
+      },
+      getStatus: () => statusCode,
+      getBody: () => body as Record<string, unknown>,
+    };
+  };
+
+  // Save & restore env
+  const savedEnv = {
+    DEPLOYMENT_PROFILE: process.env.DEPLOYMENT_PROFILE,
+    VITE_DEPLOYMENT_PROFILE: process.env.VITE_DEPLOYMENT_PROFILE,
+    VITE_DATA_MODE: process.env.VITE_DATA_MODE,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL,
+    SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+  };
+
+  try {
+    // 1. Readiness API rejects POST
+    const m405 = createMockRes();
+    await readinessHandler({ method: 'POST' }, m405.res);
+    assert.equal(m405.getStatus(), 405);
+
+    // 2. Readiness API returns all 15 services and never leaks secrets
+    process.env.DEPLOYMENT_PROFILE = 'DEMO';
+    process.env.VITE_DEPLOYMENT_PROFILE = 'DEMO';
+    process.env.VITE_DATA_MODE = 'DEMO_LOCAL';
+    process.env.SUPABASE_SECRET_KEY = 'super-secret-value-never-leak';
+    process.env.RESEND_API_KEY = 're_secret_never_leak';
+
+    const mRead = createMockRes();
+    await readinessHandler({ method: 'GET' }, mRead.res);
+    assert.equal(mRead.getStatus(), 200);
+    const readJson = mRead.getBody();
+    const services = readJson.services as Array<{ id: string; status: string }>;
+    assert.equal(services.length, 15, 'Readiness endpoint must report all 15 required services');
+    const serialized = JSON.stringify(readJson);
+    assert.equal(serialized.includes('super-secret-value-never-leak'), false);
+    assert.equal(serialized.includes('re_secret_never_leak'), false);
+    assert.equal(services.find((s) => s.id === 'email_delivery')?.status, 'NOT_CONFIGURED');
+    assert.equal(services.find((s) => s.id === 'payment_gateway')?.status, 'NOT_CONFIGURED');
+
+    // 3. All 11 email templates render VI/EN safely and escape XSS / bad URLs
+    assert.equal(EMAIL_TEMPLATE_KEYS.length, 11);
+    for (const key of EMAIL_TEMPLATE_KEYS) {
+      const vi = renderEmailTemplate(
+        key,
+        {
+          recipientName: '<script>alert(1)</script>',
+          actionUrl: 'javascript:alert(2)',
+          note: '<b>raw</b>',
+          amountVnd: 1500000,
+        },
+        'vi'
+      );
+      const en = renderEmailTemplate(
+        key,
+        {
+          recipientName: 'Alice',
+          actionUrl: 'https://nestra.asia/account',
+          referenceCode: 'REF-1',
+        },
+        'en'
+      );
+      assert.ok(vi.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+      assert.equal(vi.html.includes('<script>'), false);
+      assert.equal(vi.html.includes('javascript:alert(2)'), false);
+      assert.ok(en.html.includes('https://nestra.asia/account'));
+      assert.ok(en.subject.length > 0 && en.text.length > 0);
+    }
+    assert.equal(sanitizeActionUrl('https://evil.example/phish'), null);
+    assert.equal(sanitizeActionUrl('https://nestra.asia/account'), 'https://nestra.asia/account');
+
+    // 4. Email send endpoint: DEMO locked, POST-only, NOT_CONFIGURED when keys absent
+    const e405 = createMockRes();
+    await emailHandler({ method: 'GET' }, e405.res);
+    assert.equal(e405.getStatus(), 405);
+
+    const eDemo = createMockRes();
+    await emailHandler(
+      { method: 'POST', body: { to: 'user@example.com', templateKey: 'welcome' } },
+      eDemo.res
+    );
+    assert.equal(eDemo.getStatus(), 403);
+    assert.equal(eDemo.getBody().code, 'EMAIL_DISABLED_IN_DEMO');
+
+    process.env.DEPLOYMENT_PROFILE = 'OFFICIAL';
+    process.env.VITE_DEPLOYMENT_PROFILE = 'OFFICIAL';
+    process.env.VITE_DATA_MODE = 'CONNECTED_SUPABASE';
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
+
+    const eMissing = createMockRes();
+    await emailHandler(
+      { method: 'POST', body: { to: 'user@example.com', templateKey: 'welcome' } },
+      eMissing.res
+    );
+    assert.equal(eMissing.getStatus(), 200);
+    assert.equal(eMissing.getBody().status, 'NOT_CONFIGURED');
+
+    const eBadTpl = createMockRes();
+    await emailHandler(
+      { method: 'POST', body: { to: 'user@example.com', templateKey: 'unknown_tpl' } },
+      eBadTpl.res
+    );
+    assert.equal(eBadTpl.getStatus(), 400);
+  } finally {
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+await test('334. [Go-Live Center] Fail-closed Release Gates A-E, SQL 020 integrity, sitemap public-only & /demo drift isolation', async () => {
+  const fs = await import('node:fs');
+  const { evaluateReleaseGates } = await import('../src/services/operationsService');
+
+  // 1. Commercial stays NO-GO unless Gates A-E all pass
+  const held = evaluateReleaseGates({
+    unitTestsPassed: true,
+    buildsPassed: true,
+    e2ePassedInCi: false,
+    supabaseAuthConnected: false,
+    emailVerifiedLive: false,
+    migrations001To020Verified: false,
+    backupsVerified: false,
+    payosEvidenceComplete: false,
+    ownerSignedOffProduction: false,
+    ownerSignedOffCommercial: false,
+  });
+  assert.equal(held.productionGo, false);
+  assert.equal(held.commercialGo, false);
+  assert.equal(held.gates.length, 5);
+
+  const prodNoPay = evaluateReleaseGates({
+    unitTestsPassed: true,
+    buildsPassed: true,
+    e2ePassedInCi: true,
+    supabaseAuthConnected: true,
+    emailVerifiedLive: true,
+    migrations001To020Verified: true,
+    backupsVerified: true,
+    payosEvidenceComplete: false,
+    ownerSignedOffProduction: true,
+    ownerSignedOffCommercial: true,
+  });
+  assert.equal(prodNoPay.productionGo, true);
+  assert.equal(prodNoPay.commercialGo, false, 'Commercial must remain blocked without Gate D payOS evidence');
+
+  // 2. SQL 020 additive integrity & RLS enforcement
+  const sql020 = fs.readFileSync('supabase/migrations/020_operations_email_support_center.sql', 'utf8');
+  for (const token of [
+    'CREATE TABLE IF NOT EXISTS public.support_ticket_notes',
+    'CREATE TABLE IF NOT EXISTS public.email_delivery_logs',
+    'ENABLE ROW LEVEL SECURITY',
+    'nestra_block_suspended_ins_',
+    'role_approved = true',
+    'nestra_review_payment_refund',
+    'nestra_get_operations_snapshot',
+    'Self-approval of refund requests is strictly forbidden',
+  ]) {
+    assert.ok(sql020.includes(token), `SQL 020 missing required safeguard: ${token}`);
+  }
+  assert.equal(/DROP TABLE/i.test(sql020), false);
+
+  // 3. sitemap.xml only lists public routes
+  const sitemap = fs.readFileSync('public/sitemap.xml', 'utf8');
+  assert.ok(sitemap.includes('https://nestra.asia/'));
+  for (const priv of ['/admin', '/account', '/onboarding', '/api/', '/tenant', '/host', '/broker']) {
+    assert.equal(sitemap.includes(`<loc>https://nestra.asia${priv}`), false, `sitemap.xml must exclude ${priv}`);
+  }
+
+  // 4. Frozen /demo remains isolated from new OFFICIAL APIs
+  assert.equal(fs.existsSync('demo/api/email/send.ts'), false);
+  assert.equal(fs.existsSync('demo/api/admin/readiness.ts'), false);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

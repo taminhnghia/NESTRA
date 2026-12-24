@@ -9,9 +9,9 @@
 ---
 
 ## 1. Executive Summary
-A full end-to-end code, security, database migration (`001`–`019`), payment webhook, Service Worker caching, dependency, `/demo` isolation, and documentation audit was performed. Four **real runtime/schema defects** not caught by mocked unit tests were discovered and fixed in this pass (`019_admin_org_review_and_audit.sql` column mismatches, `supabaseRepository.ts` dead column names, `createUnifiedListing()` crash on zero-data `OFFICIAL`, and UUID validation on PostgREST `.or()` audit filter), verified by **`332/332`** local tests under both `DEMO` and `OFFICIAL` env matrices, TypeScript checks, production builds, and strict `/demo` drift checks.
+A full end-to-end code, security, database migration (`001`–`020`), payment webhook, email dispatch (`Resend` + 11 escaped VI/EN templates), Service Worker caching, SEO/sitemap, `/demo` isolation, and documentation audit was performed. The **15-service Production Readiness Center** (`GET /api/admin/readiness`), **Business Operations & Refund Center**, fail-closed **Release Gates A–E**, built-in **Owner Configuration Wizard**, and additive SQL `020` have been added alongside the previous `019` schema fixes and Google One Tap / multi-photo upload features.
 
-Production launch (`3.2.0` Stable) remains **NO-GO** strictly due to **blocked external gates** outside this sandbox: pushing this patch to re-run all 5 GitHub Actions jobs, applying additive migrations `016`–`019` on live Supabase, setting `SUPABASE_SECRET_KEY`, configuring Google OAuth PKCE / One Tap (`VITE_GOOGLE_CLIENT_ID`) / Resend SMTP / optional Turnstile, creating `NESTRA-DEMO` Vercel project + DNS, and executing `LIVE_UAT_CHECKLIST.md` in a real browser.
+Both **Production launch** and **Commercial / Payment activation** remain **NO-GO** strictly due to blocked external gates outside this sandbox: running GitHub Actions Chromium E2E on the latest push, applying additive migrations `016`–`020` on live Supabase, setting `SUPABASE_SECRET_KEY` / `RESEND_API_KEY` / `RESEND_FROM_EMAIL`, configuring Google OAuth PKCE & One Tap, verifying backups/monitoring, creating `NESTRA-DEMO` Vercel project + DNS, and completing `UAT_CHECKLIST.md` in a real browser.
 
 ---
 
@@ -41,15 +41,18 @@ Production launch (`3.2.0` Stable) remains **NO-GO** strictly due to **blocked e
 
 ---
 
-## 4. Database Migrations Inventory (`001`–`019`)
+## 4. Database Migrations Inventory (`001`–`020`)
 - `001`–`015`: Previously audited core schema, orgs, inventory, marketplace, transactions, storage, payment foundation/security (`014`/`015`), RLS, functions, optional catalog-only seed (`013` — no fake users).
 - `016_account_master_roles.sql`: Additive 20-role reconciliation (`ON CONFLICT DO NOTHING`).
 - `017_official_super_admin_bootstrap.sql`: Verified `taminhnghia.com@gmail.com` promotion (`email_confirmed_at IS NOT NULL`, zero passwords/bypasses).
 - `018_public_auth_account_center.sql`: Account Center tables, hardened privilege-escalation trigger, `RESTRICTIVE` RLS blocking `SUSPENDED` accounts across 20 tables, `nestra_review_role_application`, `nestra_admin_set_account_status`.
 - `019_admin_org_review_and_audit.sql`: Direct-API self-approval guards (`<> auth.uid()`), `nestra_review_organization_request`, `nestra_revoke_user_role`.
+- `020_operations_email_support_center.sql`: Additive support SLA/priority/CSAT columns, `support_ticket_notes` (internal vs customer RLS), `email_delivery_logs`, `RESTRICTIVE` suspended blocks on new & refund tables, `nestra_review_payment_refund`, and real-only `nestra_get_operations_snapshot`.
 
 ---
 
-## 5. Production GO / NO-GO Matrix
-- **Release Candidate Code Quality (`3.1.0-beta.1`)**: **GO** (local unit, TS, builds, drift & security checks pass).
-- **Commercial Production Launch (`3.2.0`)**: **NO-GO** until all items in `OWNER_ACTIONS.md`, `SUPABASE_PRODUCTION_CHECKLIST.md`, and `LIVE_UAT_CHECKLIST.md` are executed and evidenced.
+## 5. Production & Commercial GO / NO-GO Matrix
+- **Codebase & Local Checks (`3.1.0-beta.1`)**: **PASS** (local unit tests, API/app TypeScript, root & demo builds, drift check).
+- **Production Launch (`nestra.asia` → `3.2.0`)**: **NO-GO** until Gates A, B, C & E pass live.
+- **Commercial / Payment Activation**: **NO-GO** (`PAYMENT_MODE=DISABLED`) until Gate D (6-stage payOS evidence) & Gate E sign-off.
+- See also: `PRODUCTION_READINESS_REPORT.md`, `SECURITY_AUDIT.md`, `UAT_CHECKLIST.md`, `COMMERCIAL_ACTIVATION_GUIDE.md`, `BACKUP_AND_RECOVERY.md`, `RELEASE_NOTES.md`, `OWNER_ACTIONS.md`, `VERCEL_ENVIRONMENT_MATRIX.md`.

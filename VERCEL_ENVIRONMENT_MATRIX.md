@@ -31,6 +31,9 @@
 | `VITE_GOOGLE_CLIENT_ID` | Browser/Build | *(leave empty — **never set**)* | `<optional-google-web-client-id>` *(public ID only for Google One Tap; **NEVER** set Client Secret)* |
 | `SUPABASE_SECRET_KEY` | **Server ONLY** | **NEVER SET** | `<server-secret-key>` *(missing on current live)* |
 | `DATABASE_URL` | **Server ONLY** | **NEVER SET** | `<pooler-or-direct-postgres-url>` |
+| `RESEND_API_KEY` | **Server ONLY** | **NEVER SET** | `<resend-sending-only-api-key>` |
+| `RESEND_FROM_EMAIL` | **Server ONLY** | **NEVER SET** | `no-reply@nestra.asia` *(verified domain)* |
+| `SENTRY_DSN` | **Server ONLY** | **NEVER SET** | `<optional-server-monitoring-dsn>` |
 | `REAL_DATABASE_ENABLED` | Server | `false` | `false` → `true` after DB check |
 | `REAL_AUTH_ENABLED` | Server | `false` | `false` → `true` after OAuth check |
 | `REAL_STORAGE_ENABLED` | Server | `false` | `false` → `true` after bucket check |
@@ -52,4 +55,4 @@
 ## Rollback Instructions
 1. **Vercel Instant Rollback**: Vercel Dashboard → Project (`NESTRA-DEMO` or `NESTRA-OFFICIAL`) → **Deployments** → select prior verified deployment → **Promote to Production** / **Rollback**.
 2. **Code Rollback**: Revert commit on `main`, wait for all 5 CI jobs, then confirm `/api/health` and `/api/payment/health`.
-3. **Database Rollback Safety**: Migrations `001`–`019` are strictly additive/non-destructive (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Never run `DROP TABLE` or `TRUNCATE` on `OFFICIAL`. See `ROLLBACK_RUNBOOK.md` for full procedures.
+3. **Database Rollback Safety**: Migrations `001`–`020` are strictly additive/non-destructive (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Never run `DROP TABLE` or `TRUNCATE` on `OFFICIAL`. See `BACKUP_AND_RECOVERY.md` and `ROLLBACK_RUNBOOK.md` for full procedures.

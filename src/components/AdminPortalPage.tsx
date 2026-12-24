@@ -15,10 +15,12 @@ import { getSystemIntegrationsCatalog, type IntegrationStatus } from '../service
 import { runSupabaseDiagnostics, type SupabaseDiagnosticReport } from '../services/supabaseService';
 
 import { AdminAccountsPanel } from './admin/AdminAccountsPanel';
+import { ProductionReadinessCenter } from './admin/ProductionReadinessCenter';
+import { BusinessOperationsCenter } from './admin/BusinessOperationsCenter';
 
 const AdminV22Panel = lazy(() => import('./AdminV22Panel'));
 
-type AdminTab = 'system' | 'accounts' | 'v22' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
+type AdminTab = 'system' | 'readiness360' | 'operations' | 'accounts' | 'v22' | 'marketplace' | 'verify' | 'integrity' | 'brand' | 'languages' | 'data';
 
 const FLAG_LABELS_I18N: Record<'vi' | 'en', Record<keyof FeatureFlags, string>> = {
   vi: {
@@ -238,6 +240,8 @@ export function AdminPortalPage() {
           {(
             [
               { id: 'system', label: t.adminTabSystem },
+              { id: 'readiness360', label: lang === 'en' ? 'Readiness 15 & Gates' : 'Sẵn sàng 15 dịch vụ' },
+              { id: 'operations', label: lang === 'en' ? 'Operations & Email' : 'Vận hành & Email' },
               { id: 'accounts', label: lang === 'en' ? 'Accounts & Roles' : 'Tài khoản & Vai trò' },
               { id: 'v22', label: lang === 'en' ? 'V2.2 Operations' : 'Vận hành V2.2' },
               { id: 'marketplace', label: t.adminTabMarketplace },
@@ -296,6 +300,10 @@ export function AdminPortalPage() {
             </div>
           </div>
         </div>
+
+        {tab === 'readiness360' && <ProductionReadinessCenter />}
+
+        {tab === 'operations' && <BusinessOperationsCenter />}
 
         {tab === 'accounts' && <AdminAccountsPanel />}
 

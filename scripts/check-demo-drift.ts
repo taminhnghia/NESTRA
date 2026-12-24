@@ -108,6 +108,12 @@ if (fs.existsSync(path.join(DEMO_DIR, 'src/components/auth/TurnstileWidget.tsx')
 if (fs.existsSync(path.join(DEMO_DIR, 'src/components/auth/GoogleOneTap.tsx'))) {
   failures.push('DEMO must not receive OFFICIAL GoogleOneTap.tsx');
 }
+if (fs.existsSync(path.join(DEMO_DIR, 'api/email/send.ts'))) {
+  failures.push('DEMO must not receive OFFICIAL api/email/send.ts');
+}
+if (fs.existsSync(path.join(DEMO_DIR, 'api/admin/readiness.ts'))) {
+  failures.push('DEMO must not receive OFFICIAL api/admin/readiness.ts');
+}
 if (fs.existsSync(path.join(DEMO_DIR, 'public/assets/aistudio'))) {
   failures.push('DEMO must not contain public/assets/aistudio/');
 }

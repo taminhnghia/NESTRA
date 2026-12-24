@@ -35,16 +35,16 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
         ? 'An unexpected display error occurred.'
         : 'Đã xảy ra lỗi không mong muốn trong giao diện.';
       return (
-        <div className="min-h-screen bg-[#F6F8FB] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+        <div className="min-h-screen bg-[#F7F6F2] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-[#E2E0D8] rounded-2xl p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h1 className="font-display text-xl font-bold text-[#0F172A]">
+            <h1 className="font-display text-xl font-bold text-[#123D35]">
               {isEn ? 'Unable to display this page' : 'Ứng dụng gặp sự cố hiển thị'}
             </h1>
-            <p className="text-sm text-[#475569] leading-relaxed">
-              {this.state.message || fallbackMsg}
+            <p className="text-sm text-[#58666E] leading-relaxed">
+              {fallbackMsg}
             </p>
             <button
               type="button"
@@ -52,7 +52,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
                 this.setState({ hasError: false, message: '' });
                 window.location.href = '/';
               }}
-              className="h-10 px-5 rounded-lg bg-[#0057C2] hover:bg-[#004299] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+              className="h-10 px-5 rounded-xl bg-[#123D35] hover:bg-[#167F5E] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-4 h-4" />
               {isEn ? 'Back to home' : 'Quay về trang chủ'}

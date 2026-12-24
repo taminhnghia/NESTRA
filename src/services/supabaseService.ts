@@ -648,6 +648,44 @@ export async function adminUpdateUserAccountStatus(
   }
 }
 
+export async function adminReviewOrganizationRequestRpc(
+  requestId: string,
+  decision: 'APPROVED' | 'REJECTED' | 'SUSPENDED',
+  reviewerNote: string
+): Promise<SupabaseAuthResult<Record<string, unknown>>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await client.rpc('nestra_review_organization_request', {
+      p_request_id: requestId,
+      p_decision: decision,
+      p_reviewer_note: reviewerNote.slice(0, 1000),
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown>) || {} };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể xử lý yêu cầu tổ chức.' };
+  }
+}
+
+export async function adminRevokeUserRoleRpc(
+  targetUserId: string,
+  reason: string
+): Promise<SupabaseAuthResult<Record<string, unknown>>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase chưa được cấu hình.' };
+  try {
+    const { data, error } = await client.rpc('nestra_revoke_user_role', {
+      p_target_user_id: targetUserId,
+      p_reason: reason.slice(0, 500),
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: (data as Record<string, unknown>) || {} };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Không thể thu hồi vai trò.' };
+  }
+}
+
 // ==================================================
 // STORAGE HELPERS (VALIDATION + PUBLIC/SIGNED URLS)
 // ==================================================

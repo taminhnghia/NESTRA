@@ -27,6 +27,7 @@
 | `APP_URL` / `APP_BASE_URL` | Server | `https://demo.nestra.asia` | `https://nestra.asia` |
 | `VITE_SUPABASE_URL` | Browser/Build | *(leave empty)* | `<your-supabase-project-url>` |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Browser/Build | *(leave empty)* | `<your-publishable-anon-key>` |
+| `VITE_TURNSTILE_SITE_KEY` | Browser/Build | *(leave empty — **never set**)* | `<optional-cloudflare-turnstile-site-key>` *(enforces CAPTCHA widget when set)* |
 | `SUPABASE_SECRET_KEY` | **Server ONLY** | **NEVER SET** | `<server-secret-key>` *(missing on current live)* |
 | `DATABASE_URL` | **Server ONLY** | **NEVER SET** | `<pooler-or-direct-postgres-url>` |
 | `REAL_DATABASE_ENABLED` | Server | `false` | `false` → `true` after DB check |
@@ -39,11 +40,15 @@
 | `PAYOS_CLIENT_ID` / `PAYOS_API_KEY` / `PAYOS_CHECKSUM_KEY` | **Server ONLY** | **DO NOT SET** | Keep unset or disabled until approval |
 | `VITE_NESTRA_PRO_MODE` | Browser/Build | `MOCK` | `MOCK` |
 
+## `/demo` Freeze Policy
+- Standalone `/demo` is **FROZEN** at baseline `b4b0aa672e4b1a2956da525c53d07ed250eda350` via `demo/DEMO_FROZEN.json`.
+- Do **not** propagate new `OFFICIAL` auth, Turnstile CAPTCHA, or commercial changes into `/demo`. `scripts/sync-demo-from-root.sh` refuses to overwrite `/demo` unless `--allow-unfreeze` is explicitly passed.
+
 ## DNS Configuration
 - `nestra.asia` / `www.nestra.asia` → attached to `NESTRA-OFFICIAL` (existing production DNS).
 - `demo.nestra.asia` → `CNAME` record pointing to Vercel target shown when adding domain in `NESTRA-DEMO`.
 
 ## Rollback Instructions
 1. **Vercel Instant Rollback**: Vercel Dashboard → Project (`NESTRA-DEMO` or `NESTRA-OFFICIAL`) → **Deployments** → select prior verified deployment → **Promote to Production** / **Rollback**.
-2. **Code Rollback**: Revert commit on `main` (e.g. `4c370860f4b361258048c91546c7a37f180aeed6` or `fecac25416`), wait for CI (`QUALITY_CHECK`, `BUILD_CHECK`, `BROWSER_E2E`), then confirm `/api/health` and `/api/payment/health`.
-3. **Database Rollback Safety**: Migrations `001`–`016` are strictly additive/non-destructive (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Never run `DROP TABLE` or `TRUNCATE` on `OFFICIAL`.
+2. **Code Rollback**: Revert commit on `main`, wait for all 5 CI jobs, then confirm `/api/health` and `/api/payment/health`.
+3. **Database Rollback Safety**: Migrations `001`–`019` are strictly additive/non-destructive (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Never run `DROP TABLE` or `TRUNCATE` on `OFFICIAL`. See `ROLLBACK_RUNBOOK.md` for full procedures.

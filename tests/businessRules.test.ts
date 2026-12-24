@@ -8130,4 +8130,60 @@ await test('328. [Final Patch Certification] Unchecked terms default, real Turns
   assert.ok(syncScript.includes('--allow-unfreeze'));
 });
 
+await test('329. [Final Production Certification] SW private-route exclusions, safe ErrorBoundary palette, SQL 019 org review/revoke RPCs & AdminAccountsPanel wiring', async () => {
+  const fs = await import('node:fs');
+
+  // 1. Service Worker excludes all authenticated/auth/account/private routes from caching
+  const swSrc = fs.readFileSync('public/sw.js', 'utf8');
+  for (const route of [
+    '/account',
+    '/tai-khoan',
+    '/onboarding',
+    '/login',
+    '/register',
+    '/forgot-password',
+    '/tenant',
+    '/tin-nhan',
+    '/thong-bao',
+    '/chat',
+    '/ho-tro',
+  ]) {
+    assert.ok(swSrc.includes(`'${route}'`), `public/sw.js missing private route exclusion: ${route}`);
+  }
+
+  // 2. ErrorBoundary uses canonical NESTRA palette and never leaks raw runtime error messages
+  const ebSrc = fs.readFileSync('src/components/ErrorBoundary.tsx', 'utf8');
+  assert.ok(ebSrc.includes('#123D35'));
+  assert.ok(ebSrc.includes('#F7F6F2'));
+  assert.equal(ebSrc.includes('#0057C2'), false, 'ErrorBoundary must not use legacy blue palette');
+  assert.equal(ebSrc.includes('{this.state.message}'), false, 'ErrorBoundary must not render raw error message');
+
+  // 3. SQL 019 exists, blocks direct-API self-approval, and defines audited SECURITY DEFINER RPCs
+  const sql019 = fs.readFileSync('supabase/migrations/019_admin_org_review_and_audit.sql', 'utf8');
+  for (const snippet of [
+    'user_id <> auth.uid()',
+    'requester_user_id <> auth.uid()',
+    'CREATE OR REPLACE FUNCTION public.nestra_review_organization_request',
+    'CREATE OR REPLACE FUNCTION public.nestra_revoke_user_role',
+    "v_caller_status = 'SUSPENDED'",
+    'Self-approval of organization requests is strictly forbidden',
+    'Administrators cannot revoke their own role',
+    'super_admin role cannot be revoked',
+    'security_audit_logs',
+    'REVOKE ALL ON FUNCTION public.nestra_review_organization_request',
+    'GRANT EXECUTE ON FUNCTION public.nestra_review_organization_request',
+    'REVOKE ALL ON FUNCTION public.nestra_revoke_user_role',
+    'GRANT EXECUTE ON FUNCTION public.nestra_revoke_user_role',
+  ]) {
+    assert.ok(sql019.includes(snippet), `SQL 019 missing required safeguard: ${snippet}`);
+  }
+
+  // 4. AdminAccountsPanel wires org review, role revoke, and shared audit reason input
+  const adminPanel = fs.readFileSync('src/components/admin/AdminAccountsPanel.tsx', 'utf8');
+  assert.ok(adminPanel.includes('adminReviewOrganizationRequestRpc'));
+  assert.ok(adminPanel.includes('adminRevokeUserRoleRpc'));
+  assert.ok(adminPanel.includes('actionNote'));
+  assert.equal(/window\.prompt/i.test(adminPanel), false);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

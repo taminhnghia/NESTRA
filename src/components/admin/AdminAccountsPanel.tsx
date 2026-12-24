@@ -7,7 +7,9 @@ import { ACCOUNT_MASTER_BY_CODE } from '../../config/accountMaster';
 import { getApplicationStatusLabel, type ApplicationStatus } from '../../services/accountCenterService';
 import {
   adminListAllProfilesRows,
+  adminReviewOrganizationRequestRpc,
   adminReviewRoleApplicationRpc,
+  adminRevokeUserRoleRpc,
   adminUpdateUserAccountStatus,
   listOrganizationRequestRows,
   listRoleApplicationsRows,
@@ -55,6 +57,7 @@ export function AdminAccountsPanel() {
   const [roleApps, setRoleApps] = useState<PendingAppRow[]>([]);
   const [orgReqs, setOrgReqs] = useState<OrgReqRow[]>([]);
   const [audits, setAudits] = useState<{ id: string; action: string; summary: string; createdAt: string }[]>([]);
+  const [actionNote, setActionNote] = useState('');
   const [errorNote, setErrorNote] = useState('');
 
   const loadData = useCallback(async () => {
@@ -170,11 +173,16 @@ export function AdminAccountsPanel() {
       showToast(tr('DEMO không thay đổi quyền trên Supabase.', 'DEMO does not mutate real roles.'), 'info');
       return;
     }
-    const res = await adminReviewRoleApplicationRpc(appId, decision, `Reviewed via Admin Portal (${decision})`);
+    const res = await adminReviewRoleApplicationRpc(
+      appId,
+      decision,
+      actionNote.trim() || `Reviewed via Admin Portal (${decision})`
+    );
     if (!res.ok) {
       showToast(localizeAuthError(res.error, lang), 'info');
       return;
     }
+    setActionNote('');
     showToast(tr('Đã cập nhật quyết định vai trò.', 'Role decision saved.'), 'success');
     void loadData();
   }
@@ -185,21 +193,53 @@ export function AdminAccountsPanel() {
       return;
     }
     const nextStatus = currentStatus === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
-    const res = await adminUpdateUserAccountStatus(
-      userId,
-      nextStatus,
-      nextStatus === 'SUSPENDED' ? 'Suspended by admin review' : ''
-    );
+    const note = actionNote.trim() || (nextStatus === 'SUSPENDED' ? 'Suspended by admin review' : 'Restored by admin review');
+    const res = await adminUpdateUserAccountStatus(userId, nextStatus, note);
     if (!res.ok) {
       showToast(localizeAuthError(res.error, lang), 'info');
       return;
     }
+    setActionNote('');
     showToast(
       nextStatus === 'SUSPENDED'
         ? tr('Đã tạm khóa tài khoản.', 'Account suspended.')
         : tr('Đã khôi phục tài khoản.', 'Account restored.'),
       'success'
     );
+    void loadData();
+  }
+
+  async function handleRevokeRole(userId: string) {
+    if (demoMode) {
+      showToast(tr('DEMO không thu hồi vai trò thật.', 'DEMO does not revoke real roles.'), 'info');
+      return;
+    }
+    const res = await adminRevokeUserRoleRpc(userId, actionNote.trim() || 'Revoked to seeker by admin review');
+    if (!res.ok) {
+      showToast(localizeAuthError(res.error, lang), 'info');
+      return;
+    }
+    setActionNote('');
+    showToast(tr('Đã thu hồi vai trò về mức seeker.', 'Role revoked back to seeker.'), 'success');
+    void loadData();
+  }
+
+  async function handleReviewOrg(requestId: string, decision: 'APPROVED' | 'REJECTED' | 'SUSPENDED') {
+    if (demoMode) {
+      showToast(tr('DEMO không thay đổi tổ chức trên Supabase.', 'DEMO does not mutate real organizations.'), 'info');
+      return;
+    }
+    const res = await adminReviewOrganizationRequestRpc(
+      requestId,
+      decision,
+      actionNote.trim() || `Reviewed via Admin Portal (${decision})`
+    );
+    if (!res.ok) {
+      showToast(localizeAuthError(res.error, lang), 'info');
+      return;
+    }
+    setActionNote('');
+    showToast(tr('Đã cập nhật trạng thái hồ sơ tổ chức.', 'Organization request decision saved.'), 'success');
     void loadData();
   }
 
@@ -257,6 +297,18 @@ export function AdminAccountsPanel() {
         </select>
       </div>
 
+      {/* Shared Admin Audit Reason Input */}
+      <input
+        type="text"
+        value={actionNote}
+        onChange={(e) => setActionNote(e.target.value)}
+        placeholder={tr(
+          'Ghi chú / lý do kiểm duyệt (ghi vào nhật ký bảo mật khi duyệt, khóa hoặc thu hồi)...',
+          'Audit note / reason (recorded in security audit log on approve, suspend, or revoke)...'
+        )}
+        className="w-full h-10 rounded-xl border border-[#E2E0D8] bg-white px-3.5 text-xs sm:text-sm focus:border-[#20A47B] focus:outline-none"
+      />
+
       {/* Account Directory Table */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
@@ -296,21 +348,32 @@ export function AdminAccountsPanel() {
                     </td>
                     <td className="py-2.5 px-3">{p.status}</td>
                     <td className="py-2.5 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleSuspend(p.id, p.status)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] hover:bg-[#F1F5F9] text-[#334155] font-medium cursor-pointer"
-                      >
-                        {p.status === 'SUSPENDED' ? (
-                          <>
-                            <UserCheck className="w-3.5 h-3.5" /> {tr('Khôi phục', 'Restore')}
-                          </>
-                        ) : (
-                          <>
-                            <UserX className="w-3.5 h-3.5" /> {tr('Tạm khóa', 'Suspend')}
-                          </>
+                      <div className="inline-flex items-center gap-1.5 justify-end">
+                        {p.role !== 'seeker' && p.role !== 'super_admin' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRevokeRole(p.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 hover:bg-amber-50 text-amber-800 font-medium cursor-pointer"
+                          >
+                            {tr('Thu hồi', 'Revoke')}
+                          </button>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleSuspend(p.id, p.status)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E2E8F0] hover:bg-[#F1F5F9] text-[#334155] font-medium cursor-pointer"
+                        >
+                          {p.status === 'SUSPENDED' ? (
+                            <>
+                              <UserCheck className="w-3.5 h-3.5" /> {tr('Khôi phục', 'Restore')}
+                            </>
+                          ) : (
+                            <>
+                              <UserX className="w-3.5 h-3.5" /> {tr('Tạm khóa', 'Suspend')}
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -380,9 +443,29 @@ export function AdminAccountsPanel() {
             <p className="text-[#64748B]">{tr('Chưa có hồ sơ tổ chức mới.', 'No pending organization requests.')}</p>
           ) : (
             orgReqs.map((o) => (
-              <div key={o.id} className="border-t border-[#E2E8F0] pt-2">
-                <p className="font-semibold text-[#0F172A]">{o.organizationName}</p>
-                <p className="text-[#64748B]">{o.organizationType} · {getApplicationStatusLabel(o.status, lang)}</p>
+              <div key={o.id} className="border-t border-[#E2E8F0] pt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-[#0F172A]">{o.organizationName}</p>
+                  <p className="text-[#64748B]">{o.organizationType} · {getApplicationStatusLabel(o.status, lang)}</p>
+                </div>
+                {o.status === 'PENDING' && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleReviewOrg(o.id, 'APPROVED')}
+                      className="px-2.5 py-1 rounded-lg bg-[#123D35] text-white font-semibold cursor-pointer"
+                    >
+                      {tr('Duyệt', 'Approve')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleReviewOrg(o.id, 'REJECTED')}
+                      className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-semibold cursor-pointer"
+                    >
+                      {tr('Từ chối', 'Reject')}
+                    </button>
+                  </div>
+                )}
               </div>
             ))
           )}

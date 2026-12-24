@@ -5,18 +5,19 @@
 ## 1. Tạo 2 dự án Vercel độc lập (tách riêng 2 thư mục `/` và `/demo`)
 - **NESTRA-DEMO (`https://demo.nestra.asia`)**: đặt **Root Directory = `demo`**. Thư mục `/demo` đã khóa cứng `DEMO_LOCAL`, tắt thanh toán/email/Supabase/indexing sẵn trong mã nguồn. **Tuyệt đối KHÔNG** thêm `SUPABASE_SECRET_KEY`, `DATABASE_URL` hay key `PAYOS_*`.
 - **NESTRA-OFFICIAL (`https://nestra.asia`)**: đặt **Root Directory = `/` (gốc repo)**, gắn `VITE_DEPLOYMENT_PROFILE=OFFICIAL`, `DEPLOYMENT_PROFILE=OFFICIAL`, `VITE_DATA_MODE=CONNECTED_SUPABASE`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, **`SUPABASE_SECRET_KEY`** *(hiện `/api/payment/health` báo còn thiếu biến này)*, `DATABASE_URL`.
-- Xem bảng biến môi trường đầy đủ tại **`VERCEL_ENVIRONMENT_MATRIX.md`**. Khi cần kéo bản sửa lỗi từ `/` sang `/demo`, chạy `bash scripts/sync-demo-from-root.sh`.
+- Xem bảng biến môi trường đầy đủ tại **`VERCEL_ENVIRONMENT_MATRIX.md`**. Lưu ý: **`/demo` đã được đóng băng** tại `demo/DEMO_FROZEN.json` — KHÔNG chạy `sync-demo-from-root.sh` để kéo thay đổi mới của `OFFICIAL` sang `/demo`.
 
 ## 2. Cấu hình DNS
 - Trỏ CNAME `demo.nestra.asia` về địa chỉ Vercel của dự án `NESTRA-DEMO`.
 - Giữ nguyên DNS hiện tại của `nestra.asia` trên `NESTRA-OFFICIAL`.
 
 ## 3. Supabase, Super Admin & Resend SMTP (`OFFICIAL` only)
-- Chạy lần lượt 3 migration bổ sung không phá hủy dữ liệu trong Supabase SQL Editor (KHÔNG reset database, KHÔNG seed user giả):
+- Chạy lần lượt 4 migration bổ sung không phá hủy dữ liệu trong Supabase SQL Editor (KHÔNG reset database, KHÔNG seed user giả):
   1. **`supabase/migrations/016_account_master_roles.sql`**
   2. Đăng nhập lần đầu trên `https://nestra.asia` bằng email đã xác thực **`taminhnghia.com@gmail.com`** (Google OAuth PKCE hoặc Email/Password có xác thực), sau đó chạy **`supabase/migrations/017_official_super_admin_bootstrap.sql`** (script kiểm tra `email_confirmed_at IS NOT NULL`, rồi nâng quyền lên `super_admin` và cấp `admin:super` an toàn).
-  3. **`supabase/migrations/018_public_auth_account_center.sql`** (bổ sung bảng `role_applications`, `organization_requests`, `security_audit_logs`, mở rộng `profiles`, gia cố trigger chống leo thang quyền và tạo RPC duyệt vai trò `nestra_review_role_application`).
-  4. Đăng xuất rồi đăng nhập lại trên `https://nestra.asia`.
+  3. **`supabase/migrations/018_public_auth_account_center.sql`** (bổ sung bảng `role_applications`, `organization_requests`, `security_audit_logs`, mở rộng `profiles`, chặn tài khoản `SUSPENDED` qua `RESTRICTIVE` RLS trên 20 bảng, gia cố trigger chống leo thang quyền và tạo RPC `nestra_review_role_application`, `nestra_admin_set_account_status`).
+  4. **`supabase/migrations/019_admin_org_review_and_audit.sql`** (chặn tự duyệt qua API trực tiếp với `<> auth.uid()`, thêm RPC duyệt tổ chức `nestra_review_organization_request` và RPC thu hồi vai trò về `seeker` `nestra_revoke_user_role` kèm nhật ký bảo mật).
+  5. Đăng xuất rồi đăng nhập lại trên `https://nestra.asia`.
 - Trong Supabase Auth → URL Configuration: đặt Site URL `https://nestra.asia` và thêm Redirect URLs `/auth/callback`, `/auth/reset-password` cho `nestra.asia` & `nestra-jet-eight.vercel.app`.
 - Bật Google Provider (PKCE) và chỉ dán Google Client Secret trong Supabase Dashboard (KHÔNG đưa vào `VITE_*`).
 - Cấu hình Resend SMTP trong Supabase Auth cho email xác thực và đặt lại mật khẩu (tên miền gửi thuộc `nestra.asia`).

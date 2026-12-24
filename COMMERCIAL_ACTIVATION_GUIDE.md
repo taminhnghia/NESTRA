@@ -8,7 +8,7 @@ Commercial billing and live payOS collection MUST remain disabled until every ga
 
 1. **Gate A (Technical & QA)**: Unit tests, root & demo builds, API TypeScript check, and GitHub Actions Chromium E2E all green.
 2. **Gate B (Auth & Email)**: Public registration, Resend SMTP verification, password reset, and Google OAuth verified live on `https://nestra.asia`.
-3. **Gate C (Database & Ops)**: Migrations `001`–`020` applied additively, RLS isolation tested live, and Supabase Daily Backups / PITR confirmed.
+3. **Gate C (Database & Ops)**: Migrations `001`–`021` applied additively, `nestra_verify_migration_state()` verified, RLS isolation tested live, and Supabase Daily Backups / PITR confirmed.
 4. **Gate D (payOS 6-Stage Evidence)**: Complete all stages below in Vercel Environment Variables (`OFFICIAL` project only):
    - `PAYOS_EVIDENCE_ENV=production`
    - `PAYOS_EVIDENCE_DEPLOYMENT_ID=<exact Vercel deployment id>`
@@ -24,7 +24,7 @@ Commercial billing and live payOS collection MUST remain disabled until every ga
 
 - Never expose `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, or `PAYOS_CHECKSUM_KEY` with a `VITE_` prefix.
 - Never mark any order `PAID_VERIFIED` from a frontend return/redirect URL — only via verified HMAC webhook (`api/payment/webhook.ts`) and atomic `nestra_process_payos_webhook` RPC.
-- Refund requests use `public.payment_refunds` and `nestra_review_payment_refund` RPC with self-approval strictly blocked.
+- Refund requests use `public.payment_refunds` and `nestra_review_payment_refund` RPC with self-approval blocked and strict one-way transitions (`REQUESTED -> APPROVED|REJECTED`, `APPROVED -> COMPLETED_EXTERNAL`).
 - All financial actions write immutable entries to `payment_audit_logs` and `security_audit_logs`.
 
 ## 3. Safe Rollout Sequence

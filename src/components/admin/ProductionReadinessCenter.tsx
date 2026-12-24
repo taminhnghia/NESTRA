@@ -17,22 +17,45 @@ import {
   OWNER_CONFIG_WIZARD_ITEMS,
   type ReadinessApiPayload,
   type ReadinessStatus,
+  type VerificationDimension,
 } from '../../services/operationsService';
 
 const STATUS_BADGE_MAP: Record<ReadinessStatus, { cls: string; vi: string; en: string }> = {
-  CONNECTED: { cls: 'bg-[#E5F8F2] text-[#0D6B4F] border-[#A7F3D0]', vi: 'Đã kết nối', en: 'Connected' },
+  CONNECTED: { cls: 'bg-[#E5F8F2] text-[#0D6B4F] border-[#A7F3D0]', vi: 'Đã xác minh', en: 'Verified' },
   DISCONNECTED: { cls: 'bg-rose-50 text-rose-700 border-rose-200', vi: 'Mất kết nối', en: 'Disconnected' },
   NOT_CONFIGURED: { cls: 'bg-[#F3F2ED] text-[#4B5563] border-[#E2E0D8]', vi: 'Chưa cấu hình', en: 'Not configured' },
   VERIFICATION_REQUIRED: { cls: 'bg-amber-50 text-amber-800 border-amber-200', vi: 'Cần xác minh', en: 'Verification required' },
   DEGRADED: { cls: 'bg-orange-50 text-orange-800 border-orange-200', vi: 'Suy giảm', en: 'Degraded' },
 };
 
+function dimTone(dim?: VerificationDimension): string {
+  if (dim === 'VERIFIED' || dim === 'CONNECTED') return 'text-[#0D6B4F] bg-[#E5F8F2] border-[#A7F3D0]';
+  if (dim === 'FAILED' || dim === 'DENIED' || dim === 'DISCONNECTED') return 'text-rose-700 bg-rose-50 border-rose-200';
+  if (dim === 'VERIFICATION_REQUIRED') return 'text-amber-800 bg-amber-50 border-amber-200';
+  return 'text-[#4B5563] bg-white border-[#E2E0D8]';
+}
+
+function dimLabel(dim: VerificationDimension | undefined, lang: 'vi' | 'en'): string {
+  const map: Record<VerificationDimension, { vi: string; en: string }> = {
+    VERIFIED: { vi: 'Đạt', en: 'Verified' },
+    CONNECTED: { vi: 'Kết nối', en: 'Connected' },
+    DISCONNECTED: { vi: 'Ngắt', en: 'Disconnected' },
+    DENIED: { vi: 'Từ chối', en: 'Denied' },
+    FAILED: { vi: 'Lỗi', en: 'Failed' },
+    VERIFICATION_REQUIRED: { vi: 'Chờ KT', en: 'Verify' },
+    NOT_CHECKED: { vi: 'Chưa KT', en: 'Unchecked' },
+    NOT_APPLICABLE: { vi: 'N/A', en: 'N/A' },
+    DISABLED: { vi: 'Tắt', en: 'Disabled' },
+  };
+  return dim ? map[dim][lang === 'en' ? 'en' : 'vi'] : '—';
+}
+
 export function ProductionReadinessCenter() {
   const { lang, tr } = useLanguage();
   const [payload, setPayload] = useState<ReadinessApiPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [openWizardId, setOpenWizardId] = useState<string>('supabase_migrations');
+  const [openWizardId, setOpenWizardId] = useState<string>('vercel_env');
 
   const runProbe = useCallback(async () => {
     setLoading(true);
@@ -90,6 +113,29 @@ export function ProductionReadinessCenter() {
     ownerSignedOffCommercial: false,
   });
 
+  function getWizardStepStatus(item: (typeof OWNER_CONFIG_WIZARD_ITEMS)[number]): {
+    cls: string;
+    label: string;
+  } {
+    if (!payload) {
+      return { cls: 'bg-[#F3F2ED] text-[#4B5563] border-[#E2E0D8]', label: tr('Chưa kiểm tra', 'Unchecked') };
+    }
+    if (item.id === 'super_admin_activation') {
+      return payload.hasActiveSuperAdmin
+        ? { cls: 'bg-[#E5F8F2] text-[#0D6B4F] border-[#A7F3D0]', label: tr('Đã xác minh', 'Verified') }
+        : { cls: 'bg-amber-50 text-amber-800 border-amber-200', label: tr('Chưa kích hoạt', 'Pending') };
+    }
+    if (item.id === 'live_uat' || item.id === 'owner_release_approval' || item.id === 'supabase_smtp' || item.id === 'transactional_email_verify') {
+      return { cls: 'bg-amber-50 text-amber-800 border-amber-200', label: tr('Cần bằng chứng thực', 'Evidence needed') };
+    }
+    const svc = item.linkedServiceId ? byId(item.linkedServiceId) : undefined;
+    if (!svc) {
+      return { cls: 'bg-[#F3F2ED] text-[#4B5563] border-[#E2E0D8]', label: tr('Cần xác minh', 'Verify') };
+    }
+    const badge = STATUS_BADGE_MAP[svc.status];
+    return { cls: badge.cls, label: lang === 'en' ? badge.en : badge.vi };
+  }
+
   return (
     <div className="space-y-6" data-testid="production-readiness-center-360">
       {/* Header & GO/NO-GO Summary */}
@@ -97,12 +143,12 @@ export function ProductionReadinessCenter() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-lg sm:text-xl font-bold text-[#123D35]">
-              {tr('Trung tâm Sẵn sàng Sản xuất (15 dịch vụ)', 'Production Readiness Center (15 Services)')}
+              {tr('Trung tâm Sẵn sàng Sản xuất V2 (15 dịch vụ)', 'Production Readiness Center V2 (15 Services)')}
             </h2>
             <p className="text-xs sm:text-sm text-[#4B5563] mt-1">
               {tr(
-                'Báo cáo thực tế từ server, không hiển thị khóa bí mật và không mô phỏng kết nối thành công.',
-                'Real server-side status with zero secret exposure and zero simulated connections.'
+                'Phân biệt rõ "Đã cấu hình" và "Đã xác minh hoạt động" qua 4 chiều (Cấu hình, Kết nối, Phân quyền, Chức năng). Không lộ khóa bí mật.',
+                'Distinguishes "Configured" from "Verified Working" across 4 dimensions (Config, Connectivity, Permissions, Functional). Zero secrets exposed.'
               )}
             </p>
           </div>
@@ -163,6 +209,7 @@ export function ProductionReadinessCenter() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {payload.services.map((svc) => {
               const badge = STATUS_BADGE_MAP[svc.status];
+              const failureText = lang === 'en' ? svc.failureReasonEn : svc.failureReasonVi;
               return (
                 <div
                   key={svc.id}
@@ -177,11 +224,33 @@ export function ProductionReadinessCenter() {
                       {lang === 'en' ? badge.en : badge.vi}
                     </span>
                   </div>
+
+                  {/* 4 Explicit V2 Verification Dimensions */}
+                  <div className="grid grid-cols-2 gap-1 text-[10px]">
+                    <div className={`rounded border px-1.5 py-0.5 ${svc.configPresent ? 'text-[#0D6B4F] bg-[#E5F8F2] border-[#A7F3D0]' : 'text-[#4B5563] bg-white border-[#E2E0D8]'}`}>
+                      {tr('Cấu hình:', 'Config:')} {svc.configPresent ? tr('Có', 'Yes') : tr('Thiếu', 'No')}
+                    </div>
+                    <div className={`rounded border px-1.5 py-0.5 ${dimTone(svc.connectivity)}`}>
+                      {tr('Kết nối:', 'Connect:')} {dimLabel(svc.connectivity, lang === 'en' ? 'en' : 'vi')}
+                    </div>
+                    <div className={`rounded border px-1.5 py-0.5 ${dimTone(svc.permissions)}`}>
+                      {tr('Quyền:', 'Perms:')} {dimLabel(svc.permissions, lang === 'en' ? 'en' : 'vi')}
+                    </div>
+                    <div className={`rounded border px-1.5 py-0.5 ${dimTone(svc.functional)}`}>
+                      {tr('Chức năng:', 'Func:')} {dimLabel(svc.functional, lang === 'en' ? 'en' : 'vi')}
+                    </div>
+                  </div>
+
                   <p className="text-[11px] text-[#374151] leading-relaxed">
                     {lang === 'en' ? svc.detailEn : svc.detailVi}
                   </p>
+                  {failureText && (
+                    <p className="text-[11px] text-rose-700 bg-rose-50/70 border border-rose-200 rounded px-2 py-1 leading-snug">
+                      {tr('Lý do:', 'Reason:')} {failureText}
+                    </p>
+                  )}
                   <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                    <strong className="text-[#123D35]">{tr('Hướng dẫn:', 'Guide:')}</strong>{' '}
+                    <strong className="text-[#123D35]">{tr('Khắc phục:', 'Fix:')}</strong>{' '}
                     {lang === 'en' ? svc.instructionsEn : svc.instructionsVi}
                   </p>
                   {svc.requiredEnvVars.length > 0 && (
@@ -189,8 +258,19 @@ export function ProductionReadinessCenter() {
                       Env: {svc.requiredEnvVars.join(', ')}
                     </div>
                   )}
-                  <div className="text-[10px] font-mono text-[#6B7280]">
-                    {tr('Kiểm tra lúc:', 'Checked:')} {svc.checkedAt.slice(0, 19).replace('T', ' ')} UTC
+                  <div className="flex items-center justify-between gap-2 pt-1 text-[10px] text-[#6B7280]">
+                    <span className="font-mono">{svc.checkedAt.slice(0, 19).replace('T', ' ')} UTC</span>
+                    {svc.configPageUrl && (
+                      <a
+                        href={svc.configPageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#167F5E] hover:underline shrink-0"
+                      >
+                        {svc.configPageLabel || tr('Cấu hình', 'Console')}
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    )}
                   </div>
                 </div>
               );
@@ -235,23 +315,35 @@ export function ProductionReadinessCenter() {
         </div>
       </section>
 
-      {/* Owner Configuration Wizard (no secret inputs!) */}
-      <section className="rounded-2xl border border-[#E2E0D8] bg-white p-5 sm:p-6 space-y-4">
-        <div>
-          <h2 className="font-display text-lg font-bold text-[#123D35]">
-            {tr('Hướng dẫn cấu hình cho Chủ dự án (Owner Configuration Wizard)', 'Owner Configuration Wizard')}
-          </h2>
-          <p className="text-xs text-[#4B5563] mt-0.5">
-            {tr(
-              'Không nhập mật khẩu hay API key tại đây. Mọi khóa bí mật chỉ được thiết lập trực tiếp trên Vercel / Supabase Dashboard.',
-              'Never enter passwords or API keys here. Configure all secrets directly inside Vercel or Supabase Dashboards.'
-            )}
-          </p>
+      {/* 12-Step Sequential Owner Activation Wizard (zero secret inputs!) */}
+      <section className="rounded-2xl border border-[#E2E0D8] bg-white p-5 sm:p-6 space-y-4" data-testid="owner-activation-wizard-12">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-bold text-[#123D35]">
+              {tr('Trình hướng dẫn kích hoạt 12 bước (Owner Activation Wizard)', '12-Step Owner Activation Wizard')}
+            </h2>
+            <p className="text-xs text-[#4B5563] mt-0.5">
+              {tr(
+                'Quy trình tuần tự từ biến Vercel tới phê duyệt cuối. Không nhập mật khẩu/API key tại đây và không tự đánh dấu hoàn tất khi thiếu bằng chứng.',
+                'Sequential workflow from Vercel env vars to final release approval. Never enter secrets here; steps stay pending until verified by live evidence.'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void runProbe()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E0D8] bg-[#F7F6F2] px-3 py-1.5 text-xs font-semibold text-[#123D35] hover:bg-[#EFECE3] disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            {tr('Kiểm tra lại trạng thái', 'Recheck live status')}
+          </button>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {OWNER_CONFIG_WIZARD_ITEMS.map((item) => {
             const expanded = openWizardId === item.id;
+            const status = getWizardStepStatus(item);
             return (
               <div key={item.id} className="rounded-xl border border-[#E2E0D8] overflow-hidden">
                 <button
@@ -263,41 +355,61 @@ export function ProductionReadinessCenter() {
                     <span className="rounded bg-[#123D35] px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
                       {item.priority}
                     </span>
-                    <span className="text-sm font-semibold text-[#123D35] truncate">
+                    <span className="text-xs sm:text-sm font-semibold text-[#123D35] truncate">
                       {lang === 'en' ? item.titleEn : item.titleVi}
                     </span>
                   </div>
-                  {expanded ? (
-                    <ChevronUp className="h-4 w-4 text-[#4B5563] shrink-0" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 text-[#4B5563] shrink-0" />
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${status.cls}`}>
+                      {status.label}
+                    </span>
+                    {expanded ? (
+                      <ChevronUp className="h-4 w-4 text-[#4B5563]" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-[#4B5563]" />
+                    )}
+                  </div>
                 </button>
                 {expanded && (
                   <div className="p-4 space-y-3 text-xs text-[#374151] bg-white">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <strong className="text-[#123D35]">{tr('Yêu cầu:', 'Prerequisite:')}</strong>{' '}
+                        <strong className="text-[#123D35]">{tr('Điều kiện tiên quyết:', 'Prerequisite:')}</strong>{' '}
                         {lang === 'en' ? item.requirementsEn : item.requirementsVi}
                       </div>
-                      <a
-                        href={item.dashboardUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[#167F5E] hover:underline"
-                      >
-                        {tr('Mở bảng điều khiển', 'Open Console')}
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                    <div>
-                      <div className="font-semibold text-[#123D35] mb-1">
-                        {tr('Biến môi trường liên quan:', 'Environment variable names:')}
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => void runProbe()}
+                          disabled={loading}
+                          className="inline-flex items-center gap-1 font-semibold text-[#123D35] hover:underline cursor-pointer"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+                          {tr('Kiểm tra bước này', 'Recheck step')}
+                        </button>
+                        {item.dashboardUrl.startsWith('http') && (
+                          <a
+                            href={item.dashboardUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-[#167F5E] hover:underline"
+                          >
+                            {tr('Mở bảng điều khiển', 'Open Console')}
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
                       </div>
-                      <div className="font-mono text-[11px] bg-[#F7F6F2] border border-[#E2E0D8] rounded-lg px-3 py-2 break-words">
-                        {item.envVars.join(', ')}
-                      </div>
                     </div>
+                    {item.envVars.length > 0 && (
+                      <div>
+                        <div className="font-semibold text-[#123D35] mb-1">
+                          {tr('Biến môi trường liên quan:', 'Environment variable names:')}
+                        </div>
+                        <div className="font-mono text-[11px] bg-[#F7F6F2] border border-[#E2E0D8] rounded-lg px-3 py-2 break-words">
+                          {item.envVars.join(', ')}
+                        </div>
+                      </div>
+                    )}
                     <div>
                       <div className="font-semibold text-[#123D35] mb-1">{tr('Các bước thực hiện:', 'Steps:')}</div>
                       <ol className="list-decimal pl-5 space-y-1">

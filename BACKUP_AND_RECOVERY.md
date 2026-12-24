@@ -6,11 +6,11 @@
 
 ## 2. Database Backup & Additive Migration Policy
 - **Primary Store**: Supabase PostgreSQL (`nestra.asia` OFFICIAL project only; `/demo` has zero database).
-- **Migrations `001`–`020`**: Strictly additive and idempotent (`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE`). Never run `DROP TABLE` or truncate production tables during deployment.
+- **Migrations `001`–`021`**: Strictly additive and idempotent (`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE`). Never run `DROP TABLE` or truncate production tables during deployment.
 - **Before Applying Any New Migration**:
   1. Take or confirm a fresh Supabase backup snapshot.
   2. Test the SQL file against a non-production staging project.
-  3. Execute sequentially in Supabase SQL Editor and verify table existence via `/api/admin/readiness`.
+  3. Execute sequentially in Supabase SQL Editor and verify via `nestra_verify_migration_state()` and `/api/admin/readiness`.
 
 ## 3. Restore Drill Checklist (Quarterly)
 1. Spin up a temporary staging Supabase project.

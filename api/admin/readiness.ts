@@ -1,8 +1,9 @@
 /**
  * GET /api/admin/readiness
- * Non-secret 15-service Production Readiness probe for NESTRA OFFICIAL.
- * - ZERO secret values returned
- * - ZERO simulated connections (only reports CONNECTED when verified live or explicitly present)
+ * Non-secret 15-service Production Readiness Center V2 probe for NESTRA OFFICIAL.
+ * - Explicitly separates configuration presence, actual connectivity, permission verification, and functional verification.
+ * - Never exposes secret values or simulates successful connections.
+ * - Requires active approved admin/super_admin Bearer session before running live outbound DB/Auth/Storage/RPC probes.
  * - In DEMO mode, strictly isolates and reports external production services as disabled/not configured.
  */
 
@@ -13,11 +14,30 @@ export type ReadinessServiceStatus =
   | 'VERIFICATION_REQUIRED'
   | 'DEGRADED';
 
+export type VerificationDimension =
+  | 'VERIFIED'
+  | 'CONNECTED'
+  | 'DISCONNECTED'
+  | 'DENIED'
+  | 'FAILED'
+  | 'VERIFICATION_REQUIRED'
+  | 'NOT_CHECKED'
+  | 'NOT_APPLICABLE'
+  | 'DISABLED';
+
 export interface ReadinessServiceItem {
   id: string;
   labelVi: string;
   labelEn: string;
   status: ReadinessServiceStatus;
+  configPresent: boolean;
+  connectivity: VerificationDimension;
+  permissions: VerificationDimension;
+  functional: VerificationDimension;
+  failureReasonVi: string | null;
+  failureReasonEn: string | null;
+  configPageUrl: string;
+  configPageLabel: string;
   checkedAt: string;
   detailVi: string;
   detailEn: string;
@@ -38,6 +58,13 @@ interface ApiRes {
 }
 
 const BUILD_VERSION = '3.1.0-beta.1';
+const EXPECTED_PUBLIC_BUCKETS = [
+  'listing-images',
+  'property-images',
+  'provider-images',
+  'product-images',
+  'avatars',
+];
 
 function readEnv(key: string): string {
   return (process.env[key] || '').trim();
@@ -78,19 +105,21 @@ async function verifyActiveAdminBearer(
   publishableKey: string,
   secretKey: string,
   authHeader: string
-): Promise<boolean> {
-  if (!authHeader.toLowerCase().startsWith('bearer ') || !baseUrl || !secretKey) return false;
+): Promise<{ authorized: boolean; isSuperAdmin: boolean }> {
+  if (!authHeader.toLowerCase().startsWith('bearer ') || !baseUrl || !secretKey) {
+    return { authorized: false, isSuperAdmin: false };
+  }
   const token = authHeader.slice(7).trim();
-  if (!token) return false;
+  if (!token) return { authorized: false, isSuperAdmin: false };
   try {
     const userRes = await fetch(`${baseUrl}/auth/v1/user`, {
       method: 'GET',
       headers: { apikey: publishableKey || secretKey, Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(4000),
     });
-    if (!userRes.ok) return false;
+    if (!userRes.ok) return { authorized: false, isSuperAdmin: false };
     const user = (await userRes.json().catch(() => ({}))) as { id?: string };
-    if (!user.id) return false;
+    if (!user.id) return { authorized: false, isSuperAdmin: false };
     const profRes = await fetch(
       `${baseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=platform_role,role_approved,account_status&limit=1`,
       {
@@ -99,21 +128,22 @@ async function verifyActiveAdminBearer(
         signal: AbortSignal.timeout(4000),
       }
     );
-    if (!profRes.ok) return false;
+    if (!profRes.ok) return { authorized: false, isSuperAdmin: false };
     const rows = (await profRes.json().catch(() => [])) as Array<{
       platform_role?: string;
       role_approved?: boolean;
       account_status?: string;
     }>;
     const p = rows[0];
-    return Boolean(
+    const authorized = Boolean(
       p &&
         p.account_status !== 'SUSPENDED' &&
         p.role_approved === true &&
         (p.platform_role === 'admin' || p.platform_role === 'super_admin')
     );
+    return { authorized, isSuperAdmin: authorized && p?.platform_role === 'super_admin' };
   } catch {
-    return false;
+    return { authorized: false, isSuperAdmin: false };
   }
 }
 
@@ -132,7 +162,7 @@ async function probeSupabaseRest(
   baseUrl: string,
   secretKey: string,
   path: string
-): Promise<'OK' | 'MISSING_TABLE' | 'DENIED' | 'FAILED'> {
+): Promise<{ state: 'OK' | 'MISSING_TABLE' | 'DENIED' | 'FAILED'; status?: number; json?: unknown }> {
   try {
     const res = await fetch(`${baseUrl}${path}`, {
       method: 'GET',
@@ -143,12 +173,53 @@ async function probeSupabaseRest(
       },
       signal: AbortSignal.timeout(4500),
     });
-    if (res.ok) return 'OK';
-    if (res.status === 404) return 'MISSING_TABLE';
-    if (res.status === 401 || res.status === 403) return 'DENIED';
-    return 'FAILED';
+    if (res.ok) {
+      const json = await res.json().catch(() => undefined);
+      return { state: 'OK', status: res.status, json };
+    }
+    if (res.status === 404) return { state: 'MISSING_TABLE', status: res.status };
+    if (res.status === 401 || res.status === 403) return { state: 'DENIED', status: res.status };
+    return { state: 'FAILED', status: res.status };
   } catch {
-    return 'FAILED';
+    return { state: 'FAILED' };
+  }
+}
+
+async function probeMigrationRpc(
+  baseUrl: string,
+  secretKey: string
+): Promise<{
+  ok: boolean;
+  missingTables: string[];
+  unprotectedRlsTables: string[];
+  missingFunctions: string[];
+  rolesCount: number;
+  hasActiveSuperAdmin: boolean;
+} | null> {
+  try {
+    const res = await fetch(`${baseUrl}/rest/v1/rpc/nestra_verify_migration_state`, {
+      method: 'POST',
+      headers: {
+        apikey: secretKey,
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data) return null;
+    return {
+      ok: true,
+      missingTables: Array.isArray(data.missingTables) ? (data.missingTables as string[]) : [],
+      unprotectedRlsTables: Array.isArray(data.unprotectedRlsTables) ? (data.unprotectedRlsTables as string[]) : [],
+      missingFunctions: Array.isArray(data.missingFunctions) ? (data.missingFunctions as string[]) : [],
+      rolesCount: typeof data.rolesCount === 'number' ? data.rolesCount : 0,
+      hasActiveSuperAdmin: data.hasActiveSuperAdmin === true,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -193,16 +264,23 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   const paymentMode = (readEnv('PAYMENT_MODE') || 'DISABLED').toUpperCase();
   const webhookVerifiedAt = readEnv('PAYOS_WEBHOOK_VERIFIED_AT');
   const appUrl = readEnv('APP_URL') || readEnv('APP_BASE_URL') || '';
+  const sentryDsn = readEnv('SENTRY_DSN');
 
   const validSupabaseUrl = isValidSupabaseOrigin(supabaseUrl);
   const authHeader = readHeader(req.headers, 'authorization');
-  const hasLiveCreds = !isDemo && profile === 'OFFICIAL' && validSupabaseUrl && Boolean(secretKey);
-  const callerAuthorizedForLiveProbe = hasLiveCreds
+  const hasDbCreds = !isDemo && profile === 'OFFICIAL' && validSupabaseUrl && Boolean(secretKey);
+  const adminCheck = hasDbCreds
     ? await verifyActiveAdminBearer(supabaseUrl, publishableKey, secretKey, authHeader)
-    : false;
+    : { authorized: false, isSuperAdmin: false };
+  const callerAuthorizedForLiveProbe = adminCheck.authorized;
 
-  const canProbeDb = hasLiveCreds && callerAuthorizedForLiveProbe;
-  const canProbeAuth = !isDemo && profile === 'OFFICIAL' && validSupabaseUrl && Boolean(publishableKey || secretKey) && (!secretKey || callerAuthorizedForLiveProbe);
+  const canProbeDb = hasDbCreds && callerAuthorizedForLiveProbe;
+  const canProbeAuth =
+    !isDemo &&
+    profile === 'OFFICIAL' &&
+    validSupabaseUrl &&
+    Boolean(publishableKey || secretKey) &&
+    (!secretKey || callerAuthorizedForLiveProbe);
 
   let dbStatus: ReadinessServiceStatus = isDemo
     ? 'NOT_CONFIGURED'
@@ -211,8 +289,22 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     : !callerAuthorizedForLiveProbe
     ? 'VERIFICATION_REQUIRED'
     : 'DISCONNECTED';
+  let dbConnectivity: VerificationDimension = isDemo ? 'DISABLED' : 'NOT_CHECKED';
+  let dbPermissions: VerificationDimension = isDemo ? 'NOT_APPLICABLE' : callerAuthorizedForLiveProbe ? 'VERIFICATION_REQUIRED' : 'NOT_CHECKED';
+  let dbFailureVi: string | null = null;
+  let dbFailureEn: string | null = null;
+
   let migrationStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : 'VERIFICATION_REQUIRED';
+  let migrationFunctional: VerificationDimension = isDemo ? 'DISABLED' : 'NOT_CHECKED';
+  let migrationFailureVi: string | null = null;
+  let migrationFailureEn: string | null = null;
+  let hasActiveSuperAdmin = false;
+
   let rlsStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : 'VERIFICATION_REQUIRED';
+  let rlsPerm: VerificationDimension = isDemo ? 'NOT_APPLICABLE' : 'VERIFICATION_REQUIRED';
+  let rlsFailureVi: string | null = null;
+  let rlsFailureEn: string | null = null;
+
   let authStatus: ReadinessServiceStatus = isDemo
     ? 'NOT_CONFIGURED'
     : !validSupabaseUrl || (!publishableKey && !secretKey)
@@ -220,52 +312,146 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     : secretKey && !callerAuthorizedForLiveProbe
     ? 'VERIFICATION_REQUIRED'
     : 'DISCONNECTED';
+  let authConnectivity: VerificationDimension = isDemo ? 'DISABLED' : 'NOT_CHECKED';
+  let authFailureVi: string | null = null;
+  let authFailureEn: string | null = null;
+
   let storageStatus: ReadinessServiceStatus = isDemo ? 'NOT_CONFIGURED' : 'VERIFICATION_REQUIRED';
+  let storageConnectivity: VerificationDimension = isDemo ? 'DISABLED' : 'NOT_CHECKED';
+  let storageFunctional: VerificationDimension = isDemo ? 'DISABLED' : 'NOT_CHECKED';
+  let storageFailureVi: string | null = null;
+  let storageFailureEn: string | null = null;
 
   const missingMigrations: string[] = [];
 
   if (canProbeAuth) {
     const authProbe = await probeSupabaseAuthHealth(supabaseUrl, publishableKey || secretKey);
-    authStatus = authProbe === 'OK' ? 'CONNECTED' : 'DISCONNECTED';
+    if (authProbe === 'OK') {
+      authStatus = 'CONNECTED';
+      authConnectivity = 'CONNECTED';
+    } else {
+      authStatus = 'DISCONNECTED';
+      authConnectivity = 'DISCONNECTED';
+      authFailureVi = 'Endpoint /auth/v1/health không phản hồi OK.';
+      authFailureEn = '/auth/v1/health did not respond OK.';
+    }
+  } else if (!isDemo && validSupabaseUrl && !callerAuthorizedForLiveProbe && secretKey) {
+    authFailureVi = 'Cần phiên đăng nhập admin đã duyệt để kích hoạt kiểm tra trực tiếp.';
+    authFailureEn = 'Approved admin session required for live outbound probe.';
   }
 
   if (canProbeDb) {
-    const [profilesProbe, roleAppsProbe, paymentProbe, opsProbe] = await Promise.all([
+    const [profilesProbe, roleAppsProbe, paymentProbe, opsProbe, migRpc] = await Promise.all([
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/profiles?select=id&limit=1'),
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/role_applications?select=id&limit=1'),
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/payment_orders?select=id&limit=1'),
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/email_delivery_logs?select=id&limit=1'),
+      probeMigrationRpc(supabaseUrl, secretKey),
     ]);
 
-    if (profilesProbe === 'OK') {
+    if (profilesProbe.state === 'OK') {
       dbStatus = 'CONNECTED';
-      rlsStatus = 'VERIFICATION_REQUIRED';
-    } else if (profilesProbe === 'DENIED') {
+      dbConnectivity = 'CONNECTED';
+      dbPermissions = 'VERIFIED';
+    } else if (profilesProbe.state === 'DENIED') {
       dbStatus = 'DEGRADED';
-      rlsStatus = 'VERIFICATION_REQUIRED';
+      dbConnectivity = 'CONNECTED';
+      dbPermissions = 'DENIED';
+      dbFailureVi = 'SUPABASE_SECRET_KEY bị từ chối quyền truy cập bảng profiles (401/403).';
+      dbFailureEn = 'SUPABASE_SECRET_KEY denied access to profiles (401/403).';
     } else {
-      dbStatus = profilesProbe === 'MISSING_TABLE' ? 'DEGRADED' : 'DISCONNECTED';
+      dbStatus = profilesProbe.state === 'MISSING_TABLE' ? 'DEGRADED' : 'DISCONNECTED';
+      dbConnectivity = profilesProbe.state === 'MISSING_TABLE' ? 'CONNECTED' : 'DISCONNECTED';
+      dbFailureVi = profilesProbe.state === 'MISSING_TABLE'
+        ? 'Không tìm thấy bảng public.profiles (chưa chạy SQL 001).'
+        : 'Không thể kết nối REST API của Supabase.';
+      dbFailureEn = profilesProbe.state === 'MISSING_TABLE'
+        ? 'public.profiles table missing (run SQL 001).'
+        : 'Unable to reach Supabase REST API.';
     }
 
-    if (profilesProbe === 'MISSING_TABLE') missingMigrations.push('001');
-    if (paymentProbe === 'MISSING_TABLE') missingMigrations.push('010');
-    if (roleAppsProbe === 'MISSING_TABLE') missingMigrations.push('018');
-    if (opsProbe === 'MISSING_TABLE') missingMigrations.push('020');
+    if (profilesProbe.state === 'MISSING_TABLE') missingMigrations.push('001');
+    if (paymentProbe.state === 'MISSING_TABLE') missingMigrations.push('010');
+    if (roleAppsProbe.state === 'MISSING_TABLE') missingMigrations.push('018');
+    if (opsProbe.state === 'MISSING_TABLE') missingMigrations.push('020');
 
-    migrationStatus =
-      profilesProbe === 'OK' && roleAppsProbe === 'OK' && paymentProbe === 'OK' && opsProbe === 'OK'
-        ? 'CONNECTED'
-        : missingMigrations.length > 0
-        ? 'DEGRADED'
-        : 'VERIFICATION_REQUIRED';
+    if (migRpc) {
+      hasActiveSuperAdmin = migRpc.hasActiveSuperAdmin;
+      const allClean =
+        migRpc.missingTables.length === 0 &&
+        migRpc.missingFunctions.length === 0 &&
+        migRpc.unprotectedRlsTables.length === 0 &&
+        migRpc.rolesCount >= 20;
+
+      migrationStatus = allClean ? 'CONNECTED' : 'DEGRADED';
+      migrationFunctional = allClean ? 'VERIFIED' : 'FAILED';
+      if (!allClean) {
+        const parts: string[] = [];
+        if (migRpc.missingTables.length > 0) parts.push(`thiếu bảng: ${migRpc.missingTables.join(', ')}`);
+        if (migRpc.missingFunctions.length > 0) parts.push(`thiếu RPC: ${migRpc.missingFunctions.join(', ')}`);
+        if (migRpc.rolesCount < 20) parts.push(`roles=${migRpc.rolesCount}/20`);
+        migrationFailureVi = parts.join(' · ');
+        migrationFailureEn = `Tables/RPCs/roles incomplete (missingTables=${migRpc.missingTables.length}, missingFns=${migRpc.missingFunctions.length}, roles=${migRpc.rolesCount}).`;
+      }
+
+      if (migRpc.unprotectedRlsTables.length > 0) {
+        rlsStatus = 'DEGRADED';
+        rlsPerm = 'DENIED';
+        rlsFailureVi = `Chưa bật RLS trên: ${migRpc.unprotectedRlsTables.join(', ')}.`;
+        rlsFailureEn = `RLS disabled on: ${migRpc.unprotectedRlsTables.join(', ')}.`;
+      } else {
+        rlsStatus = 'CONNECTED';
+        rlsPerm = 'VERIFIED';
+      }
+    } else {
+      migrationStatus = missingMigrations.length > 0 ? 'DEGRADED' : 'VERIFICATION_REQUIRED';
+      migrationFunctional = missingMigrations.length > 0 ? 'FAILED' : 'VERIFICATION_REQUIRED';
+      migrationFailureVi =
+        missingMigrations.length > 0
+          ? `Thiếu nhóm bảng: ${missingMigrations.join(', ')}.`
+          : 'Chưa chạy SQL 021 (nestra_verify_migration_state chưa tồn tại).';
+      migrationFailureEn =
+        missingMigrations.length > 0
+          ? `Missing table groups: ${missingMigrations.join(', ')}.`
+          : 'SQL 021 not applied yet (nestra_verify_migration_state missing).';
+    }
 
     const storageProbe = await probeSupabaseRest(supabaseUrl, secretKey, '/storage/v1/bucket');
-    storageStatus =
-      storageProbe === 'OK'
-        ? 'CONNECTED'
-        : storageProbe === 'FAILED'
-        ? 'DISCONNECTED'
-        : 'VERIFICATION_REQUIRED';
+    if (storageProbe.state === 'OK' && Array.isArray(storageProbe.json)) {
+      storageConnectivity = 'CONNECTED';
+      const buckets = storageProbe.json as Array<{ id?: string; public?: boolean }>;
+      const bucketMap = new Map(buckets.map((b) => [b.id || '', b]));
+      const missingPublic = EXPECTED_PUBLIC_BUCKETS.filter((id) => !bucketMap.has(id));
+      const priv = bucketMap.get('private-documents');
+      const privExposed = priv?.public === true;
+
+      if (missingPublic.length === 0 && priv && !privExposed) {
+        storageStatus = 'CONNECTED';
+        storageFunctional = 'VERIFIED';
+      } else {
+        storageStatus = 'DEGRADED';
+        storageFunctional = 'FAILED';
+        storageFailureVi = privExposed
+          ? 'CẢNH BÁO: bucket private-documents đang để public=true!'
+          : `Thiếu bucket: ${[...missingPublic, ...(!priv ? ['private-documents'] : [])].join(', ')}.`;
+        storageFailureEn = privExposed
+          ? 'CRITICAL: private-documents bucket is exposed as public=true!'
+          : `Missing buckets: ${[...missingPublic, ...(!priv ? ['private-documents'] : [])].join(', ')}.`;
+      }
+    } else if (storageProbe.state === 'DENIED') {
+      storageStatus = 'DEGRADED';
+      storageConnectivity = 'CONNECTED';
+      storageFailureVi = 'Bị từ chối quyền liệt kê Storage buckets.';
+      storageFailureEn = 'Denied permission to list Storage buckets.';
+    } else {
+      storageStatus = 'DISCONNECTED';
+      storageConnectivity = 'DISCONNECTED';
+      storageFailureVi = 'Storage API không phản hồi.';
+      storageFailureEn = 'Storage API unreachable.';
+    }
+  } else if (!isDemo && validSupabaseUrl && secretKey && !callerAuthorizedForLiveProbe) {
+    dbFailureVi = 'Cần phiên đăng nhập admin đã duyệt để kiểm tra trực tiếp.';
+    dbFailureEn = 'Approved admin session required for live DB probe.';
   }
 
   const hasPayosKeys = Boolean(payosClientId && payosApiKey && payosChecksum);
@@ -281,19 +467,19 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     ? 'NOT_CONFIGURED'
     : !hasPayosKeys
     ? 'NOT_CONFIGURED'
-    : webhookVerifiedAt
-    ? 'VERIFICATION_REQUIRED'
     : 'VERIFICATION_REQUIRED';
 
+  const emailConfigOk = Boolean(resendApiKey && resendFrom);
   const emailStatus: ReadinessServiceStatus = isDemo
     ? 'NOT_CONFIGURED'
-    : resendApiKey && resendFrom
+    : emailConfigOk
     ? 'VERIFICATION_REQUIRED'
     : 'NOT_CONFIGURED';
 
+  const oauthConfigOk = Boolean(googleClientId);
   const oauthStatus: ReadinessServiceStatus = isDemo
     ? 'NOT_CONFIGURED'
-    : googleClientId
+    : oauthConfigOk
     ? 'VERIFICATION_REQUIRED'
     : 'NOT_CONFIGURED';
 
@@ -306,41 +492,53 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Kết nối cơ sở dữ liệu (Supabase PostgreSQL)',
       labelEn: 'Database Connectivity (Supabase PostgreSQL)',
       status: dbStatus,
+      configPresent: validSupabaseUrl && Boolean(secretKey),
+      connectivity: dbConnectivity,
+      permissions: dbPermissions,
+      functional: dbStatus === 'CONNECTED' ? 'VERIFIED' : isDemo ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      failureReasonVi: dbFailureVi,
+      failureReasonEn: dbFailureEn,
+      configPageUrl: 'https://supabase.com/dashboard',
+      configPageLabel: 'Supabase Dashboard',
       checkedAt,
       detailVi: isDemo
         ? 'Tắt có chủ đích trong chế độ DEMO_LOCAL.'
         : dbStatus === 'CONNECTED'
         ? 'Đã xác minh kết nối REST trực tiếp tới bảng profiles.'
-        : 'Chưa kết nối hoặc thiếu SUPABASE_SECRET_KEY / VITE_SUPABASE_URL.',
+        : 'Chưa xác minh kết nối DB thật hoặc thiếu biến môi trường.',
       detailEn: isDemo
         ? 'Intentionally disabled in DEMO_LOCAL mode.'
         : dbStatus === 'CONNECTED'
         ? 'Verified live REST reachability to profiles table.'
-        : 'Disconnected or missing SUPABASE_SECRET_KEY / VITE_SUPABASE_URL.',
-      instructionsVi: 'Thiết lập VITE_SUPABASE_URL và SUPABASE_SECRET_KEY trên Vercel Environment Variables.',
-      instructionsEn: 'Configure VITE_SUPABASE_URL and SUPABASE_SECRET_KEY in Vercel Environment Variables.',
+        : 'Live DB connection unverified or env vars missing.',
+      instructionsVi: 'Thiết lập VITE_SUPABASE_URL và SUPABASE_SECRET_KEY trên Vercel Environment Variables (không dùng tiền tố VITE_ cho secret key).',
+      instructionsEn: 'Configure VITE_SUPABASE_URL and server-only SUPABASE_SECRET_KEY in Vercel Environment Variables.',
       requiredEnvVars: ['VITE_SUPABASE_URL', 'SUPABASE_SECRET_KEY'],
     },
     {
       id: 'database_migrations',
-      labelVi: 'Trạng thái Migrations (001–020)',
-      labelEn: 'Database Migration Status (001–020)',
+      labelVi: 'Trạng thái Migrations (001–021)',
+      labelEn: 'Database Migration Status (001–021)',
       status: migrationStatus,
+      configPresent: validSupabaseUrl && Boolean(secretKey),
+      connectivity: dbConnectivity,
+      permissions: dbPermissions,
+      functional: migrationFunctional,
+      failureReasonVi: migrationFailureVi,
+      failureReasonEn: migrationFailureEn,
+      configPageUrl: 'https://supabase.com/dashboard/project/_/sql/new',
+      configPageLabel: 'Supabase SQL Editor',
       checkedAt,
       detailVi:
-        missingMigrations.length > 0
-          ? `Thiếu nhóm bảng migration: ${missingMigrations.join(', ')}.`
-          : migrationStatus === 'CONNECTED'
-          ? 'Đã xác minh sự hiện diện của các bảng cốt lõi 001, 010, 018, 020.'
-          : 'Cần xác minh SQL 001–020 trong Supabase SQL Editor.',
+        migrationStatus === 'CONNECTED'
+          ? `Đã xác minh đủ bảng, RPC và >=20 vai trò${hasActiveSuperAdmin ? ' (đã có Super Admin hoạt động).' : ' (chưa kích hoạt Super Admin!).'}`
+          : 'Cần chạy nối tiếp SQL 001 -> 021 trong Supabase SQL Editor (chỉ bổ sung, không reset dữ liệu).',
       detailEn:
-        missingMigrations.length > 0
-          ? `Missing table groups from migrations: ${missingMigrations.join(', ')}.`
-          : migrationStatus === 'CONNECTED'
-          ? 'Core tables from 001, 010, 018, 020 detected.'
-          : 'Verify SQL migrations 001–020 in Supabase SQL Editor.',
-      instructionsVi: 'Chạy lần lượt các tệp supabase/migrations/001 -> 020 (chỉ bổ sung, không reset dữ liệu).',
-      instructionsEn: 'Execute supabase/migrations/001 -> 020 sequentially (additive only, never reset DB).',
+        migrationStatus === 'CONNECTED'
+          ? `All required tables, RPCs, and >=20 roles verified${hasActiveSuperAdmin ? ' (active Super Admin present).' : ' (no active Super Admin yet!).'}`
+          : 'Apply additive SQL migrations 001 -> 021 sequentially in Supabase SQL Editor.',
+      instructionsVi: 'Chạy supabase/migrations/016 -> 021 theo đúng thứ tự. Kích hoạt Super Admin qua SQL 017 sau khi đăng nhập thật 1 lần.',
+      instructionsEn: 'Run supabase/migrations/016 -> 021 sequentially, then activate Super Admin via SQL 017.',
       requiredEnvVars: ['SUPABASE_SECRET_KEY'],
     },
     {
@@ -348,21 +546,29 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Supabase Authentication',
       labelEn: 'Supabase Authentication',
       status: authStatus,
+      configPresent: validSupabaseUrl && Boolean(publishableKey || secretKey),
+      connectivity: authConnectivity,
+      permissions: authStatus === 'CONNECTED' ? 'VERIFIED' : isDemo ? 'NOT_APPLICABLE' : 'VERIFICATION_REQUIRED',
+      functional: isDemo ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      failureReasonVi: authFailureVi,
+      failureReasonEn: authFailureEn,
+      configPageUrl: 'https://supabase.com/dashboard/project/_/auth/url-configuration',
+      configPageLabel: 'Supabase Auth URL Config',
       checkedAt,
       detailVi:
         authStatus === 'CONNECTED'
-          ? 'Đã phản hồi /auth/v1/health thành công.'
+          ? 'Endpoint /auth/v1/health phản hồi OK (cần UAT đăng ký/đăng nhập thật để xác minh chức năng).'
           : isDemo
           ? 'Chế độ DEMO chỉ dùng tài khoản mẫu cục bộ.'
           : 'Chưa xác minh hoặc thiếu biến Supabase Auth.',
       detailEn:
         authStatus === 'CONNECTED'
-          ? '/auth/v1/health responded OK.'
+          ? '/auth/v1/health responded OK (run live signup/login UAT for functional verification).'
           : isDemo
           ? 'DEMO mode uses local fixtures only.'
           : 'Unverified or missing Supabase Auth configuration.',
-      instructionsVi: 'Thiết lập Site URL (https://nestra.asia) và Redirect URLs (/auth/callback, /auth/reset-password) trong Supabase Auth.',
-      instructionsEn: 'Configure Site URL (https://nestra.asia) and Redirect URLs in Supabase Auth settings.',
+      instructionsVi: 'Đặt Site URL = https://nestra.asia và thêm Redirect URLs (/auth/callback, /auth/reset-password) trong Supabase Auth.',
+      instructionsEn: 'Set Site URL = https://nestra.asia and Redirect URLs (/auth/callback, /auth/reset-password).',
       requiredEnvVars: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY'],
     },
     {
@@ -370,15 +576,29 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Bảo mật Row Level Security (RLS)',
       labelEn: 'Row Level Security (RLS)',
       status: rlsStatus,
+      configPresent: validSupabaseUrl && Boolean(secretKey),
+      connectivity: dbConnectivity,
+      permissions: rlsPerm,
+      functional: isDemo ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      failureReasonVi: rlsFailureVi,
+      failureReasonEn: rlsFailureEn,
+      configPageUrl: 'https://supabase.com/dashboard/project/_/database/policies',
+      configPageLabel: 'Supabase RLS Policies',
       checkedAt,
-      detailVi: isDemo
-        ? 'Không áp dụng trên DEMO_LOCAL.'
-        : 'Chính sách RLS đã khai báo trong SQL 011/016/018/019/020; cần chạy kiểm thử phân quyền thực tế trên DB thật.',
-      detailEn: isDemo
-        ? 'Not applicable in DEMO_LOCAL.'
-        : 'RLS policies are defined in SQL 011/016/018/019/020; requires live role-isolation UAT.',
-      instructionsVi: 'Kiểm tra truy cập chéo tenant, chặn tài khoản SUSPENDED và chặn tự nâng quyền admin trên Supabase.',
-      instructionsEn: 'Verify cross-tenant isolation, SUSPENDED blocks, and self-approval denial on live Supabase.',
+      detailVi:
+        rlsStatus === 'CONNECTED'
+          ? 'Tất cả bảng nghiệp vụ cốt lõi đều đã bật RLS (vẫn cần UAT kiểm thử cách ly tenant & tài khoản SUSPENDED).'
+          : isDemo
+          ? 'Không áp dụng trên DEMO_LOCAL.'
+          : 'Chính sách RLS khai báo trong SQL 011/018/019/020/021; cần chạy xác minh trên DB thật.',
+      detailEn:
+        rlsStatus === 'CONNECTED'
+          ? 'All core tables have RLS enabled (live cross-tenant & SUSPENDED UAT still required).'
+          : isDemo
+          ? 'Not applicable in DEMO_LOCAL.'
+          : 'RLS defined in SQL 011/018/019/020/021; verify on live DB.',
+      instructionsVi: 'Chạy SQL 021 để khóa admin bị SUSPENDED / chưa duyệt và thử truy cập chéo tenant.',
+      instructionsEn: 'Apply SQL 021 to close suspended/unapproved admin gaps and run cross-tenant UAT.',
       requiredEnvVars: [],
     },
     {
@@ -386,21 +606,29 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Lưu trữ tệp (Supabase Storage)',
       labelEn: 'Storage Connectivity (Supabase Storage)',
       status: storageStatus,
+      configPresent: validSupabaseUrl && Boolean(secretKey),
+      connectivity: storageConnectivity,
+      permissions: storageStatus === 'CONNECTED' ? 'VERIFIED' : isDemo ? 'NOT_APPLICABLE' : 'VERIFICATION_REQUIRED',
+      functional: storageFunctional,
+      failureReasonVi: storageFailureVi,
+      failureReasonEn: storageFailureEn,
+      configPageUrl: 'https://supabase.com/dashboard/project/_/storage/buckets',
+      configPageLabel: 'Supabase Storage Buckets',
       checkedAt,
       detailVi:
         storageStatus === 'CONNECTED'
-          ? 'Đã xác minh Storage API hoạt động.'
+          ? 'Đã xác minh đủ 5 bucket ảnh công khai và private-documents đang ở chế độ riêng tư.'
           : isDemo
           ? 'DEMO chỉ nén và xem trước cục bộ.'
-          : 'Cần chạy SQL 009 để tạo 5 bucket ảnh công khai và private-documents.',
+          : 'Cần xác minh SQL 009 + 021 (bucket ảnh 5MB và private-documents riêng tư).',
       detailEn:
         storageStatus === 'CONNECTED'
-          ? 'Storage API responded OK.'
+          ? 'All 5 public image buckets and private-only private-documents verified.'
           : isDemo
           ? 'DEMO uses local compressed previews only.'
-          : 'Run SQL 009 to provision image buckets and private-documents.',
-      instructionsVi: 'Chạy supabase/migrations/009_storage_policies.sql và thử tải ảnh thật.',
-      instructionsEn: 'Apply supabase/migrations/009_storage_policies.sql and run a live upload smoke test.',
+          : 'Verify SQL 009 + 021 (5MB image buckets and private-documents).',
+      instructionsVi: 'Chạy SQL 009 và 021, sau đó thử tải ảnh thật từ form đăng tin và xóa ảnh mồ côi.',
+      instructionsEn: 'Apply SQL 009 & 021, then run a live photo upload & delete smoke test.',
       requiredEnvVars: ['VITE_SUPABASE_URL', 'SUPABASE_SECRET_KEY'],
     },
     {
@@ -408,19 +636,27 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Gửi email giao dịch (Resend SMTP / API)',
       labelEn: 'Email Delivery (Resend SMTP / API)',
       status: emailStatus,
+      configPresent: emailConfigOk,
+      connectivity: isDemo ? 'DISABLED' : emailConfigOk ? 'NOT_CHECKED' : 'DISCONNECTED',
+      permissions: isDemo ? 'NOT_APPLICABLE' : 'VERIFICATION_REQUIRED',
+      functional: isDemo ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      failureReasonVi: isDemo ? null : !emailConfigOk ? 'Thiếu RESEND_API_KEY hoặc RESEND_FROM_EMAIL.' : null,
+      failureReasonEn: isDemo ? null : !emailConfigOk ? 'Missing RESEND_API_KEY or RESEND_FROM_EMAIL.' : null,
+      configPageUrl: 'https://resend.com/domains',
+      configPageLabel: 'Resend Domains',
       checkedAt,
       detailVi: isDemo
         ? 'Tắt tuyệt đối trong DEMO.'
-        : resendApiKey && resendFrom
-        ? 'Đã có biến cấu hình Resend trên server; cần kiểm thử gửi email thật.'
-        : 'Thiếu RESEND_API_KEY hoặc RESEND_FROM_EMAIL.',
+        : emailConfigOk
+        ? 'Đã có biến cấu hình trên server — chưa xác minh gửi thật (dùng nút Test Email dành cho Super Admin).'
+        : 'Chưa cấu hình Resend trên server.',
       detailEn: isDemo
         ? 'Strictly disabled in DEMO.'
-        : resendApiKey && resendFrom
-        ? 'Resend env vars present; live send verification required.'
-        : 'Missing RESEND_API_KEY or RESEND_FROM_EMAIL.',
-      instructionsVi: 'Xác minh domain gửi trên Resend (SPF/DKIM/DMARC), nhập RESEND_API_KEY và cấu hình SMTP trong Supabase Auth.',
-      instructionsEn: 'Verify sending domain on Resend (SPF/DKIM/DMARC), set RESEND_API_KEY, and configure Supabase SMTP.',
+        : emailConfigOk
+        ? 'Variables configured — not yet verified working (use Super Admin Test Email).'
+        : 'Resend env vars missing on server.',
+      instructionsVi: 'Xác minh domain SPF/DKIM/DMARC trên Resend, gắn SMTP vào Supabase Auth và gửi email thử tới chính hộp thư Super Admin.',
+      instructionsEn: 'Verify SPF/DKIM/DMARC in Resend, wire Supabase SMTP, and dispatch a Super Admin test email.',
       requiredEnvVars: ['RESEND_API_KEY', 'RESEND_FROM_EMAIL'],
     },
     {
@@ -428,19 +664,27 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Đăng nhập Google OAuth PKCE & One Tap',
       labelEn: 'Google OAuth PKCE & One Tap',
       status: oauthStatus,
+      configPresent: oauthConfigOk,
+      connectivity: isDemo ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      permissions: isDemo ? 'NOT_APPLICABLE' : 'VERIFICATION_REQUIRED',
+      functional: isDemo ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      failureReasonVi: isDemo ? null : !oauthConfigOk ? 'Chưa khai báo VITE_GOOGLE_CLIENT_ID.' : null,
+      failureReasonEn: isDemo ? null : !oauthConfigOk ? 'VITE_GOOGLE_CLIENT_ID not configured.' : null,
+      configPageUrl: 'https://console.cloud.google.com/apis/credentials',
+      configPageLabel: 'Google Cloud OAuth',
       checkedAt,
       detailVi: isDemo
         ? 'Tắt tuyệt đối trong DEMO.'
-        : googleClientId
-        ? 'Đã cấu hình VITE_GOOGLE_CLIENT_ID; cần kiểm thử đăng nhập thật trên https://nestra.asia.'
-        : 'Chưa cấu hình VITE_GOOGLE_CLIENT_ID (vẫn có thể dùng PKCE qua Supabase nếu đã bật Provider).',
+        : oauthConfigOk
+        ? 'Đã cấu hình Client ID — cần UAT đăng nhập Google One Tap & PKCE trên https://nestra.asia.'
+        : 'Thiếu VITE_GOOGLE_CLIENT_ID (vẫn có thể dùng PKCE nếu đã bật Google Provider trên Supabase).',
       detailEn: isDemo
         ? 'Strictly disabled in DEMO.'
-        : googleClientId
-        ? 'VITE_GOOGLE_CLIENT_ID is present; live login check required.'
+        : oauthConfigOk
+        ? 'Client ID present — run live One Tap & PKCE login UAT on https://nestra.asia.'
         : 'VITE_GOOGLE_CLIENT_ID missing (PKCE works if enabled in Supabase Provider).',
-      instructionsVi: 'Tạo OAuth Web Client trên Google Cloud Console, bật Google Provider trong Supabase và thêm Authorized Origins.',
-      instructionsEn: 'Create a Google Web OAuth Client, enable Google Provider in Supabase, and register Authorized Origins.',
+      instructionsVi: 'Thêm Authorized Origins (https://nestra.asia) và Supabase callback URL trong Google Cloud Console.',
+      instructionsEn: 'Register Authorized Origins and Supabase callback URI in Google Cloud Console.',
       requiredEnvVars: ['VITE_GOOGLE_CLIENT_ID'],
     },
     {
@@ -448,19 +692,27 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Cổng thanh toán (payOS)',
       labelEn: 'Payment Gateway (payOS)',
       status: payosStatus,
+      configPresent: hasPayosKeys,
+      connectivity: isDemo ? 'DISABLED' : hasPayosKeys ? 'NOT_CHECKED' : 'DISCONNECTED',
+      permissions: isDemo ? 'NOT_APPLICABLE' : 'VERIFICATION_REQUIRED',
+      functional: isDemo ? 'DISABLED' : paymentMode === 'DISABLED' ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      failureReasonVi: isDemo ? null : !hasPayosKeys ? 'Chưa cấu hình bộ khóa payOS.' : paymentMode === 'DISABLED' ? 'Đang khóa chủ động PAYMENT_MODE=DISABLED.' : null,
+      failureReasonEn: isDemo ? null : !hasPayosKeys ? 'payOS keys missing.' : paymentMode === 'DISABLED' ? 'Safely locked at PAYMENT_MODE=DISABLED.' : null,
+      configPageUrl: 'https://my.payos.vn/',
+      configPageLabel: 'payOS Merchant Portal',
       checkedAt,
       detailVi: isDemo
         ? 'Tắt tuyệt đối trong DEMO.'
         : !hasPayosKeys
         ? 'Chưa cấu hình bộ khóa payOS (an toàn mặc định).'
-        : `PAYMENT_MODE=${paymentMode} — đang khóa kích hoạt thật chờ xác nhận chủ dự án.`,
+        : `PAYMENT_MODE=${paymentMode} — tách biệt sẵn sàng kỹ thuật và phê duyệt thu tiền thật.`,
       detailEn: isDemo
         ? 'Strictly disabled in DEMO.'
         : !hasPayosKeys
         ? 'payOS keys not configured (safe default).'
-        : `PAYMENT_MODE=${paymentMode} — live payment locked pending owner approval.`,
-      instructionsVi: 'Hoàn tất 6 bước xác minh payOS Sandbox và giữ PAYMENT_MODE=DISABLED cho tới khi nghiệm thu.',
-      instructionsEn: 'Complete 6-stage payOS Sandbox verification and keep PAYMENT_MODE=DISABLED until approved.',
+        : `PAYMENT_MODE=${paymentMode} — technical readiness separated from owner commercial approval.`,
+      instructionsVi: 'Hoàn tất 6 bước xác minh payOS Sandbox trước khi xin phê duyệt bật thanh toán thật.',
+      instructionsEn: 'Complete all 6 payOS Sandbox evidence stages before requesting live payment approval.',
       requiredEnvVars: ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY', 'PAYMENT_MODE'],
     },
     {
@@ -468,15 +720,23 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Kết nối Webhook payOS',
       labelEn: 'Webhook Connectivity (payOS)',
       status: webhookStatus,
+      configPresent: Boolean(payosChecksum),
+      connectivity: isDemo ? 'DISABLED' : 'VERIFICATION_REQUIRED',
+      permissions: isDemo ? 'NOT_APPLICABLE' : 'VERIFICATION_REQUIRED',
+      functional: isDemo ? 'DISABLED' : webhookVerifiedAt ? 'VERIFICATION_REQUIRED' : 'NOT_CHECKED',
+      failureReasonVi: isDemo ? null : !payosChecksum ? 'Thiếu PAYOS_CHECKSUM_KEY.' : null,
+      failureReasonEn: isDemo ? null : !payosChecksum ? 'Missing PAYOS_CHECKSUM_KEY.' : null,
+      configPageUrl: 'https://my.payos.vn/',
+      configPageLabel: 'payOS Webhook Config',
       checkedAt,
       detailVi: isDemo
         ? 'Tắt tuyệt đối trong DEMO.'
-        : 'Endpoint /api/payment/webhook đã xác thực HMAC timing-safe; cần xác nhận trực tiếp từ bảng điều khiển payOS.',
+        : 'Endpoint /api/payment/webhook kiểm tra chữ ký HMAC timing-safe; cần xác nhận trực tiếp từ payOS.',
       detailEn: isDemo
         ? 'Strictly disabled in DEMO.'
-        : '/api/payment/webhook enforces timing-safe HMAC; requires live payOS dashboard verification.',
-      instructionsVi: 'Đăng ký URL https://nestra.asia/api/payment/webhook trên payOS và lưu mốc PAYOS_WEBHOOK_VERIFIED_AT.',
-      instructionsEn: 'Register https://nestra.asia/api/payment/webhook in payOS and record PAYOS_WEBHOOK_VERIFIED_AT.',
+        : '/api/payment/webhook enforces timing-safe HMAC; confirm live delivery from payOS.',
+      instructionsVi: 'Đăng ký https://nestra.asia/api/payment/webhook trên payOS và lưu PAYOS_WEBHOOK_VERIFIED_AT.',
+      instructionsEn: 'Register https://nestra.asia/api/payment/webhook on payOS and record PAYOS_WEBHOOK_VERIFIED_AT.',
       requiredEnvVars: ['PAYOS_CHECKSUM_KEY', 'PAYOS_WEBHOOK_VERIFIED_AT'],
     },
     {
@@ -484,15 +744,23 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Cấu hình tên miền (nestra.asia / demo.nestra.asia)',
       labelEn: 'Domain Configuration (nestra.asia / demo.nestra.asia)',
       status: domainStatus,
+      configPresent: isHttpsDomain,
+      connectivity: isHttpsDomain ? 'VERIFICATION_REQUIRED' : 'NOT_CHECKED',
+      permissions: 'NOT_APPLICABLE',
+      functional: 'VERIFICATION_REQUIRED',
+      failureReasonVi: !isHttpsDomain ? 'Thiếu APP_URL/APP_BASE_URL HTTPS.' : null,
+      failureReasonEn: !isHttpsDomain ? 'Missing HTTPS APP_URL/APP_BASE_URL.' : null,
+      configPageUrl: 'https://vercel.com/dashboard',
+      configPageLabel: 'Vercel Domains',
       checkedAt,
       detailVi: isHttpsDomain
-        ? 'Đã cấu hình APP_URL HTTPS; cần xác minh DNS trực tiếp bên ngoài.'
-        : 'Thiếu APP_URL/APP_BASE_URL HTTPS.',
+        ? 'Đã cấu hình APP_URL HTTPS; cần kiểm tra DNS ngoài thực tế cho cả OFFICIAL và DEMO.'
+        : 'Thiếu biến APP_URL/APP_BASE_URL HTTPS.',
       detailEn: isHttpsDomain
-        ? 'HTTPS APP_URL is set; verify DNS resolution externally.'
+        ? 'HTTPS APP_URL configured; confirm live DNS for both OFFICIAL and DEMO.'
         : 'Missing HTTPS APP_URL/APP_BASE_URL.',
-      instructionsVi: 'Trỏ DNS hai Vercel Project riêng: root / -> nestra.asia và /demo -> demo.nestra.asia.',
-      instructionsEn: 'Attach DNS across two separate Vercel projects: root / -> nestra.asia and /demo -> demo.nestra.asia.',
+      instructionsVi: 'Trỏ DNS 2 project Vercel độc lập: root / -> nestra.asia và /demo -> demo.nestra.asia.',
+      instructionsEn: 'Attach DNS across 2 isolated Vercel projects: root / -> nestra.asia and /demo -> demo.nestra.asia.',
       requiredEnvVars: ['APP_URL', 'APP_BASE_URL'],
     },
     {
@@ -500,11 +768,19 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Chứng chỉ SSL / TLS',
       labelEn: 'SSL / TLS Certificates',
       status: isHttpsDomain ? 'VERIFICATION_REQUIRED' : 'NOT_CONFIGURED',
+      configPresent: isHttpsDomain,
+      connectivity: 'VERIFICATION_REQUIRED',
+      permissions: 'NOT_APPLICABLE',
+      functional: 'VERIFICATION_REQUIRED',
+      failureReasonVi: null,
+      failureReasonEn: null,
+      configPageUrl: 'https://vercel.com/dashboard',
+      configPageLabel: 'Vercel SSL Settings',
       checkedAt,
-      detailVi: 'Cần xác nhận chứng chỉ HTTPS hợp lệ trên trình duyệt cho cả nestra.asia và demo.nestra.asia.',
-      detailEn: 'Confirm valid HTTPS certificates on both nestra.asia and demo.nestra.asia.',
-      instructionsVi: 'Kiểm tra trạng thái Valid Configuration trong Vercel Domains.',
-      instructionsEn: 'Verify Valid Configuration in Vercel Domains.',
+      detailVi: 'Cần xác nhận chứng chỉ HTTPS hợp lệ trên trình duyệt cho cả hai tên miền.',
+      detailEn: 'Confirm valid HTTPS certificates in browser for both domains.',
+      instructionsVi: 'Kiểm tra trạng thái Valid Configuration trong Vercel Project Settings -> Domains.',
+      instructionsEn: 'Verify Valid Configuration in Vercel Project Settings -> Domains.',
       requiredEnvVars: [],
     },
     {
@@ -512,10 +788,18 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Sức khỏe ứng dụng (/api/health)',
       labelEn: 'Application Health (/api/health)',
       status: profile === 'INVALID' ? 'DEGRADED' : 'CONNECTED',
+      configPresent: profile !== 'INVALID',
+      connectivity: profile === 'INVALID' ? 'FAILED' : 'CONNECTED',
+      permissions: 'NOT_APPLICABLE',
+      functional: profile === 'INVALID' ? 'FAILED' : 'VERIFIED',
+      failureReasonVi: profile === 'INVALID' ? 'Xung đột giữa DEPLOYMENT_PROFILE / VITE_DEPLOYMENT_PROFILE / VITE_DATA_MODE.' : null,
+      failureReasonEn: profile === 'INVALID' ? 'Conflicting DEPLOYMENT_PROFILE / VITE_DEPLOYMENT_PROFILE / VITE_DATA_MODE.' : null,
+      configPageUrl: 'https://vercel.com/dashboard',
+      configPageLabel: 'Vercel Environment Vars',
       checkedAt,
       detailVi: `Phiên bản v${BUILD_VERSION} · Profile=${profile}.`,
       detailEn: `Version v${BUILD_VERSION} · Profile=${profile}.`,
-      instructionsVi: 'Đảm bảo DEPLOYMENT_PROFILE và VITE_DEPLOYMENT_PROFILE đồng bộ.',
+      instructionsVi: 'Đảm bảo DEPLOYMENT_PROFILE và VITE_DEPLOYMENT_PROFILE luôn đồng bộ.',
       instructionsEn: 'Ensure DEPLOYMENT_PROFILE and VITE_DEPLOYMENT_PROFILE match.',
       requiredEnvVars: ['DEPLOYMENT_PROFILE', 'VITE_DEPLOYMENT_PROFILE'],
     },
@@ -524,27 +808,43 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Tác vụ nền (Cron / Hàng đợi)',
       labelEn: 'Background Jobs (Cron / Queues)',
       status: 'NOT_CONFIGURED',
+      configPresent: false,
+      connectivity: 'DISABLED',
+      permissions: 'NOT_APPLICABLE',
+      functional: 'NOT_APPLICABLE',
+      failureReasonVi: 'Chưa khai báo Vercel Cron hoặc worker hàng đợi.',
+      failureReasonEn: 'No Vercel Cron or external queue configured.',
+      configPageUrl: 'https://vercel.com/docs/cron-jobs',
+      configPageLabel: 'Vercel Cron Docs',
       checkedAt,
-      detailVi: 'Chưa cấu hình Vercel Cron hoặc worker gửi lại email/đối soát tự động.',
-      detailEn: 'No Vercel Cron or background worker is configured yet.',
-      instructionsVi: 'Thiết lập Vercel Cron hoặc hàng đợi bên ngoài khi mở rộng quy mô thương mại.',
-      instructionsEn: 'Add Vercel Cron or external queue workers prior to commercial scale.',
+      detailVi: 'Hiện xử lý trực tiếp theo yêu cầu; nên thêm Cron gửi lại email lỗi/đối soát khi mở rộng thương mại.',
+      detailEn: 'Currently synchronous on-demand; add cron workers for retry/reconciliation before commercial scale.',
+      instructionsVi: 'Cấu hình Vercel Cron hoặc queue ngoài khi cần đối soát tự động.',
+      instructionsEn: 'Configure Vercel Cron or external queue workers when scaling commercial ops.',
       requiredEnvVars: [],
     },
     {
       id: 'monitoring',
       labelVi: 'Giám sát lỗi & Cảnh báo vận hành',
       labelEn: 'Monitoring & Error Alerting',
-      status: readEnv('SENTRY_DSN') ? 'VERIFICATION_REQUIRED' : 'NOT_CONFIGURED',
+      status: sentryDsn ? 'VERIFICATION_REQUIRED' : 'NOT_CONFIGURED',
+      configPresent: Boolean(sentryDsn),
+      connectivity: sentryDsn ? 'NOT_CHECKED' : 'DISABLED',
+      permissions: 'NOT_APPLICABLE',
+      functional: 'VERIFICATION_REQUIRED',
+      failureReasonVi: sentryDsn ? null : 'Chưa cấu hình SENTRY_DSN trên server.',
+      failureReasonEn: sentryDsn ? null : 'SENTRY_DSN not set on server.',
+      configPageUrl: 'https://sentry.io/',
+      configPageLabel: 'Sentry Dashboard',
       checkedAt,
-      detailVi: readEnv('SENTRY_DSN')
-        ? 'Đã khai báo SENTRY_DSN trên server; cần xác minh gửi sự kiện thử nghiệm.'
-        : 'Chưa kết nối công cụ giám sát lỗi tập trung (Sentry/Datadog/Vercel Log Drain).',
-      detailEn: readEnv('SENTRY_DSN')
-        ? 'SENTRY_DSN is set on server; verify test event delivery.'
-        : 'Centralized error monitoring (Sentry/Datadog/Vercel Log Drain) is not connected.',
-      instructionsVi: 'Bật Vercel Runtime Logs & Log Drains hoặc kết nối SENTRY_DSN server-side.',
-      instructionsEn: 'Enable Vercel Runtime Logs/Log Drains or attach server-side SENTRY_DSN.',
+      detailVi: sentryDsn
+        ? 'Đã có SENTRY_DSN — cần gửi sự kiện thử nghiệm để xác nhận cảnh báo hoạt động.'
+        : 'Chưa gắn công cụ giám sát lỗi tập trung.',
+      detailEn: sentryDsn
+        ? 'SENTRY_DSN present — trigger a test alert to confirm delivery.'
+        : 'Centralized error monitoring not connected.',
+      instructionsVi: 'Bật Vercel Log Drains hoặc đặt SENTRY_DSN server-side.',
+      instructionsEn: 'Enable Vercel Log Drains or configure server-side SENTRY_DSN.',
       requiredEnvVars: ['SENTRY_DSN'],
     },
     {
@@ -552,11 +852,19 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       labelVi: 'Sao lưu & Khôi phục thảm họa (PITR)',
       labelEn: 'Backup & Disaster Recovery Readiness',
       status: 'VERIFICATION_REQUIRED',
+      configPresent: false,
+      connectivity: 'NOT_CHECKED',
+      permissions: 'NOT_APPLICABLE',
+      functional: 'VERIFICATION_REQUIRED',
+      failureReasonVi: 'Không thể xác minh lịch backup tự động qua REST API; cần kiểm tra trực tiếp trên Supabase Dashboard.',
+      failureReasonEn: 'Automated backup schedule cannot be queried via REST; verify on Supabase Dashboard.',
+      configPageUrl: 'https://supabase.com/dashboard/project/_/database/backups/scheduled',
+      configPageLabel: 'Supabase Backups',
       checkedAt,
-      detailVi: 'Đã có tài liệu BACKUP_AND_RECOVERY.md; cần xác minh lịch backup tự động trên Supabase Dashboard.',
-      detailEn: 'BACKUP_AND_RECOVERY.md is ready; verify automated backup schedule on Supabase Dashboard.',
-      instructionsVi: 'Bật Daily Backups / PITR trên Supabase và thử khôi phục định kỳ vào project staging.',
-      instructionsEn: 'Enable Daily Backups / PITR in Supabase and run periodic restore drills.',
+      detailVi: 'Đã có tài liệu BACKUP_AND_RECOVERY.md; cần bật Daily Backups / PITR và diễn tập khôi phục.',
+      detailEn: 'BACKUP_AND_RECOVERY.md ready; enable Daily Backups/PITR and run restore drills.',
+      instructionsVi: 'Bật Daily Backups / PITR trên Supabase và diễn tập restore vào môi trường staging.',
+      instructionsEn: 'Enable Daily Backups/PITR in Supabase and run a staging restore drill.',
       requiredEnvVars: [],
     },
   ];
@@ -573,6 +881,8 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     service: 'NESTRA',
     buildVersion: BUILD_VERSION,
     deploymentProfile: profile,
+    callerVerifiedAdmin: callerAuthorizedForLiveProbe,
+    hasActiveSuperAdmin,
     checkedAt,
     counts,
     services,

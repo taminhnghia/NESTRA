@@ -148,7 +148,7 @@ export function GoogleOneTap({
         });
 
         if (buttonRef.current) {
-          buttonRef.current.innerHTML = '';
+          buttonRef.current.replaceChildren();
           const measuredWidth = Math.max(240, Math.min(400, buttonRef.current.offsetWidth || 340));
           googleId.renderButton(buttonRef.current, {
             theme: 'outline',

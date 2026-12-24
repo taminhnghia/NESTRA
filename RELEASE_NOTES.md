@@ -24,7 +24,15 @@
 - **Documentation Suite**:
   - Added `NESTRA_FINAL_CERTIFICATION.md`, `UAT_MASTER_MATRIX.md`, `E2E_TEST_REPORT.md`, `BUG_FIX_REGISTER.md`, `PERFORMANCE_BASELINE.md`, `SECURITY_CERTIFICATION.md`, `DISASTER_RECOVERY_PLAN.md`, `COMMERCIAL_LAUNCH_CHECKLIST.md`, plus updated `OWNER_ACTIONS.md` and `RELEASE_NOTES.md`.
 
+- **Final Integration, Owner Activation & Release Closure Pass**:
+  - Added additive remediation migration **`021_remediation_readiness_integrity.sql`**: tightened `nestra_is_platform_admin()` against `SUSPENDED` admins; added `role_approved = true` & `SUSPENDED` checks plus `iot_admin` block to `018` triggers/policies/RPCs; hardened Storage `009` policies + added owner-scoped `private-documents` `UPDATE`; split `support_tickets` policies and added `nestra_admin_update_support_ticket` / `nestra_submit_support_csat` RPCs; added `decision_note`, `updated_at`, and strict one-way status guards on `payment_refunds`; added CRLF guard trigger + `provider_message_id` index on `email_delivery_logs`; added read-only `nestra_verify_migration_state()` RPC.
+  - Upgraded **Production Readiness Center V2** (`api/admin/readiness.ts`, `ProductionReadinessCenter.tsx`, `operationsService.ts`) with 4 explicit verification dimensions per service (`configPresent`, `connectivity`, `permissions`, `functional`), localized failure reasons, console links, Storage `private-documents` visibility check, and the **12-Step Sequential Owner Activation Wizard**.
+  - Added authorized Super Admin self-only test-email delivery (`isTestEmail: true` in `api/email/send.ts`, `5/hour` + `60s` cooldown, 1x retry), live support queue staff-note updates, and `APPROVED -> COMPLETED_EXTERNAL` refund completion in `BusinessOperationsCenter.tsx`.
+  - Hardened media upload (`imageUpload.ts`, `PostListingModal.tsx`, `supabaseService.ts`): binary magic-byte checks (JPEG/PNG/WebP/AVIF), WebP compression prior to upload, orphan Storage cleanup on removal, reorder controls, mobile camera capture, and path-traversal guards.
+  - Replaced `innerHTML` clearing in `GoogleOneTap.tsx` with `replaceChildren()` and updated `AdminPortalPage.tsx` migration target label to `021`.
+  - Added Test `#336` (**336/336** unit/security tests passing in both `DEMO` and `OFFICIAL` env matrices) and reconciled all 9 release docs with the single consolidated 12-step checklist in `OWNER_ACTIONS.md`.
+
 ### Preserved
-- Standalone frozen `/demo` (`demo/DEMO_FROZEN.json`) untouched and verified isolated by `scripts/check-demo-drift.ts`.
+- Standalone frozen `/demo` (`demo/DEMO_FROZEN.json`) untouched and verified isolated by `scripts/check-demo-drift.ts --strict` (`238` shared files, `6` DEMO-locked overrides, `21` OFFICIAL-only skipped).
 - Safety flags locked: `PAYMENT_MODE=DISABLED`, `REAL_PAYMENT_ENABLED=false`, `COMMERCIAL_ENABLED=false`, `VITE_ALLOW_INDEXING=false`, `VITE_NESTRA_PRO_MODE=MOCK`.
-- Previous multi-photo listing upload, avatar upload, Google One Tap ID-token auth, and SQL `019`–`020` workflows preserved.
+- Previous multi-photo listing upload, avatar upload, Google One Tap ID-token auth, and SQL `016`–`020` workflows preserved.

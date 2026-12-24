@@ -63,10 +63,13 @@ const HAS_HEADER_INJECTION_RE = /[\r\n]/;
 
 const SELF_SERVICE_TEMPLATES = new Set<EmailTemplateKey>(['welcome', 'customer_support']);
 
-// Lightweight in-memory duplicate-send / rate guard per warm serverless instance
+// Lightweight in-memory duplicate-send & test-email rate guard per warm serverless instance
 const RECENT_IDEMPOTENCY_KEYS = new Map<string, number>();
 const RECENT_RECIPIENT_TEMPLATE = new Map<string, number>();
+const TEST_EMAIL_HISTORY = new Map<string, number[]>();
 const DUPLICATE_WINDOW_MS = 60_000;
+const TEST_EMAIL_HOUR_WINDOW_MS = 3_600_000;
+const TEST_EMAIL_MAX_PER_HOUR = 5;
 const MAX_CACHE_ENTRIES = 1000;
 
 function pruneMap(map: Map<string, number>, nowMs: number): void {
@@ -92,12 +95,72 @@ function parseBody(raw: unknown): Record<string, unknown> | null {
   return null;
 }
 
+async function writeEmailAuditLogs(params: {
+  supabaseUrl: string;
+  secretKey: string;
+  actorUserId: string;
+  templateKey: EmailTemplateKey;
+  recipientEmail: string;
+  subject: string;
+  status: 'SENT' | 'FAILED' | 'DISABLED';
+  providerMessageId: string | null;
+  retryCount: number;
+  lastError: string | null;
+  isTestEmail: boolean;
+}): Promise<void> {
+  if (!params.secretKey || !isValidSupabaseOrigin(params.supabaseUrl)) return;
+  const headers = {
+    apikey: params.secretKey,
+    Authorization: `Bearer ${params.secretKey}`,
+    'Content-Type': 'application/json',
+    Prefer: 'return=minimal',
+  };
+  try {
+    await fetch(`${params.supabaseUrl}/rest/v1/email_delivery_logs`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        template_key: params.templateKey,
+        recipient_email: params.recipientEmail,
+        subject: params.subject.replace(/[\r\n]/g, ' ').slice(0, 200),
+        provider: 'resend',
+        provider_message_id: params.providerMessageId,
+        status: params.status,
+        retry_count: params.retryCount,
+        last_error: params.lastError ? params.lastError.slice(0, 300) : null,
+        related_entity_type: params.isTestEmail ? 'SUPER_ADMIN_TEST_EMAIL' : 'TRANSACTIONAL',
+        created_by: params.actorUserId,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (params.isTestEmail) {
+      await fetch(`${params.supabaseUrl}/rest/v1/security_audit_logs`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          actor_user_id: params.actorUserId,
+          target_user_id: params.actorUserId,
+          action: `TEST_EMAIL_${params.status}`,
+          entity_type: 'email_delivery_logs',
+          entity_id: params.providerMessageId,
+          summary: `Super Admin test email (${params.templateKey}) -> ${params.status}`,
+          metadata: { templateKey: params.templateKey, isTestEmail: true },
+        }),
+        signal: AbortSignal.timeout(4000),
+      });
+    }
+  } catch {
+    // Non-blocking audit logging; never leaks credentials or crashes send response
+  }
+}
+
 /**
- * Reset in-memory duplicate guards (exported for automated unit testing only).
+ * Reset in-memory duplicate & test-rate guards (exported for automated unit testing only).
  */
 export function __resetEmailSendDedupeForTest(): void {
   RECENT_IDEMPOTENCY_KEYS.clear();
   RECENT_RECIPIENT_TEMPLATE.clear();
+  TEST_EMAIL_HISTORY.clear();
 }
 
 /**
@@ -105,9 +168,10 @@ export function __resetEmailSendDedupeForTest(): void {
  * Server-side Resend transactional email dispatcher.
  * - Strictly disabled in DEMO deployment profile.
  * - Validates Supabase URL, email header characters, template allowlist, and idempotency/cooldown.
- * - Requires authenticated Supabase Bearer session + role authorization:
- *   * Active approved admin/super_admin may dispatch any allowlisted transactional template.
- *   * Standard active users may only dispatch self-service templates (welcome/customer_support) to their own verified email.
+ * - Supports authorized Super Admin test-email action (`isTestEmail: true`):
+ *   restricted to active approved super_admin sending ONLY to their own verified email,
+ *   rate-limited (60s cooldown & max 5/hour) and audit-logged.
+ * - Bounded 1x retry on transient network / 429 / 5xx errors.
  * - Never exposes RESEND_API_KEY or raw provider errors.
  */
 export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
@@ -142,6 +206,7 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   const to = rawTo.toLowerCase();
   const templateKey = body.templateKey;
   const lang = body.lang === 'en' ? 'en' : 'vi';
+  const isTestEmail = body.isTestEmail === true;
 
   if (
     HAS_HEADER_INJECTION_RE.test(rawTo) ||
@@ -184,7 +249,6 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  // Require verified Supabase user session to prevent open-relay abuse
   const supabaseUrl = (readEnv('SUPABASE_URL') || readEnv('VITE_SUPABASE_URL')).replace(/\/+$/, '');
   const publishableKey = readEnv('VITE_SUPABASE_PUBLISHABLE_KEY') || readEnv('SUPABASE_SECRET_KEY');
   const secretKey = readEnv('SUPABASE_SECRET_KEY');
@@ -234,8 +298,8 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  // Enforce RBAC: privileged templates & third-party recipients require active approved admin/super_admin
   let isActiveApprovedAdmin = false;
+  let isActiveApprovedSuperAdmin = false;
   let isSuspended = false;
   if (secretKey) {
     try {
@@ -263,11 +327,15 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
             !isSuspended &&
             p.role_approved === true &&
             (p.platform_role === 'admin' || p.platform_role === 'super_admin');
+          isActiveApprovedSuperAdmin =
+            !isSuspended &&
+            p.role_approved === true &&
+            p.platform_role === 'super_admin';
         }
       }
     } catch {
-      // Fail closed for privileged actions when profile lookup fails
       isActiveApprovedAdmin = false;
+      isActiveApprovedSuperAdmin = false;
     }
   }
 
@@ -281,6 +349,17 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   }
 
   const isSelfRecipient = Boolean(callerEmail) && to === callerEmail;
+
+  // Test email is strictly limited to active approved super_admin sending ONLY to their own verified email
+  if (isTestEmail && (!isActiveApprovedSuperAdmin || !isSelfRecipient)) {
+    res.status(403).json({
+      ok: false,
+      code: 'TEST_EMAIL_SUPER_ADMIN_ONLY',
+      error: 'Test emails may only be sent by an active approved Super Admin to their own verified email address.',
+    });
+    return;
+  }
+
   if (!isActiveApprovedAdmin && !(SELF_SERVICE_TEMPLATES.has(templateKey) && isSelfRecipient)) {
     res.status(403).json({
       ok: false,
@@ -290,12 +369,30 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  // Duplicate & cooldown protection
   const nowMs = Date.now();
   pruneMap(RECENT_IDEMPOTENCY_KEYS, nowMs);
   pruneMap(RECENT_RECIPIENT_TEMPLATE, nowMs);
 
-  const idemHeader = readHeader(req.headers, 'idempotency-key') || (typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '');
+  // Hourly rate limit specifically for Super Admin test emails
+  if (isTestEmail) {
+    const prevList = (TEST_EMAIL_HISTORY.get(callerUserId) || []).filter(
+      (ts) => nowMs - ts < TEST_EMAIL_HOUR_WINDOW_MS
+    );
+    if (prevList.length >= TEST_EMAIL_MAX_PER_HOUR) {
+      res.status(429).json({
+        ok: false,
+        status: 'RATE_LIMITED',
+        code: 'TEST_EMAIL_RATE_LIMITED',
+        error: `Test email limit reached (max ${TEST_EMAIL_MAX_PER_HOUR} per hour).`,
+      });
+      return;
+    }
+    TEST_EMAIL_HISTORY.set(callerUserId, prevList);
+  }
+
+  const idemHeader =
+    readHeader(req.headers, 'idempotency-key') ||
+    (typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '');
   const safeIdemKey = idemHeader ? `${callerUserId}:${idemHeader.slice(0, 128)}` : '';
   const comboKey = `${callerUserId}:${to}:${templateKey}`;
 
@@ -325,52 +422,105 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
 
   const rawVars = (body.variables && typeof body.variables === 'object' ? body.variables : {}) as EmailTemplateVariables;
   const rendered = renderEmailTemplate(templateKey, rawVars, lang);
+  const subject = isTestEmail ? `[TEST] ${rendered.subject}` : rendered.subject;
 
-  try {
-    const providerRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json',
-        ...(safeIdemKey ? { 'Idempotency-Key': safeIdemKey.slice(0, 128) } : {}),
-      },
-      body: JSON.stringify({
-        from: resendFrom,
-        to: [to],
-        subject: rendered.subject,
-        html: rendered.html,
-        text: rendered.text,
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
+  let attempts = 0;
+  let lastStatus = 0;
+  let lastErr: string | null = null;
+  let messageId: string | null = null;
 
-    if (!providerRes.ok) {
-      res.status(502).json({
-        ok: false,
-        status: 'FAILED',
-        code: 'PROVIDER_REJECTED',
-        error: `Email provider returned status ${providerRes.status}.`,
+  while (attempts < 2) {
+    attempts += 1;
+    try {
+      const providerRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+          ...(safeIdemKey ? { 'Idempotency-Key': safeIdemKey.slice(0, 128) } : {}),
+        },
+        body: JSON.stringify({
+          from: resendFrom,
+          to: [to],
+          subject,
+          html: rendered.html,
+          text: rendered.text,
+        }),
+        signal: AbortSignal.timeout(8000),
       });
-      return;
-    }
 
+      lastStatus = providerRes.status;
+      if (providerRes.ok) {
+        const data = (await providerRes.json().catch(() => ({}))) as { id?: string };
+        messageId = typeof data.id === 'string' ? data.id : null;
+        lastErr = null;
+        break;
+      }
+
+      lastErr = `Provider HTTP ${providerRes.status}`;
+      const isTransient = providerRes.status === 429 || providerRes.status >= 500;
+      if (!isTransient || attempts >= 2) break;
+      await new Promise((r) => setTimeout(r, 250));
+    } catch {
+      lastErr = 'Network timeout contacting email provider';
+      if (attempts >= 2) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+
+  const retryCount = Math.max(0, attempts - 1);
+
+  if (lastErr === null) {
     if (safeIdemKey) RECENT_IDEMPOTENCY_KEYS.set(safeIdemKey, nowMs);
     RECENT_RECIPIENT_TEMPLATE.set(comboKey, nowMs);
-
-    const data = (await providerRes.json().catch(() => ({}))) as { id?: string };
+    if (isTestEmail) {
+      const list = TEST_EMAIL_HISTORY.get(callerUserId) || [];
+      TEST_EMAIL_HISTORY.set(callerUserId, [...list, nowMs]);
+    }
+    await writeEmailAuditLogs({
+      supabaseUrl,
+      secretKey,
+      actorUserId: callerUserId,
+      templateKey,
+      recipientEmail: to,
+      subject,
+      status: 'SENT',
+      providerMessageId: messageId,
+      retryCount,
+      lastError: null,
+      isTestEmail,
+    });
     res.status(200).json({
       ok: true,
       status: 'SENT',
       provider: 'resend',
       templateKey,
-      messageId: typeof data.id === 'string' ? data.id : null,
+      isTestEmail,
+      retryCount,
+      messageId,
     });
-  } catch {
-    res.status(502).json({
-      ok: false,
-      status: 'FAILED',
-      code: 'PROVIDER_NETWORK_ERROR',
-      error: 'Failed to reach transactional email provider.',
-    });
+    return;
   }
+
+  await writeEmailAuditLogs({
+    supabaseUrl,
+    secretKey,
+    actorUserId: callerUserId,
+    templateKey,
+    recipientEmail: to,
+    subject,
+    status: 'FAILED',
+    providerMessageId: null,
+    retryCount,
+    lastError: lastErr,
+    isTestEmail,
+  });
+
+  res.status(502).json({
+    ok: false,
+    status: 'FAILED',
+    code: lastStatus > 0 ? 'PROVIDER_REJECTED' : 'PROVIDER_NETWORK_ERROR',
+    retryCount,
+    error: lastStatus > 0 ? `Email provider returned status ${lastStatus}.` : 'Failed to reach transactional email provider.',
+  });
 }

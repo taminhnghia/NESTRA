@@ -873,10 +873,13 @@ export async function deleteFromSupabaseStorage(
   bucket: AllowedStorageBucket,
   paths: string[]
 ): Promise<SupabaseAuthResult<true>> {
-  if (paths.length === 0) return { ok: true, data: true };
+  const safePaths = paths
+    .map((p) => (p || '').trim())
+    .filter((p) => p.length > 0 && !p.startsWith('/') && !p.includes('..'));
+  if (safePaths.length === 0) return { ok: true, data: true };
   try {
     const supabase = requireSupabaseClient();
-    const { error } = await supabase.storage.from(bucket).remove(paths);
+    const { error } = await supabase.storage.from(bucket).remove(safePaths);
     if (error) return { ok: false, error: error.message };
     return { ok: true, data: true };
   } catch (err) {

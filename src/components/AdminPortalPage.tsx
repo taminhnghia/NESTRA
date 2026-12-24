@@ -322,7 +322,7 @@ export function AdminPortalPage() {
             { label: tr('Triển khai dự phòng', 'Fallback Deployment'), value: 'https://nestra-jet-eight.vercel.app', tone: 'demo' },
             { label: tr('Phiên bản & Commit', 'App Version & Commit'), value: `v${runtime.appVersion} (${buildMeta.commitSha})`, tone: 'connected', testId: 'status-app-version', statusValue: runtime.appVersion },
             { label: tr('Mã triển khai (Build ID)', 'Deployment / Build ID'), value: buildMeta.buildId, tone: 'demo' },
-            { label: tr('Phiên bản SQL Migration', 'SQL Migration Target'), value: '015_payment_webhook_strict_p0 → 020 (PENDING_OWNER_EXECUTION)', tone: 'demo' },
+            { label: tr('Phiên bản SQL Migration', 'SQL Migration Target'), value: '015_payment_webhook_strict_p0 → 021 (PENDING_OWNER_EXECUTION)', tone: 'demo' },
             { label: tr('Chế độ dữ liệu', 'Data Mode'), value: runtime.dataMode, tone: runtime.dataMode === 'CONNECTED' ? 'connected' : 'demo', testId: 'status-data-mode', statusValue: runtime.dataMode },
             { label: tr('Xác thực (Auth)', 'Auth Readiness'), value: diagReport ? `${runtime.authMode} · ${diagReport.authStatus}` : runtime.authMode, tone: runtime.authMode === 'SUPABASE_AUTH' || runtime.authMode === 'FIREBASE_JWT' ? 'connected' : 'demo' },
             { label: tr('Cơ sở dữ liệu', 'Database Readiness'), value: diagReport ? `${runtime.databaseStatus} · ${diagReport.databaseStatus}` : runtime.databaseStatus, tone: runtime.databaseStatus === 'POSTGRESQL_CONFIGURED' ? 'connected' : runtime.databaseStatus === 'NOT_CONFIGURED' ? 'off' : 'demo' },

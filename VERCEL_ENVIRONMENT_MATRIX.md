@@ -55,4 +55,4 @@
 ## Rollback Instructions
 1. **Vercel Instant Rollback**: Vercel Dashboard → Project (`NESTRA-DEMO` or `NESTRA-OFFICIAL`) → **Deployments** → select prior verified deployment → **Promote to Production** / **Rollback**.
 2. **Code Rollback**: Revert commit on `main`, wait for all 5 CI jobs, then confirm `/api/health` and `/api/payment/health`.
-3. **Database Rollback Safety**: Migrations `001`–`020` are strictly additive/non-destructive (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Never run `DROP TABLE` or `TRUNCATE` on `OFFICIAL`. See `BACKUP_AND_RECOVERY.md` and `ROLLBACK_RUNBOOK.md` for full procedures.
+3. **Database Rollback Safety**: Migrations `001`–`021` are strictly additive/non-destructive (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Never run `DROP TABLE` or `TRUNCATE` on `OFFICIAL`. See `OWNER_ACTIONS.md` (12-step sequence), `BACKUP_AND_RECOVERY.md`, and `ROLLBACK_RUNBOOK.md` for full procedures.

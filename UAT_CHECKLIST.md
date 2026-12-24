@@ -19,15 +19,17 @@ Aligns with `LIVE_UAT_CHECKLIST.md` for final acceptance before bumping `3.1.0-b
 - [ ] Apply for landlord/operator role and submit organization approval request.
 
 ## C. Admin, Operations & Security Enforcement (`OFFICIAL`)
-- [ ] `taminhnghia.com@gmail.com` promoted via SQL `017` can access `/admin`.
-- [ ] Open `Sẵn sàng 15 dịch vụ` tab and run live `/api/admin/readiness` check (no secrets shown).
+- [ ] `taminhnghia.com@gmail.com` promoted via SQL `017` (after SQL `016`–`021`) can access `/admin`.
+- [ ] Open `Sẵn sàng 15 dịch vụ` tab, run live `/api/admin/readiness` check (4 dimensions per service, zero secrets shown), and review the 12-Step Sequential Owner Activation Wizard.
 - [ ] Open `Vận hành & Email` tab and verify real Supabase counts (`SUPABASE LIVE` badge).
+- [ ] Send a Super Admin self-only test email via `/api/email/send` (`isTestEmail: true`) and confirm inbox receipt + `email_delivery_logs` row + cooldown enforcement.
 - [ ] Approve/reject a test organization request and revoke a test non-admin role; confirm entries appear in `security_audit_logs`.
-- [ ] Suspend a test account and confirm direct API mutations are blocked by RLS.
-- [ ] Confirm internal support ticket notes are never visible to customer accounts.
+- [ ] Suspend a test account and confirm direct API & Storage mutations are blocked by RLS.
+- [ ] Update a support ticket status/staff note as admin via `nestra_admin_update_support_ticket` and confirm internal notes remain hidden from customer accounts.
+- [ ] Verify refund transitions follow `REQUESTED -> APPROVED|REJECTED`, `APPROVED -> COMPLETED_EXTERNAL` only (no reverse transition or self-approval).
 
 ## D. Listings, Media Upload, Bookings & Support
-- [ ] Create listing with up to 6 uploaded photos; confirm files upload to `listing-images/<auth.uid()>/...`.
+- [ ] Create listing with up to 6 uploaded photos (including mobile camera capture + drag/button reorder + remove); confirm files are compressed, pass binary magic-byte validation, upload to `listing-images/<auth.uid()>/...`, and removed photos clean up Storage objects.
 - [ ] Verify listing search, filters, True Cost breakdown, and OpenFreeMap rendering on desktop (`1440px`), tablet (`768px`), and mobile (`390px`).
 - [ ] Submit viewing appointment and verify notification/journey state.
 - [ ] Submit support ticket on `/ho-tro` and confirm persistence.

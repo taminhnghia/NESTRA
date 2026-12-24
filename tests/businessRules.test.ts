@@ -8634,13 +8634,91 @@ await test('335. [Certification Remediation] Email CRLF/RBAC/dedupe guards, Read
     assert.ok(supportSrc.includes("sb.from('support_tickets').insert("));
     assert.ok(supportSrc.includes('isDemoModeAllowed()'));
     const adminSrc = fs.readFileSync('src/components/AdminPortalPage.tsx', 'utf8');
-    assert.ok(adminSrc.includes('015_payment_webhook_strict_p0 → 020'));
+    assert.ok(adminSrc.includes('015_payment_webhook_strict_p0 → 021'));
   } finally {
     for (const [k, v] of Object.entries(saved)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
   }
+});
+
+await test('336. [Release Closure] SQL 021 remediation, Readiness V2, 12-step Owner Wizard, magic-byte image guard, test-email RBAC & GoogleOneTap DOM safety', async () => {
+  const fs = await import('node:fs');
+  const { detectImageMimeFromMagicBytes } = await import('../src/utils/imageUpload');
+  const { OWNER_CONFIG_WIZARD_ITEMS } = await import('../src/services/operationsService');
+  const readinessHandler = (await import('../api/admin/readiness')).default;
+
+  // 1. SQL 021 additive integrity & remediation checks
+  const sql021 = fs.readFileSync('supabase/migrations/021_remediation_readiness_integrity.sql', 'utf8');
+  for (const token of [
+    'nestra_is_platform_admin',
+    "coalesce(account_status, 'ACTIVE') <> 'SUSPENDED'",
+    'nestra_private_docs_update',
+    'nestra_admin_update_support_ticket',
+    'nestra_submit_support_csat',
+    'nestra_review_payment_refund',
+    'A REQUESTED refund can only transition to APPROVED or REJECTED',
+    'nestra_guard_email_log_headers',
+    'nestra_verify_migration_state',
+    'role_approved = true',
+  ]) {
+    assert.ok(sql021.includes(token), `SQL 021 missing safeguard: ${token}`);
+  }
+  assert.equal(/DROP TABLE/i.test(sql021), false, 'SQL 021 must be strictly additive');
+
+  // 2. Magic-byte image content checks reject spoofed files
+  assert.equal(
+    detectImageMimeFromMagicBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])),
+    'image/jpeg'
+  );
+  assert.equal(
+    detectImageMimeFromMagicBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])),
+    'image/png'
+  );
+  assert.equal(
+    detectImageMimeFromMagicBytes(new TextEncoder().encode('<html><script>alert(1)</script></html>')),
+    null
+  );
+
+  // 3. 12-Step Sequential Owner Activation Wizard
+  assert.equal(OWNER_CONFIG_WIZARD_ITEMS.length, 12);
+  for (let i = 0; i < 12; i += 1) {
+    assert.equal(OWNER_CONFIG_WIZARD_ITEMS[i].stepNumber, i + 1);
+  }
+
+  // 4. Readiness V2 exposes 4 verification dimensions & console links across all 15 services
+  let readyBody: Record<string, unknown> = {};
+  await readinessHandler(
+    { method: 'GET' },
+    {
+      status() { return this; },
+      json(p: unknown) { readyBody = (p || {}) as Record<string, unknown>; },
+      setHeader() {},
+    }
+  );
+  const svcs = readyBody.services as Array<Record<string, unknown>>;
+  assert.equal(svcs.length, 15);
+  for (const s of svcs) {
+    assert.equal(typeof s.configPresent, 'boolean');
+    assert.equal(typeof s.connectivity, 'string');
+    assert.equal(typeof s.permissions, 'string');
+    assert.equal(typeof s.functional, 'string');
+    assert.equal(typeof s.configPageUrl, 'string');
+  }
+
+  // 5. GoogleOneTap avoids innerHTML sink & PostListingModal uses magic-byte + compression + camera
+  const oneTapSrc = fs.readFileSync('src/components/auth/GoogleOneTap.tsx', 'utf8');
+  assert.equal(oneTapSrc.includes('innerHTML'), false);
+  assert.ok(oneTapSrc.includes('replaceChildren()'));
+  const postSrc = fs.readFileSync('src/components/PostListingModal.tsx', 'utf8');
+  assert.ok(postSrc.includes('validateImageContent('));
+  assert.ok(postSrc.includes('compressImageFileForUpload('));
+  assert.ok(postSrc.includes('deleteFromSupabaseStorage('));
+  assert.ok(postSrc.includes('capture="environment"'));
+  const emailApiSrc = fs.readFileSync('api/email/send.ts', 'utf8');
+  assert.ok(emailApiSrc.includes('TEST_EMAIL_SUPER_ADMIN_ONLY'));
+  assert.ok(emailApiSrc.includes('TEST_EMAIL_RATE_LIMITED'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

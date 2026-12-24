@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Loader2, Upload, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, Upload, X } from 'lucide-react';
 import { CITIES, PRESET_ROOM_IMAGES } from '../data/mockListings';
 import type { AmenityKey, RentalCategory, RentalListing } from '../types/rental';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { isDemoModeAllowed } from '../config/runtimeConfig';
-import { uploadToSupabaseStorage } from '../services/supabaseService';
+import { deleteFromSupabaseStorage, uploadToSupabaseStorage } from '../services/supabaseService';
 import {
+  compressImageFileForUpload,
   MAX_LISTING_IMAGES,
   readImageAsOptimizedDataUrl,
-  validateImageFile,
+  validateImageContent,
 } from '../utils/imageUpload';
 import { getAmenityLabel, getCityLabel } from '../i18n/labels';
 import { getLocalizedDistrict } from '../i18n/content';
@@ -42,6 +43,8 @@ export function PostListingModal({
   const { authUser, isSupabaseReady } = useAuth();
   const demoMode = isDemoModeAllowed();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const storagePathMapRef = useRef<Map<string, string>>(new Map());
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<Exclude<RentalCategory, 'all'>>('phong-tro');
   const [city, setCity] = useState(CITIES[0].name);
@@ -125,7 +128,7 @@ export function PostListingModal({
     setUploadBusy(true);
     try {
       for (const file of batch) {
-        const validation = validateImageFile(file, lang);
+        const validation = await validateImageContent(file, lang);
         if (!validation.ok) {
           errors.push(`${file.name}: ${validation.error}`);
           continue;
@@ -143,9 +146,13 @@ export function PostListingModal({
             );
           }
         } else if (authUser) {
+          const optimizedFile = await compressImageFileForUpload(file, {
+            maxDimension: 1600,
+            quality: 0.82,
+          });
           const uploaded = await uploadToSupabaseStorage({
             bucket: 'listing-images',
-            file,
+            file: optimizedFile,
             ownerScopeId: authUser.id,
           });
           if (!uploaded.ok || !uploaded.data?.publicUrl) {
@@ -154,6 +161,7 @@ export function PostListingModal({
             );
             continue;
           }
+          storagePathMapRef.current.set(uploaded.data.publicUrl, uploaded.data.path);
           added.push(uploaded.data.publicUrl);
         }
       }
@@ -182,15 +190,32 @@ export function PostListingModal({
     } finally {
       setUploadBusy(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
   };
 
   const handleRemoveUploadedImage = (urlToRemove: string) => {
+    const storedPath = storagePathMapRef.current.get(urlToRemove);
+    if (!demoMode && storedPath) {
+      storagePathMapRef.current.delete(urlToRemove);
+      void deleteFromSupabaseStorage('listing-images', [storedPath]);
+    }
     setUploadedImages((prev) => {
       const next = prev.filter((u) => u !== urlToRemove);
       if (selectedImage === urlToRemove) {
         setSelectedImage(next[0] || PRESET_ROOM_IMAGES[0].url);
       }
+      return next;
+    });
+  };
+
+  const handleMoveUploadedImage = (index: number, direction: -1 | 1) => {
+    setUploadedImages((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
       return next;
     });
   };
@@ -516,6 +541,19 @@ export function PostListingModal({
                 className="hidden"
                 data-testid="post-listing-image-input"
               />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                capture="environment"
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    void handleImageFiles(e.target.files);
+                  }
+                }}
+                className="hidden"
+                data-testid="post-listing-camera-input"
+              />
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-lg bg-white border border-[#E2E8F0] flex items-center justify-center text-[#007F64] shrink-0">
@@ -531,24 +569,35 @@ export function PostListingModal({
                     </p>
                     <p className="text-[#64748B] mt-0.5">
                       {tr(
-                        `Kéo thả hoặc bấm nút bên cạnh · JPG, PNG, WebP, AVIF · Tối đa ${MAX_LISTING_IMAGES} ảnh, 5 MB/ảnh`,
-                        `Drag & drop or click upload · JPG, PNG, WebP, AVIF · Up to ${MAX_LISTING_IMAGES} photos, 5 MB each`
+                        `Kéo thả, chọn ảnh hoặc chụp trực tiếp · JPG, PNG, WebP, AVIF · Tối đa ${MAX_LISTING_IMAGES} ảnh, 5 MB/ảnh`,
+                        `Drag & drop, pick files, or capture · JPG, PNG, WebP, AVIF · Up to ${MAX_LISTING_IMAGES} photos, 5 MB each`
                       )}
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={uploadBusy || uploadedImages.length >= MAX_LISTING_IMAGES}
-                  onClick={() => fileInputRef.current?.click()}
-                  data-testid="post-listing-upload-btn"
-                  className="h-9 px-3.5 rounded-lg bg-[#123D35] hover:bg-[#167F5E] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  {uploadBusy
-                    ? tr('Đang tải...', 'Uploading...')
-                    : tr('Tải ảnh lên', 'Upload photos')}
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={uploadBusy || uploadedImages.length >= MAX_LISTING_IMAGES}
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="h-9 px-3 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] disabled:opacity-50 text-[#123D35] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors sm:hidden"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    {tr('Chụp', 'Camera')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadBusy || uploadedImages.length >= MAX_LISTING_IMAGES}
+                    onClick={() => fileInputRef.current?.click()}
+                    data-testid="post-listing-upload-btn"
+                    className="h-9 px-3.5 rounded-lg bg-[#123D35] hover:bg-[#167F5E] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadBusy
+                      ? tr('Đang tải...', 'Uploading...')
+                      : tr('Tải ảnh lên', 'Upload photos')}
+                  </button>
+                </div>
               </div>
               {uploadError && (
                 <p className="text-xs text-rose-600 mt-2.5" role="alert">
@@ -561,7 +610,7 @@ export function PostListingModal({
             {uploadedImages.length > 0 && (
               <div className="space-y-1.5">
                 <p className="text-xs font-medium text-[#334155]">
-                  {tr('Ảnh bạn đã tải lên (bấm ảnh để đặt làm ảnh bìa)', 'Your uploaded photos (click to set as cover)')}
+                  {tr('Ảnh bạn đã tải lên (bấm ảnh để đặt làm ảnh bìa, dùng mũi tên để sắp xếp)', 'Your uploaded photos (click to set cover, arrows to reorder)')}
                 </p>
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5" data-testid="post-listing-uploaded-grid">
                   {uploadedImages.map((url, idx) => {
@@ -589,6 +638,28 @@ export function PostListingModal({
                           <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#123D35]/90 text-white text-[10px] font-semibold leading-none">
                             {tr('Ảnh bìa', 'Cover')}
                           </span>
+                        )}
+                        {uploadedImages.length > 1 && (
+                          <div className="absolute bottom-1 right-1 flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveUploadedImage(idx, -1)}
+                              aria-label={tr(`Chuyển ảnh ${idx + 1} sang trái`, `Move photo ${idx + 1} left`)}
+                              className="w-5 h-5 rounded bg-[#0F172A]/75 hover:bg-[#123D35] disabled:opacity-30 text-white flex items-center justify-center cursor-pointer"
+                            >
+                              <ChevronLeft className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === uploadedImages.length - 1}
+                              onClick={() => handleMoveUploadedImage(idx, 1)}
+                              aria-label={tr(`Chuyển ảnh ${idx + 1} sang phải`, `Move photo ${idx + 1} right`)}
+                              className="w-5 h-5 rounded bg-[#0F172A]/75 hover:bg-[#123D35] disabled:opacity-30 text-white flex items-center justify-center cursor-pointer"
+                            >
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
+                          </div>
                         )}
                         <button
                           type="button"

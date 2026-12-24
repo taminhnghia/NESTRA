@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Mail, RefreshCw, ShieldCheck, TicketCheck, Wallet } from 'lucide-react';
+import { BarChart3, Mail, RefreshCw, Send, ShieldCheck, TicketCheck, Wallet } from 'lucide-react';
 import { useAppStore } from '../../contexts/AppStoreContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { isDemoModeAllowed } from '../../config/runtimeConfig';
 import {
   adminReviewRefundRpc,
+  adminUpdateSupportTicketRpc,
+  fetchAdminSupportTickets,
   fetchEmailDeliveryLogs,
   fetchLiveOperationsSnapshot,
   fetchPaymentRefundRows,
   OPERATIONS_EMAIL_TEMPLATES,
+  sendSuperAdminTestEmail,
   type EmailDeliveryLogRow,
   type OperationsSnapshot,
   type RefundReviewRow,
+  type SupportTicketAdminRow,
 } from '../../services/operationsService';
 
 function fmtMetric(val: number | null | undefined): string {
@@ -22,14 +27,19 @@ function fmtMetric(val: number | null | undefined): string {
 export function BusinessOperationsCenter() {
   const { lang, tr } = useLanguage();
   const { db, showToast } = useAppStore();
+  const { authUser } = useAuth();
   const demoMode = isDemoModeAllowed();
 
   const [loading, setLoading] = useState(false);
   const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null);
   const [emailLogs, setEmailLogs] = useState<EmailDeliveryLogRow[]>([]);
   const [refunds, setRefunds] = useState<RefundReviewRow[]>([]);
+  const [tickets, setTickets] = useState<SupportTicketAdminRow[]>([]);
   const [refundNote, setRefundNote] = useState('');
+  const [ticketNote, setTicketNote] = useState('');
   const [errorNote, setErrorNote] = useState('');
+  const [testTemplate, setTestTemplate] = useState('welcome');
+  const [testBusy, setTestBusy] = useState(false);
 
   const loadAll = useCallback(async () => {
     setErrorNote('');
@@ -58,15 +68,17 @@ export function BusinessOperationsCenter() {
       });
       setEmailLogs([]);
       setRefunds([]);
+      setTickets([]);
       return;
     }
 
     setLoading(true);
     try {
-      const [snap, logsRes, refRes] = await Promise.all([
+      const [snap, logsRes, refRes, tktRes] = await Promise.all([
         fetchLiveOperationsSnapshot(),
         fetchEmailDeliveryLogs(),
         fetchPaymentRefundRows(),
+        fetchAdminSupportTickets(),
       ]);
       setSnapshot(snap);
       if (snap.source === 'UNAVAILABLE' && snap.error) {
@@ -74,6 +86,7 @@ export function BusinessOperationsCenter() {
       }
       setEmailLogs(logsRes.ok ? logsRes.rows : []);
       setRefunds(refRes.ok ? refRes.rows : []);
+      setTickets(tktRes.ok ? tktRes.rows : []);
     } finally {
       setLoading(false);
     }
@@ -95,6 +108,58 @@ export function BusinessOperationsCenter() {
     showToast(tr('Đã ghi nhận quyết định hoàn tiền và lưu audit log.', 'Refund decision recorded with audit log.'), 'success');
     setRefundNote('');
     void loadAll();
+  };
+
+  const handleTicketUpdate = async (
+    ticketId: string,
+    status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED',
+    priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'
+  ) => {
+    const res = await adminUpdateSupportTicketRpc({
+      ticketId,
+      status,
+      priority,
+      note: ticketNote.trim(),
+      isInternal: true,
+    });
+    if (!res.ok) {
+      showToast(res.error || tr('Không thể cập nhật ticket (cần chạy SQL 021).', 'Unable to update ticket (ensure SQL 021 applied).'), 'info');
+      return;
+    }
+    showToast(tr('Đã cập nhật ticket và ghi chú nội bộ.', 'Ticket and internal note updated.'), 'success');
+    setTicketNote('');
+    void loadAll();
+  };
+
+  const handleSendTestEmail = async () => {
+    if (demoMode) return;
+    const recipient = authUser?.email?.trim();
+    if (!recipient) {
+      showToast(
+        tr('Cần đăng nhập tài khoản Super Admin đã xác minh để gửi email thử.', 'Sign in as a verified Super Admin to send a test email.'),
+        'info'
+      );
+      return;
+    }
+    setTestBusy(true);
+    try {
+      const res = await sendSuperAdminTestEmail({
+        recipientEmail: recipient,
+        templateKey: testTemplate,
+        lang: lang === 'en' ? 'en' : 'vi',
+      });
+      if (!res.ok) {
+        showToast(res.error || tr('Gửi email thử thất bại.', 'Test email failed.'), 'info');
+        return;
+      }
+      showToast(
+        tr(`Đã gửi email thử (${testTemplate}) tới ${recipient}.`, `Test email (${testTemplate}) sent to ${recipient}.`),
+        'success'
+      );
+      void loadAll();
+    } finally {
+      setTestBusy(false);
+    }
   };
 
   const sourceBadge =
@@ -234,18 +299,48 @@ export function BusinessOperationsCenter() {
         </div>
       </section>
 
-      {/* Email Center (11 templates + delivery logs) */}
+      {/* Email Center (11 templates + Super Admin self-only test + logs) */}
       <section className="rounded-2xl border border-[#E2E0D8] bg-white p-5 sm:p-6 space-y-4">
-        <div>
-          <h3 className="font-display text-base font-bold text-[#123D35]">
-            {tr('Trung tâm Email & Thông báo (11 mẫu chuẩn)', 'Email & Notification Center (11 Templates)')}
-          </h3>
-          <p className="text-xs text-[#4B5563] mt-0.5">
-            {demoMode
-              ? tr('Chế độ DEMO đã khóa hoàn toàn việc gửi email thật.', 'DEMO mode strictly disables real outbound email.')
-              : tr('Dùng chung Resend server-side (/api/email/send) và bảng email_delivery_logs (SQL 020).', 'Backed by server-side Resend (/api/email/send) and email_delivery_logs (SQL 020).')}
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-[#123D35]">
+              {tr('Trung tâm Email & Thông báo (11 mẫu chuẩn)', 'Email & Notification Center (11 Templates)')}
+            </h3>
+            <p className="text-xs text-[#4B5563] mt-0.5">
+              {demoMode
+                ? tr('Chế độ DEMO đã khóa hoàn toàn việc gửi email thật.', 'DEMO mode strictly disables real outbound email.')
+                : tr('Dùng chung Resend server-side (/api/email/send) và bảng email_delivery_logs (SQL 020–021).', 'Backed by server-side Resend (/api/email/send) and email_delivery_logs (SQL 020–021).')}
+            </p>
+          </div>
+          {!demoMode && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={testTemplate}
+                onChange={(e) => setTestTemplate(e.target.value)}
+                className="h-9 rounded-lg border border-[#E2E0D8] bg-white px-2.5 text-xs"
+              >
+                {OPERATIONS_EMAIL_TEMPLATES.map((tpl) => (
+                  <option key={tpl.key} value={tpl.key}>
+                    {tpl.key}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={testBusy}
+                onClick={() => void handleSendTestEmail()}
+                data-testid="super-admin-test-email-btn"
+                className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-[#167F5E] hover:bg-[#123D35] disabled:opacity-60 px-3 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {testBusy
+                  ? tr('Đang gửi...', 'Sending...')
+                  : tr('Gửi email thử tới tôi (Super Admin)', 'Send test email to me')}
+              </button>
+            </div>
+          )}
         </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {OPERATIONS_EMAIL_TEMPLATES.map((tpl) => (
             <div key={tpl.key} className="rounded-lg border border-[#E2E0D8] bg-[#F7F6F2]/60 px-3 py-2 flex items-center justify-between gap-2">
@@ -299,7 +394,62 @@ export function BusinessOperationsCenter() {
         </div>
       </section>
 
-      {/* Refund Review Queue (reusing SQL 010 payment_refunds + SQL 020 RPC) */}
+      {/* Support Ticket Queue (SQL 020 + 021 RPC) */}
+      <section className="rounded-2xl border border-[#E2E0D8] bg-white p-5 sm:p-6 space-y-3">
+        <h3 className="font-display text-base font-bold text-[#123D35]">
+          {tr('Hàng đợi Hỗ trợ khách hàng & Ghi chú nội bộ', 'Support Ticket Queue & Internal Notes')}
+        </h3>
+        <input
+          type="text"
+          value={ticketNote}
+          onChange={(e) => setTicketNote(e.target.value)}
+          placeholder={tr('Ghi chú nội bộ (chỉ nhân sự thấy, ẩn với khách hàng)...', 'Internal staff note (hidden from customers)...')}
+          className="w-full h-9 rounded-lg border border-[#E2E0D8] px-3 text-xs"
+        />
+        {tickets.length === 0 ? (
+          <p className="text-xs text-[#6B7280]">
+            {demoMode
+              ? tr('DEMO không hiển thị ticket mẫu như dữ liệu khách hàng thật.', 'DEMO does not display sample tickets as live customer records.')
+              : tr('Chưa có yêu cầu hỗ trợ nào trên Supabase.', 'No support tickets recorded on Supabase yet.')}
+          </p>
+        ) : (
+          <div className="divide-y divide-[#E2E0D8]">
+            {tickets.map((tkt) => (
+              <div key={tkt.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#123D35] truncate">{tkt.subject}</div>
+                  <div className="text-[#4B5563]">
+                    {tkt.category} · {tkt.priority} · {tkt.status}
+                    {tkt.satisfaction_rating ? ` · CSAT ${tkt.satisfaction_rating}/5` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {tkt.status === 'OPEN' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTicketUpdate(tkt.id, 'IN_PROGRESS', tkt.priority)}
+                      className="rounded-md bg-amber-50 border border-amber-200 px-2 py-1 font-semibold text-amber-800 cursor-pointer"
+                    >
+                      {tr('Đang xử lý', 'In Progress')}
+                    </button>
+                  )}
+                  {(tkt.status === 'OPEN' || tkt.status === 'IN_PROGRESS') && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTicketUpdate(tkt.id, 'RESOLVED', tkt.priority)}
+                      className="rounded-md bg-[#E5F8F2] border border-[#A7F3D0] px-2 py-1 font-semibold text-[#0D6B4F] cursor-pointer"
+                    >
+                      {tr('Đã xử lý', 'Resolve')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Refund Review Queue (reusing SQL 010 payment_refunds + SQL 021 strict transitions) */}
       <section className="rounded-2xl border border-[#E2E0D8] bg-white p-5 sm:p-6 space-y-3">
         <h3 className="font-display text-base font-bold text-[#123D35]">
           {tr('Duyệt yêu cầu hoàn tiền & Đối soát thủ công', 'Refund Request Review & Manual Reconciliation')}
@@ -342,6 +492,15 @@ export function BusinessOperationsCenter() {
                       {tr('Từ chối', 'Reject')}
                     </button>
                   </div>
+                )}
+                {rf.status === 'APPROVED' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRefundDecision(rf.id, 'COMPLETED_EXTERNAL')}
+                    className="rounded-md bg-[#F3F2ED] border border-[#E2E0D8] px-2.5 py-1 font-semibold text-[#123D35] cursor-pointer shrink-0"
+                  >
+                    {tr('Đã hoàn ngoài hệ thống', 'Mark Completed')}
+                  </button>
                 )}
               </div>
             ))}

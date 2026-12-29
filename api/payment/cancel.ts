@@ -40,7 +40,7 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     }
 
     const cfg = getPayosEnvConfig();
-    if (!cfg.enabled || !cfg.configured) {
+    if ((!cfg.enabled && !cfg.controlledLiveTestAllowed) || !cfg.configured) {
       res.status(503).json({
         error: 'Thanh toán thực hiện đang TẮT hoặc chưa cấu hình payOS.',
         code: 'PAYMENT_DISABLED',

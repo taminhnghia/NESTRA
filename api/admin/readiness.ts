@@ -128,20 +128,34 @@ async function verifyActiveAdminBearer(
         signal: AbortSignal.timeout(4000),
       }
     );
-    if (!profRes.ok) return { authorized: false, isSuperAdmin: false };
-    const rows = (await profRes.json().catch(() => [])) as Array<{
-      platform_role?: string;
-      role_approved?: boolean;
-      account_status?: string;
-    }>;
-    const p = rows[0];
-    const authorized = Boolean(
-      p &&
-        p.account_status !== 'SUSPENDED' &&
-        p.role_approved === true &&
-        (p.platform_role === 'admin' || p.platform_role === 'super_admin')
+    if (profRes.ok) {
+      const rows = (await profRes.json().catch(() => [])) as Array<{
+        platform_role?: string;
+        role_approved?: boolean;
+        account_status?: string;
+      }>;
+      const p = rows[0];
+      const authorized = Boolean(
+        p &&
+          p.account_status !== 'SUSPENDED' &&
+          p.role_approved === true &&
+          (p.platform_role === 'admin' || p.platform_role === 'super_admin')
+      );
+      return { authorized, isSuperAdmin: authorized && p?.platform_role === 'super_admin' };
+    }
+    // Fallback for 52-table NESTRA-Pro schema (uses organization_memberships instead of profiles)
+    const memRes = await fetch(
+      `${baseUrl}/rest/v1/organization_memberships?user_id=eq.${encodeURIComponent(user.id)}&status=eq.ACTIVE&select=role&limit=10`,
+      {
+        method: 'GET',
+        headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` },
+        signal: AbortSignal.timeout(4000),
+      }
     );
-    return { authorized, isSuperAdmin: authorized && p?.platform_role === 'super_admin' };
+    if (!memRes.ok) return { authorized: false, isSuperAdmin: false };
+    const memRows = (await memRes.json().catch(() => [])) as Array<{ role?: string }>;
+    const isAdmin = memRows.some((m) => m.role === 'platform_admin' || m.role === 'super_admin');
+    return { authorized: isAdmin, isSuperAdmin: isAdmin };
   } catch {
     return { authorized: false, isSuperAdmin: false };
   }
@@ -289,7 +303,7 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   const isDemo = profile === 'DEMO';
 
   const supabaseUrl = (readEnv('SUPABASE_URL') || readEnv('VITE_SUPABASE_URL')).replace(/\/+$/, '');
-  const publishableKey = readEnv('VITE_SUPABASE_PUBLISHABLE_KEY');
+  const publishableKey = readEnv('VITE_SUPABASE_PUBLISHABLE_KEY') || readEnv('SUPABASE_PUBLISHABLE_KEY');
   const secretKey = readEnv('SUPABASE_SECRET_KEY');
   const googleClientId = readEnv('VITE_GOOGLE_CLIENT_ID');
   const resendApiKey = readEnv('RESEND_API_KEY');
@@ -950,6 +964,8 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
 
   res.status(200).json({
     service: 'NESTRA',
+    edition: 'V4 Unified',
+    unifiedVersion: '4.0.0-pilot.1',
     buildVersion: BUILD_VERSION,
     deploymentProfile: profile,
     callerVerifiedAdmin: callerAuthorizedForLiveProbe,

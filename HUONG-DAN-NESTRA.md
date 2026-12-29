@@ -8,57 +8,49 @@ Tài liệu duy nhất bằng tiếng Việt giúp bạn thiết lập, kiểm t
 - **Thư mục `/demo` đóng băng**: không sửa đổi, không trộn dữ liệu sang `OFFICIAL`.
 - **Thanh toán thật & thương mại**: vẫn **khóa mặc định** (`PAYMENT_MODE=DISABLED`, `REAL_PAYMENT_ENABLED=false`, `COMMERCIAL_ENABLED=false`, `VITE_ALLOW_INDEXING=false`) cho đến khi bạn trực tiếp phê duyệt.
 
-## 2. Thiết lập một lần trên Supabase (chỉ bổ sung, không xóa dữ liệu)
-- Dự án Supabase chính thức: **`https://drtgwvhwjpqbxyhwxxua.supabase.co`** (đã có 52 bảng `NESTRA-Pro`, bật RLS cả 52 bảng, 47 bảng đã có policy).
-1. Sao chép `.env.example` thành `.env.local` và điền biến môi trường thật (không bao giờ commit secret key).
-2. Mở **Supabase SQL Editor** và chạy **1 lần** tệp **`NESTRA_UNIFIED_SETUP.sql`**:
-   - Khóa/bổ sung policy tối thiểu cho **5 bảng chưa có policy**: `user_profiles`, `subscription_plans`, `rate_limit_buckets`, `replay_nonces`, `schema_migrations` (3 bảng nội bộ bị chặn hoàn toàn với `anon`/`authenticated`).
-   - Thêm cột `experience_batch_id` (nullable) và partial index để tách biệt dữ liệu trải nghiệm khỏi dữ liệu thật.
-   - Bổ sung cờ `is_simulated` và ràng buộc cấm tự khóa cửa vì công nợ (`auto_lock_on_debt_forbidden = TRUE`).
-   - Cài trigger khóa sửa/xóa kỳ kế toán đã đóng trên `invoices` và `ledger_entries`.
-   - Cài RPC `nestra_bootstrap_super_admin_verified(target_email)` (chỉ cấp `platform_admin` khi `email_confirmed_at IS NOT NULL`) và `nestra_verify_unified_schema()`.
-3. Kiểm tra cuối script trả về `"ok": true`, `"expectedTables": 52`, `"tablesWithoutPolicies": []`.
-4. Sau khi đăng nhập thật ít nhất 1 lần và đã xác minh email, chạy trong SQL Editor:
+## 2. Thiết lập một lần trên Supabase (bộ 5 file SQL, chỉ bổ sung)
+- Dự án Supabase chính thức: **`https://drtgwvhwjpqbxyhwxxua.supabase.co`** (giữ nguyên toàn bộ 52 bảng `NESTRA-Pro`, đã bật RLS).
+Chạy theo đúng thứ tự trong **Supabase SQL Editor**:
+1. **`NESTRA_UNIFIED_PREFLIGHT.sql`** *(chỉ đọc)* — kiểm tra 52 bảng, RLS, bảng thiếu policy, trạng thái bảng payOS bridge và tài khoản `taminhnghia.com@gmail.com`.
+2. **`NESTRA_UNIFIED_SETUP.sql`** *(chạy 1 lần, chạy lại an toàn)*:
+   - Khóa/bổ sung policy tối thiểu cho **5 bảng chưa có policy**: `user_profiles`, `subscription_plans`, `rate_limit_buckets`, `replay_nonces`, `schema_migrations`.
+   - Thêm cột `experience_batch_id`, cờ `is_simulated` + cấm tự khóa cửa vì công nợ, trigger khóa kỳ kế toán.
+   - Tạo thêm (nếu chưa có) 6 bảng cầu nối `payment_orders`, `payment_transactions`, `payment_webhook_events`, `payment_webhook_security_logs`, `payment_reconciliations`, `payment_audit_logs` + RPC `nestra_process_payos_webhook` (chỉ `service_role`).
+   - Cài RPC `nestra_bootstrap_super_admin_verified(target_email)` và `nestra_verify_unified_schema()`.
+3. Kích hoạt Super Admin (sau khi đăng nhập thật & xác minh email):
    ```sql
    SELECT public.nestra_bootstrap_super_admin_verified('taminhnghia.com@gmail.com');
    ```
+4. **`NESTRA_UNIFIED_SEED.sql`** *(chỉ khi cần dữ liệu trải nghiệm)* — mặc định `v_tier := 'SMALL'`, gắn `EXP_MASTER_V4`, **0 tài khoản `auth.users`**.
+5. **`NESTRA_UNIFIED_VERIFY.sql`** *(chỉ đọc)* — xác nhận `ok = true`, đủ 52 bảng + RLS + policy, tách bạch dữ liệu thật vs mẫu, và không có thiết bị nào tự khóa cửa vì nợ.
+6. *(Khi cần dọn mẫu trước mở bán)* **`NESTRA_UNIFIED_CLEANUP.sql`** — mặc định `ROLLBACK;`, chỉ đổi `COMMIT;` sau khi đối chiếu số lượng.
 
 ## 3. Cách kiểm tra nhanh từng vai trò
 - **Khách tìm nhà**: `/`, `/tim-kiem`, `/phong-tro`, `/studio`, `/can-ho`, `/duplex`, `/ky-tuc-xa`, `/co-living`, `/nha-nguyen-can`, `/video`, `/ban-do`, `/qr/:token`.
-- **Đổi 6 bản hiển thị (5 ngôn ngữ)**: nhấn nút ngôn ngữ trên thanh tiêu đề để tìm và chọn **`Tiếng Việt`**, **`English`**, **`简体中文`**, **`繁體中文`**, **`한국어`**, **`Русский`**. Gói `zh-Hans`, `zh-Hant`, `ko`, `ru` gắn nhãn **Beta**. Đơn vị tiền tệ gốc của giao dịch luôn được giữ nguyên.
+- **Đổi 6 bản hiển thị (5 ngôn ngữ)**: nhấn nút ngôn ngữ trên thanh tiêu đề để chọn **`Tiếng Việt`**, **`English`**, **`简体中文`**, **`繁體中文`**, **`한국어`**, **`Русский`**.
 - **Chủ nhà / Vận hành**: `/host`, `/host/executive`, `/dang-tin`.
-- **Chủ sở hữu**: `/owner/dashboard` (cách ly 2 phía, không lộ biên lợi nhuận nội bộ hay hoa hồng môi giới).
-- **Cư dân**: `/tenant` (mọi thiết bị IoT/khóa chưa liên kết phần cứng thật được gắn nhãn **MÔ PHỎNG**; **tuyệt đối không tự khóa cửa vì công nợ**).
+- **Chủ sở hữu**: `/owner/dashboard` (cách ly 2 phía).
+- **Cư dân**: `/tenant` (thiết bị IoT chưa nối phần cứng thật gắn nhãn **MÔ PHỎNG**; **cấm tự khóa cửa vì công nợ**).
 - **Môi giới**: `/broker/dashboard` (chặn tự duyệt hoa hồng).
 - **Đối tác & Nhà cung cấp dịch vụ**: `/partner` và `/provider`.
-- **Quản trị tối cao**: `/admin` (Trung tâm trạng thái 15 dịch vụ — kiểm tra trực tiếp 52 bảng schema, 5 bảng policy và allowlist payOS).
+- **Quản trị tối cao**: `/admin` (kiểm tra 15 dịch vụ, schema 52 bảng & payOS allowlist).
 
 ## 4. Tạo & dọn dữ liệu trải nghiệm (gắn thẻ `EXP_MASTER_V4`, 0 tài khoản `auth.users`)
-- **Tạo dữ liệu trên Supabase**: mở SQL Editor và chạy **`NESTRA_UNIFIED_SEED.sql`**:
-  - Mặc định **`v_tier := 'SMALL'`** (an toàn với gói Supabase Free: 20 tài sản, 200 phòng, 120 tin, 160 hợp đồng, 600 hóa đơn, 400 thanh toán mô phỏng `SIM-`, 100 Mini Mart, 6 tháng).
-  - Có thể đổi thành **`'MEDIUM'`** hoặc **`'FULL'`** (1.000 tài sản, 10.000 phòng, 5.000 tin, 500 chủ nhà, 500 môi giới, 8.000 hợp đồng, 50.000 hóa đơn, 30.000 thanh toán mô phỏng, 2.000 Mini Mart, 24 tháng — nên dùng gói Supabase Pro).
-  - Toàn bộ dòng mẫu đều gắn `experience_batch_id = 'EXP_MASTER_V4'` và không tạo bất kỳ dòng nào trong `auth.users`.
-- **Dọn dữ liệu mẫu trước khi Go Live**: chạy **`NESTRA_UNIFIED_CLEANUP.sql`**:
-  - Mặc định kết thúc bằng **`ROLLBACK;`** để xem trước số lượng bản ghi sẽ xóa.
-  - Chỉ đổi thành **`COMMIT;`** sau khi bạn xác nhận toàn bộ số đếm đều chỉ thuộc lô `EXP_MASTER_V4`.
-- **Script cục bộ (tùy chọn không đụng Supabase)**:
-  ```bash
-  bun scripts/seed-v4-dataset.ts --batch=ci-v4 --profile=ci --dry-run
-  bun scripts/seed-v4-dataset.ts --cleanup --batch=ci-v4
-  ```
+- **`SMALL`** (mặc định, Supabase Free): 20 tài sản, 200 phòng, 120 tin, 160 hợp đồng, 600 hóa đơn, 400 thanh toán mô phỏng `SIM-`, 100 Mini Mart, 6 tháng.
+- **`MEDIUM`** / **`FULL`** (1.000 tài sản, 10.000 phòng, 5.000 tin, 500 chủ nhà, 500 môi giới, 8.000 hợp đồng, 50.000 hóa đơn, 30.000 thanh toán mô phỏng, 2.000 Mini Mart, 24 tháng).
+- Script cục bộ (không đụng Supabase): `bun scripts/seed-v4-dataset.ts --batch=ci-v4 --profile=ci --dry-run`.
 
 ## 5. Thanh toán payOS & chế độ kiểm thử có kiểm soát
-- Thương mại đại trà vẫn **TẮT mặc định** (`COMMERCIAL_ENABLED=false`, `PAYMENT_MODE=DISABLED`).
-- Không đánh dấu đã thanh toán từ URL redirect trình duyệt; chỉ cập nhật qua webhook HMAC hợp lệ (`POST /api/payment/webhook`).
-- Khi cần kiểm thử thật một số tài khoản được duyệt mà **không** mở bán đại trà, đặt trên Vercel:
-  - `PAYMENT_MODE=LIVE`, `REAL_PAYMENT_ENABLED=true`, `COMMERCIAL_ENABLED=false`
-  - `PAYMENT_TEST_ALLOWLIST_EMAILS=email1@domain.com,email2@domain.com`
-  - Hệ thống vẫn chặn mọi email ngoài danh sách hoặc chưa xác minh (`email_confirmed_at`).
-- Với kiểm thử không tốn tiền, dùng bộ mô phỏng 8 kịch bản tại `shared/unified/payosSimulator.ts`.
+- Giữ **`COMMERCIAL_ENABLED=false`**, **`PAYMENT_MODE=DISABLED`**.
+- Không đánh dấu đã thanh toán từ URL redirect; chỉ qua webhook HMAC `POST /api/payment/webhook`.
+- Kiểm thử thật có giới hạn (chỉ tài khoản đã duyệt và đã xác minh email): đặt `PAYMENT_MODE=LIVE`, `REAL_PAYMENT_ENABLED=true`, `COMMERCIAL_ENABLED=false`, và `PAYMENT_TEST_ALLOWLIST_EMAILS=email@domain.com`.
 
-## 6. Việc bạn cần làm 1 lần trên dashboard ngoài
-- [ ] **GitHub**: Đẩy code lên repo `taminhnghia/NESTRA` từ máy có `.git` (sandbox này không gắn `.git`).
-- [ ] **Supabase (`drtgwvhwjpqbxyhwxxua`)**: Chạy `NESTRA_UNIFIED_SETUP.sql` → đăng nhập thật & chạy `nestra_bootstrap_super_admin_verified('taminhnghia.com@gmail.com')` → chạy `NESTRA_UNIFIED_SEED.sql` (chọn `SMALL` trước).
-- [ ] **Vercel (`nestra-jet-eight.vercel.app` & `nestra.asia`)**: Khai báo biến môi trường server (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `APP_URL`, `APP_BASE_URL`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `VITE_GOOGLE_CLIENT_ID`, `PAYOS_*`), giữ `COMMERCIAL_ENABLED=false` cho đến khi duyệt mở bán.
-- [ ] **payOS**: Đăng ký webhook HTTPS `https://nestra-jet-eight.vercel.app/api/payment/webhook` (hoặc `https://nestra.asia/api/payment/webhook` khi chuyển domain chính).
-- [ ] **Kiểm tra trình duyệt & ngôn ngữ**: Chạy Playwright E2E trên máy/CI có Chromium và duyệt bản dịch 4 gói ngôn ngữ Beta (`简体中文`, `繁體中文`, `한국어`, `Русский`).
+## 6. Biến môi trường Vercel & kích hoạt Live Pilot tuần tự (`nestra.asia`)
+- **Đã có (8 biến)**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `APP_BASE_URL`, `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`.
+- **Cần thêm bắt buộc trên Vercel**:
+  - `SUPABASE_SECRET_KEY` *(chỉ Server, định dạng `sb_secret_...`, tuyệt đối KHÔNG dùng `sb_publishable_...` hay tiền tố `VITE_`)*
+  - `DEPLOYMENT_PROFILE=OFFICIAL`, `VITE_DEPLOYMENT_PROFILE=OFFICIAL`, `VITE_DATA_MODE=CONNECTED_SUPABASE`
+  - `APP_URL=https://nestra.asia` (đảm bảo `APP_BASE_URL=https://nestra.asia`)
+- **Kích hoạt tuần tự (chỉ bật sau khi test PASS)**: `REAL_DATABASE_ENABLED` → `REAL_AUTH_ENABLED` → `REAL_STORAGE_ENABLED` → `REAL_CHAT_ENABLED`.
+- **Tùy chọn**: `VITE_GOOGLE_CLIENT_ID` (Google One Tap), `RESEND_API_KEY` + `RESEND_FROM_EMAIL` (Email), `PAYMENT_TEST_ALLOWLIST_EMAILS` (test payOS có giới hạn).
+- **Redeploy**: sau khi thêm biến trên Vercel → `Deployments` → `Redeploy` (bỏ cache build) → kiểm tra `GET https://nestra.asia/api/health` trả `"edition": "V4 Unified"`, `"status": "OK"`, `"databaseReadiness": "CONFIG_PRESENT"`.

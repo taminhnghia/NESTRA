@@ -1,5 +1,7 @@
 {
   "version": "3.1.0-beta.1",
+  "edition": "V4 Unified",
+  "unifiedVersion": "4.0.0-pilot.1",
   "appEnv": "BETA",
   "dataMode": "DEMO_LOCAL",
   "authMode": "DEMO",

@@ -57,8 +57,13 @@ export default function handler(req: MinimalApiReq, res: MinimalApiRes): void {
         : 'OFFICIAL';
 
     const hasSupabaseUrl = Boolean(readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL'));
-    const hasPublishableKey = Boolean(readEnv('VITE_SUPABASE_PUBLISHABLE_KEY'));
-    const hasSecretKey = Boolean(readEnv('SUPABASE_SECRET_KEY'));
+    const publishableKey = readEnv('VITE_SUPABASE_PUBLISHABLE_KEY') || readEnv('SUPABASE_PUBLISHABLE_KEY');
+    const secretKey = readEnv('SUPABASE_SECRET_KEY');
+    const hasPublishableKey = Boolean(publishableKey && !publishableKey.startsWith('sb_secret_'));
+    const secretKeyMisconfigured = Boolean(
+      secretKey && (secretKey.startsWith('sb_publishable_') || secretKey === publishableKey)
+    );
+    const hasSecretKey = Boolean(secretKey && !secretKeyMisconfigured);
     const hasDatabaseUrl = Boolean(readEnv('DATABASE_URL'));
 
     const isDemo = deploymentProfile === 'DEMO';
@@ -66,7 +71,7 @@ export default function handler(req: MinimalApiReq, res: MinimalApiRes): void {
     const contradictory =
       (deploymentProfile === 'OFFICIAL' && rawDataMode === 'DEMO_LOCAL') ||
       (deploymentProfile === 'DEMO' && (rawDataMode === 'CONNECTED_SUPABASE' || rawDataMode === 'CONNECTED'));
-    const misconfigured = isInvalid || contradictory;
+    const misconfigured = isInvalid || contradictory || (!isDemo && secretKeyMisconfigured);
 
     const dataMode = misconfigured
       ? 'MISCONFIGURED'
@@ -92,6 +97,8 @@ export default function handler(req: MinimalApiReq, res: MinimalApiRes): void {
 
     res.status(200).json({
       service: 'NESTRA',
+      edition: 'V4 Unified',
+      unifiedVersion: '4.0.0-pilot.1',
       status: misconfigured ? 'MISCONFIGURED' : 'OK',
       deploymentProfile,
       dataMode,

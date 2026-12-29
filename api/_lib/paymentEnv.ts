@@ -101,6 +101,8 @@ export function isPaymentTestUserAllowed(
 export interface ServerSupabaseEnv {
   url: string;
   secretKey: string;
+  publishableKeyConfigured: boolean;
+  secretKeyMisconfigured: boolean;
   configured: boolean;
   missingVars: string[];
 }
@@ -225,15 +227,21 @@ export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEn
 
 export function getServerSupabaseEnvConfig(env: NodeJS.ProcessEnv = process.env): ServerSupabaseEnv {
   const url = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').trim();
+  const publishableKey = (env.VITE_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || '').trim();
   const secretKey = (env.SUPABASE_SECRET_KEY || '').trim();
+  const secretKeyMisconfigured = Boolean(
+    secretKey && (secretKey.startsWith('sb_publishable_') || secretKey === publishableKey)
+  );
   const missingVars: string[] = [];
   if (!url) missingVars.push('VITE_SUPABASE_URL');
   if (!secretKey) missingVars.push('SUPABASE_SECRET_KEY');
 
   return {
     url,
-    secretKey,
-    configured: missingVars.length === 0,
+    secretKey: secretKeyMisconfigured ? '' : secretKey,
+    publishableKeyConfigured: Boolean(publishableKey && !publishableKey.startsWith('sb_secret_')),
+    secretKeyMisconfigured,
+    configured: missingVars.length === 0 && !secretKeyMisconfigured,
     missingVars,
   };
 }

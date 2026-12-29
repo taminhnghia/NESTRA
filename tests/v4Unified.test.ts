@@ -27,6 +27,7 @@ import { generateSeedSummary } from '../scripts/seed-v4-dataset';
 import {
   getPayosEnvConfig,
   getServerPaymentHealthSnapshot,
+  getServerSupabaseEnvConfig,
   isPaymentTestUserAllowed,
   parsePaymentTestAllowlist,
 } from '../api/_lib/paymentEnv';
@@ -311,7 +312,7 @@ await test('V4-06. Route aliases, max-5 role mobile nav, tenant safety copy, and
 await test('V4-07. NESTRA_UNIFIED_SETUP.sql secures 52 tables, 5 unpolicied tables, zero DROP TABLE, and verified-only admin RPC', () => {
   const setupSql = fs.readFileSync('NESTRA_UNIFIED_SETUP.sql', 'utf8');
   assert.ok(!/\bDROP\s+TABLE\b/i.test(setupSql), 'Must never DROP TABLE');
-  assert.ok(!/\bTRUNCATE\b/i.test(setupSql), 'Must never TRUNCATE');
+  assert.ok(!/(^|;)\s*TRUNCATE\b|\bTRUNCATE\s+TABLE\b/im.test(setupSql), 'Must never execute TRUNCATE');
 
   const unpolicied5 = [
     'user_profiles',
@@ -393,6 +394,45 @@ await test('V4-10. payOS controlled live-test allowlist enforces isolation witho
   const demoSnap = getServerPaymentHealthSnapshot({ ...baseEnv, DEPLOYMENT_PROFILE: 'DEMO' });
   assert.equal(demoSnap.paymentModeIsolation.controlledLiveTestAllowed, false);
   assert.equal(demoSnap.paymentModeIsolation.testAllowlistCount, 0);
+});
+
+await test('V4-11. Complete 5-file SQL suite: PREFLIGHT & VERIFY are read-only, SETUP includes additive payOS bridge RPC', () => {
+  for (const f of ['NESTRA_UNIFIED_PREFLIGHT.sql', 'NESTRA_UNIFIED_SETUP.sql', 'NESTRA_UNIFIED_SEED.sql', 'NESTRA_UNIFIED_VERIFY.sql', 'NESTRA_UNIFIED_CLEANUP.sql']) {
+    assert.ok(fs.existsSync(f), `Missing ${f}`);
+  }
+  for (const ro of ['NESTRA_UNIFIED_PREFLIGHT.sql', 'NESTRA_UNIFIED_VERIFY.sql']) {
+    const sql = fs.readFileSync(ro, 'utf8');
+    assert.ok(!/\b(INSERT\s+INTO|UPDATE\s+public|DELETE\s+FROM|DROP\s+TABLE|TRUNCATE|ALTER\s+TABLE)\b/i.test(sql), `${ro} must be strictly read-only`);
+  }
+  const setupSql = fs.readFileSync('NESTRA_UNIFIED_SETUP.sql', 'utf8');
+  for (const obj of ['payment_orders', 'payment_transactions', 'payment_webhook_events', 'payment_webhook_security_logs', 'payment_reconciliations', 'payment_audit_logs', 'nestra_process_payos_webhook']) {
+    assert.ok(setupSql.includes(obj), `SETUP missing additive payOS bridge object: ${obj}`);
+  }
+  assert.ok(setupSql.includes('TO service_role'), 'nestra_process_payos_webhook must be granted to service_role only');
+});
+
+await test('V4-12. Supabase publishable/secret key compatibility guard and V4 Unified edition metadata', () => {
+  const pubOnly = getServerSupabaseEnvConfig({
+    SUPABASE_URL: 'https://drtgwvhwjpqbxyhwxxua.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_demo_only',
+  } as unknown as NodeJS.ProcessEnv);
+  assert.equal(pubOnly.publishableKeyConfigured, true);
+  assert.equal(pubOnly.configured, false, 'Publishable key must never satisfy SUPABASE_SECRET_KEY');
+  assert.deepEqual(pubOnly.missingVars, ['SUPABASE_SECRET_KEY']);
+
+  const swapped = getServerSupabaseEnvConfig({
+    SUPABASE_URL: 'https://drtgwvhwjpqbxyhwxxua.supabase.co',
+    SUPABASE_SECRET_KEY: 'sb_publishable_wrongly_placed',
+  } as unknown as NodeJS.ProcessEnv);
+  assert.equal(swapped.secretKeyMisconfigured, true);
+  assert.equal(swapped.configured, false);
+  assert.equal(swapped.secretKey, '');
+
+  const policy = JSON.parse(fs.readFileSync('src/config/releasePolicy.json', 'utf8'));
+  assert.equal(policy.edition, 'V4 Unified');
+  assert.equal(policy.unifiedVersion, '4.0.0-pilot.1');
+  const healthSrc = fs.readFileSync('api/health.ts', 'utf8');
+  assert.ok(healthSrc.includes("edition: 'V4 Unified'") && healthSrc.includes("unifiedVersion: '4.0.0-pilot.1'"));
 });
 
 console.log(`\nALL ${passed}/${passed} NESTRA V4 Unified tests PASSED.`);

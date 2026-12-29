@@ -336,22 +336,39 @@ await test('V4-07. NESTRA_UNIFIED_SETUP.sql secures 52 tables, 5 unpolicied tabl
   assert.equal(new Set(tables).size, 52, `Expected exactly 52 unique tables, got ${new Set(tables).size}`);
 });
 
-await test('V4-08. NESTRA_UNIFIED_SEED.sql and CLEANUP.sql stay isolated, valid, and default to ROLLBACK', () => {
+await test('V4-08. NESTRA_UNIFIED_SEED.sql and CLEANUP.sql default to MEDIUM, stay isolated, unverified, and consistent', () => {
   const seedSql = fs.readFileSync('NESTRA_UNIFIED_SEED.sql', 'utf8');
-  assert.ok(seedSql.includes("v_tier TEXT := 'SMALL'"), 'Default tier must be SMALL for Supabase Free');
+  assert.ok(seedSql.includes("v_tier TEXT := 'MEDIUM'"), 'Default tier must be MEDIUM');
   assert.ok(seedSql.includes("v_batch TEXT := 'EXP_MASTER_V4'"));
   assert.ok(seedSql.includes('v_props := 1000') && seedSql.includes('v_rooms := 10000') && seedSql.includes('v_listings := 5000'));
   assert.ok(seedSql.includes('v_contracts := 8000') && seedSql.includes('v_invoices := 50000') && seedSql.includes('v_payments := 30000'));
   assert.ok(seedSql.includes('v_products := 2000') && seedSql.includes('v_months := 24'));
   assert.ok(!/INSERT\s+INTO\s+auth\.users/i.test(seedSql), 'Must never insert into auth.users');
-  assert.ok(seedSql.includes("'MANUAL_CONFIRMED'"), 'Must use valid listings.location_source value');
-  assert.ok(!seedSql.includes("'MANUAL_PIN'"), 'MANUAL_PIN violates CHECK constraint');
+  // City-accurate coordinates for all 6 cities
+  for (const city of ['TP. Hồ Chí Minh', 'Hà Nội', 'Đà Nẵng', 'Cần Thơ', 'Hải Phòng', 'Huế']) {
+    assert.ok(seedSql.includes(`'${city}'`), `Missing city center coords for ${city}`);
+  }
+  assert.ok(seedSql.includes('v_base_lats') && seedSql.includes('v_base_lngs') && seedSql.includes('v_wards_by_city'));
+  // Unverified coords & unpublished marketplace isolation
+  assert.ok(seedSql.includes("'DEMO'"), 'Listings must use location_source = DEMO');
+  assert.ok(!seedSql.includes("'MANUAL_CONFIRMED'"), 'Sample coords must never be marked MANUAL_CONFIRMED');
+  assert.ok(seedSql.includes('location_confirmed, location_updated_at'), 'Must explicitly set location_confirmed = FALSE');
+  assert.ok(seedSql.includes('SEED_INVARIANT_FAILED'), 'Must run post-seed invariant verification');
+  // Dynamic user_profiles -> auth.users FK guard
+  assert.ok(seedSql.includes('v_profiles_require_auth_fk'));
+  assert.ok(seedSql.includes("con.confrelid = 'auth.users'::regclass"));
+  // Simulated payments never pretend webhook_verified or PAYOS
+  assert.ok(seedSql.includes("'MANUAL_ADJUSTMENT'"), 'Simulated payments must not use PAYOS provider');
+  assert.ok(seedSql.includes('webhook_verified'), 'Payments insert must explicitly set webhook_verified = FALSE');
   assert.ok(seedSql.includes('idempotency_key'), 'payments insert must include idempotency_key');
   assert.ok(seedSql.includes('city'), 'organizations insert must include city');
 
   const cleanupSql = fs.readFileSync('NESTRA_UNIFIED_CLEANUP.sql', 'utf8');
   assert.ok(cleanupSql.trimEnd().endsWith('ROLLBACK;'), 'Cleanup must default to ROLLBACK;');
   assert.ok(cleanupSql.includes("experience_batch_id = 'EXP_MASTER_V4'"));
+  assert.ok(cleanupSql.includes('remaining_exp_rows_should_be_zero'));
+  assert.ok(cleanupSql.includes('auth_sandbox_users'));
+  assert.ok(cleanupSql.includes('organization_memberships'));
   assert.ok(!/DELETE\s+FROM\s+public\.[a-z_]+\s*;/i.test(cleanupSql), 'Every DELETE must be strictly scoped');
 });
 

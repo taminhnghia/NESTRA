@@ -1,10 +1,11 @@
-import { verifySupabaseBearerToken } from '../_lib/supabaseServer.js';
 import {
   ALL_29_RESOURCES,
-  buildParameterizedInsertSql,
-  resolveResourceSpec,
 } from '../../shared/unified/businessResourceRouter.js';
 import { DomainError } from '../../shared/unified/types.js';
+import {
+  executeSupabaseResourceRequest,
+  resolveUnifiedCaller,
+} from '../_lib/unifiedSupabaseService.js';
 
 interface ApiReq {
   method?: string;
@@ -18,60 +19,40 @@ interface ApiRes {
   status: (code: number) => { json: (body: unknown) => void };
 }
 
-function getHeader(headers: ApiReq['headers'], key: string): string | undefined {
-  const raw = headers?.[key] ?? headers?.[key.toLowerCase()];
-  return Array.isArray(raw) ? raw[0] : raw;
+function qStr(val: string | string[] | undefined): string {
+  return String(Array.isArray(val) ? val[0] : val || '').trim();
 }
 
 /**
- * Authenticated Business Resource Gateway (29 canonical resources).
- * Uses real Supabase bearer auth and parameterized SQL specs only.
- * Returns 503 honestly when server database credentials are not configured.
+ * Real Supabase-connected Business Resource Gateway (all 29 canonical resources).
  */
 export default async function handler(req: ApiReq, res: ApiRes) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
-  const auth = await verifySupabaseBearerToken(getHeader(req.headers, 'authorization'));
+  const resource = qStr(req.query?.resource);
+  const auth = await resolveUnifiedCaller(req.headers, { requireOrg: Boolean(resource) });
   if (!auth.ok) {
-    res.status(auth.status).json({ ok: false, error: auth.error });
+    res.status(auth.status).json({ ok: false, code: auth.code, error: auth.error });
     return;
   }
 
-  const rawResource = req.query?.resource;
-  const resource = String(Array.isArray(rawResource) ? rawResource[0] : rawResource || '').trim();
   if (!resource) {
     res.status(200).json({ ok: true, count: ALL_29_RESOURCES.length, resources: ALL_29_RESOURCES });
     return;
   }
 
   try {
-    const { canonicalName, spec } = resolveResourceSpec(resource);
-    const orgId = getHeader(req.headers, 'x-organization-id')?.trim();
-    if (!orgId) {
-      res.status(400).json({ ok: false, code: 'ORG_HEADER_REQUIRED', error: 'Thiếu X-Organization-Id.' });
-      return;
-    }
-
-    if (req.method === 'POST' && req.body && typeof req.body === 'object') {
-      if (spec.immutable || spec.commandOnlyWrite) {
-        res.status(403).json({
-          ok: false,
-          code: spec.immutable ? 'IMMUTABLE_RESOURCE' : 'COMMAND_REQUIRED',
-          error: `${canonicalName} không cho phép ghi trực tiếp qua CRUD.`,
-        });
-        return;
-      }
-      // Validate column allowlist strictly before forwarding to DB
-      buildParameterizedInsertSql(canonicalName, orgId, req.body as Record<string, unknown>);
-    }
-
-    res.status(503).json({
-      ok: false,
-      code: 'DB_MIGRATION_REQUIRED',
-      resource: canonicalName,
-      error: 'Cần cấu hình Supabase server và chạy nối tiếp SQL 001–023 để kích hoạt truy vấn dữ liệu trực tiếp.',
+    const result = await executeSupabaseResourceRequest(auth.caller, {
+      method: req.method || 'GET',
+      resource,
+      id: qStr(req.query?.id) || undefined,
+      search: qStr(req.query?.search) || undefined,
+      limit: qStr(req.query?.limit) ? Number(qStr(req.query?.limit)) : undefined,
+      offset: qStr(req.query?.offset) ? Number(qStr(req.query?.offset)) : undefined,
+      body: req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : undefined,
     });
+    res.status(result.status).json(result.body);
   } catch (err) {
     if (err instanceof DomainError) {
       res.status(err.status).json({ ok: false, code: err.code, error: err.message });

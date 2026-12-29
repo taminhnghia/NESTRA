@@ -69,6 +69,33 @@ export interface PayosEnvConfig {
   realEmailAllowed: boolean;
   deploymentEnv: string;
   deploymentId: string | null;
+  testAllowlistCount: number;
+  controlledLiveTestAllowed: boolean;
+}
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function parsePaymentTestAllowlist(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = (env.PAYMENT_TEST_ALLOWLIST_EMAILS || '').trim();
+  if (!raw) return [];
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const email = part.trim().toLowerCase();
+    if (email && SIMPLE_EMAIL_RE.test(email)) {
+      seen.add(email);
+    }
+  }
+  return Array.from(seen);
+}
+
+export function isPaymentTestUserAllowed(
+  email: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (!email || typeof email !== 'string') return false;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  return parsePaymentTestAllowlist(env).includes(normalized);
 }
 
 export interface ServerSupabaseEnv {
@@ -154,6 +181,16 @@ export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEn
   const rawDeployId = (env.VERCEL_DEPLOYMENT_ID || env.VERCEL_GIT_COMMIT_SHA || '').trim();
   const deploymentId = rawDeployId ? rawDeployId.slice(0, 48) : null;
 
+  const testAllowlist = isDemoProfile ? [] : parsePaymentTestAllowlist(env);
+  const controlledLiveTestAllowed =
+    !isDemoProfile &&
+    paymentMode === 'LIVE' &&
+    realPaymentEnabled &&
+    !commercialEnabled &&
+    testAllowlist.length > 0 &&
+    missingVars.length === 0 &&
+    appBaseUrlApproved;
+
   const liveLinkCreationAllowed =
     !isDemoProfile &&
     paymentMode === 'LIVE' &&
@@ -181,6 +218,8 @@ export function getPayosEnvConfig(env: NodeJS.ProcessEnv = process.env): PayosEn
     realEmailAllowed: !isDemoProfile,
     deploymentEnv,
     deploymentId,
+    testAllowlistCount: testAllowlist.length,
+    controlledLiveTestAllowed,
   };
 }
 
@@ -412,6 +451,9 @@ export function getServerPaymentHealthSnapshot(
     automatedTestingMode: 'MOCK';
     providerSandboxGuaranteed: false;
     liveLinkCreationAllowed: boolean;
+    controlledLiveTestAllowed: boolean;
+    testAllowlistConfigured: boolean;
+    testAllowlistCount: number;
   };
   flags: {
     REAL_DATABASE_ENABLED: boolean;
@@ -461,6 +503,9 @@ export function getServerPaymentHealthSnapshot(
       automatedTestingMode: 'MOCK',
       providerSandboxGuaranteed: false,
       liveLinkCreationAllowed: isDemoProfile ? false : ev.liveApproved,
+      controlledLiveTestAllowed: isDemoProfile ? false : cfg.controlledLiveTestAllowed,
+      testAllowlistConfigured: !isDemoProfile && cfg.testAllowlistCount > 0,
+      testAllowlistCount: isDemoProfile ? 0 : cfg.testAllowlistCount,
     },
     flags: {
       REAL_DATABASE_ENABLED: !isDemoProfile && env.REAL_DATABASE_ENABLED === 'true',

@@ -4,7 +4,7 @@ import {
   isDeferredThirdPartyRentalSku,
   resolveAuthoritativeAmount,
 } from '../_lib/paymentCatalog.js';
-import { getPayosEnvConfig, getServerPaymentHealthSnapshot } from '../_lib/paymentEnv.js';
+import { getPayosEnvConfig, getServerPaymentHealthSnapshot, isPaymentTestUserAllowed } from '../_lib/paymentEnv.js';
 import {
   classifySafeErrorCategory,
   createRequestId,
@@ -45,7 +45,7 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     }
 
     const cfg = getPayosEnvConfig();
-    if (!cfg.enabled || cfg.paymentMode !== 'LIVE') {
+    if (cfg.paymentMode !== 'LIVE' || (!cfg.enabled && !cfg.controlledLiveTestAllowed)) {
       res.status(503).json({
         error: 'Thanh toán thực hiện đang TẮT hoặc ở chế độ cô lập (DISABLED / MOCK / chưa duyệt LIVE).',
         code: 'PAYMENT_DISABLED',
@@ -63,19 +63,34 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       });
       return;
     }
+
+    const auth = await verifySupabaseBearerToken(getHeader(req, 'authorization'));
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, requestId });
+      return;
+    }
+
     const readiness = getServerPaymentHealthSnapshot();
-    if (!readiness.paymentModeIsolation.liveLinkCreationAllowed) {
+    const isMassCommercialLive = cfg.commercialEnabled && readiness.paymentModeIsolation.liveLinkCreationAllowed;
+    const isControlledLiveTest =
+      cfg.controlledLiveTestAllowed &&
+      Boolean(auth.user.email_confirmed_at) &&
+      isPaymentTestUserAllowed(auth.user.email);
+
+    if (!isMassCommercialLive && !isControlledLiveTest) {
+      if (cfg.controlledLiveTestAllowed && !isPaymentTestUserAllowed(auth.user.email)) {
+        res.status(403).json({
+          error: 'Tài khoản chưa nằm trong danh sách kiểm thử payOS được phê duyệt (PAYMENT_TEST_ALLOWLIST_EMAILS).',
+          code: 'PAYMENT_TEST_ALLOWLIST_DENIED',
+          requestId,
+        });
+        return;
+      }
       res.status(503).json({
         error: 'Thanh toán LIVE chưa có đầy đủ bằng chứng xác minh (webhook, đối soát, giao dịch thử, phê duyệt).',
         code: 'PAYMENT_EVIDENCE_INCOMPLETE',
         requestId,
       });
-      return;
-    }
-
-    const auth = await verifySupabaseBearerToken(getHeader(req, 'authorization'));
-    if (!auth.ok) {
-      res.status(auth.status).json({ error: auth.error, requestId });
       return;
     }
 

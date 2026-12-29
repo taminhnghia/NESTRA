@@ -1,5 +1,7 @@
-import { verifySupabaseBearerToken } from '../_lib/supabaseServer.js';
-import { ALL_18_COMMANDS } from '../../shared/unified/commandEngine.js';
+import {
+  executeSupabaseCommand,
+  resolveUnifiedCaller,
+} from '../_lib/unifiedSupabaseService.js';
 
 interface ApiReq {
   method?: string;
@@ -12,14 +14,13 @@ interface ApiRes {
   status: (code: number) => { json: (body: unknown) => void };
 }
 
-function getHeader(headers: ApiReq['headers'], key: string): string | undefined {
+function hStr(headers: ApiReq['headers'], key: string): string | undefined {
   const raw = headers?.[key] ?? headers?.[key.toLowerCase()];
   return Array.isArray(raw) ? raw[0] : raw;
 }
 
 /**
- * Authenticated Atomic Command Gateway (18 unified business commands).
- * Live execution strictly requires verified Supabase auth + server DB migration 023.
+ * Real Supabase-connected Atomic Command Gateway (all 18 unified commands).
  */
 export default async function handler(req: ApiReq, res: ApiRes) {
   res.setHeader('Cache-Control', 'no-store');
@@ -30,37 +31,24 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     return;
   }
 
-  const auth = await verifySupabaseBearerToken(getHeader(req.headers, 'authorization'));
+  const auth = await resolveUnifiedCaller(req.headers, { requireOrg: true });
   if (!auth.ok) {
-    res.status(auth.status).json({ ok: false, error: auth.error });
+    res.status(auth.status).json({ ok: false, code: auth.code, error: auth.error });
     return;
   }
 
   const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-  const command = String(body.command || '').trim().toUpperCase();
-  if (!(ALL_18_COMMANDS as readonly string[]).includes(command)) {
-    res.status(400).json({
-      ok: false,
-      code: 'UNKNOWN_COMMAND',
-      error: `Lệnh không được hỗ trợ: ${command || '(trống)'}`,
-      supported: ALL_18_COMMANDS,
-    });
-    return;
-  }
+  const command = String(body.command || '').trim();
+  const payload = body.payload && typeof body.payload === 'object' ? (body.payload as Record<string, unknown>) : body;
+  const idempotencyKey =
+    (typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()) ||
+    hStr(req.headers, 'idempotency-key') ||
+    undefined;
 
-  if (command.startsWith('PAYOS_') && (process.env.PAYMENT_MODE || 'DISABLED').toUpperCase() === 'DISABLED') {
-    res.status(503).json({
-      ok: false,
-      code: 'PAYMENT_DISABLED',
-      error: 'Thanh toán thật đang bị khóa (PAYMENT_MODE=DISABLED) chờ chủ sở hữu phê duyệt.',
-    });
-    return;
-  }
-
-  res.status(503).json({
-    ok: false,
-    code: 'DB_MIGRATION_REQUIRED',
+  const result = await executeSupabaseCommand(auth.caller, {
     command,
-    error: 'Cần cấu hình Supabase server và chạy SQL 001–023 để thực thi lệnh atomic trên dữ liệu thật.',
+    payload,
+    idempotencyKey,
   });
+  res.status(result.status).json(result.body);
 }

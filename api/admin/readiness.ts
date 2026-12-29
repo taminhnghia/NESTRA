@@ -223,6 +223,42 @@ async function probeMigrationRpc(
   }
 }
 
+async function probeUnifiedSchemaRpc(
+  baseUrl: string,
+  secretKey: string
+): Promise<{
+  ok: boolean;
+  expectedTables: number;
+  missingTables: string[];
+  rlsDisabledTables: string[];
+  tablesWithoutPolicies: string[];
+} | null> {
+  try {
+    const res = await fetch(`${baseUrl}/rest/v1/rpc/nestra_verify_unified_schema`, {
+      method: 'POST',
+      headers: {
+        apikey: secretKey,
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data) return null;
+    return {
+      ok: data.ok === true,
+      expectedTables: typeof data.expectedTables === 'number' ? data.expectedTables : 52,
+      missingTables: Array.isArray(data.missingTables) ? (data.missingTables as string[]) : [],
+      rlsDisabledTables: Array.isArray(data.rlsDisabledTables) ? (data.rlsDisabledTables as string[]) : [],
+      tablesWithoutPolicies: Array.isArray(data.tablesWithoutPolicies) ? (data.tablesWithoutPolicies as string[]) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function probeSupabaseAuthHealth(baseUrl: string, apiKey: string): Promise<'OK' | 'FAILED'> {
   try {
     const res = await fetch(`${baseUrl}/auth/v1/health`, {
@@ -263,6 +299,10 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   const payosChecksum = readEnv('PAYOS_CHECKSUM_KEY');
   const paymentMode = (readEnv('PAYMENT_MODE') || 'DISABLED').toUpperCase();
   const webhookVerifiedAt = readEnv('PAYOS_WEBHOOK_VERIFIED_AT');
+  const paymentAllowlistCount = readEnv('PAYMENT_TEST_ALLOWLIST_EMAILS')
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x.includes('@')).length;
   const appUrl = readEnv('APP_URL') || readEnv('APP_BASE_URL') || '';
   const sentryDsn = readEnv('SENTRY_DSN');
 
@@ -340,14 +380,27 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     authFailureEn = 'Approved admin session required for live outbound probe.';
   }
 
+  let unifiedSchemaSummary: {
+    probed: boolean;
+    ok: boolean;
+    expectedTables: number;
+    missingTables: string[];
+    rlsDisabledTables: string[];
+    tablesWithoutPolicies: string[];
+  } | null = null;
+
   if (canProbeDb) {
-    const [profilesProbe, roleAppsProbe, paymentProbe, opsProbe, migRpc] = await Promise.all([
+    const [profilesProbe, roleAppsProbe, paymentProbe, opsProbe, migRpc, unifiedRpc] = await Promise.all([
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/profiles?select=id&limit=1'),
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/role_applications?select=id&limit=1'),
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/payment_orders?select=id&limit=1'),
       probeSupabaseRest(supabaseUrl, secretKey, '/rest/v1/email_delivery_logs?select=id&limit=1'),
       probeMigrationRpc(supabaseUrl, secretKey),
+      probeUnifiedSchemaRpc(supabaseUrl, secretKey),
     ]);
+    if (unifiedRpc) {
+      unifiedSchemaSummary = { probed: true, ...unifiedRpc };
+    }
 
     if (profilesProbe.state === 'OK') {
       dbStatus = 'CONNECTED';
@@ -517,28 +570,46 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     },
     {
       id: 'database_migrations',
-      labelVi: 'Trạng thái Migrations (001–023)',
-      labelEn: 'Database Migration Status (001–023)',
-      status: migrationStatus,
+      labelVi: 'Trạng thái Schema 52 bảng & Migrations (NESTRA_UNIFIED_SETUP.sql)',
+      labelEn: '52-Table Unified Schema & Migrations (NESTRA_UNIFIED_SETUP.sql)',
+      status: unifiedSchemaSummary
+        ? unifiedSchemaSummary.ok
+          ? 'CONNECTED'
+          : 'DEGRADED'
+        : migrationStatus,
       configPresent: validSupabaseUrl && Boolean(secretKey),
       connectivity: dbConnectivity,
       permissions: dbPermissions,
-      functional: migrationFunctional,
-      failureReasonVi: migrationFailureVi,
-      failureReasonEn: migrationFailureEn,
-      configPageUrl: 'https://supabase.com/dashboard/project/_/sql/new',
+      functional: unifiedSchemaSummary
+        ? unifiedSchemaSummary.ok
+          ? 'VERIFIED'
+          : 'FAILED'
+        : migrationFunctional,
+      failureReasonVi: unifiedSchemaSummary && !unifiedSchemaSummary.ok
+        ? `Thiếu bảng: ${unifiedSchemaSummary.missingTables.length}, tắt RLS: ${unifiedSchemaSummary.rlsDisabledTables.length}, thiếu policy: ${unifiedSchemaSummary.tablesWithoutPolicies.length}.`
+        : migrationFailureVi,
+      failureReasonEn: unifiedSchemaSummary && !unifiedSchemaSummary.ok
+        ? `Missing tables: ${unifiedSchemaSummary.missingTables.length}, RLS disabled: ${unifiedSchemaSummary.rlsDisabledTables.length}, no policies: ${unifiedSchemaSummary.tablesWithoutPolicies.length}.`
+        : migrationFailureEn,
+      configPageUrl: 'https://supabase.com/dashboard/project/drtgwvhwjpqbxyhwxxua/sql/new',
       configPageLabel: 'Supabase SQL Editor',
       checkedAt,
-      detailVi:
-        migrationStatus === 'CONNECTED'
-          ? `Đã xác minh đủ bảng, RPC và >=20 vai trò${hasActiveSuperAdmin ? ' (đã có Super Admin hoạt động).' : ' (chưa kích hoạt Super Admin!).'}`
-          : 'Cần chạy nối tiếp SQL 001 -> 023 trong Supabase SQL Editor (chỉ bổ sung, không reset dữ liệu).',
-      detailEn:
-        migrationStatus === 'CONNECTED'
-          ? `All required tables, RPCs, and >=20 roles verified${hasActiveSuperAdmin ? ' (active Super Admin present).' : ' (no active Super Admin yet!).'}`
-          : 'Apply additive SQL migrations 001 -> 023 sequentially in Supabase SQL Editor.',
-      instructionsVi: 'Chạy supabase/migrations/016 -> 023 theo đúng thứ tự. Kích hoạt Super Admin qua SQL 017 sau khi đăng nhập thật 1 lần.',
-      instructionsEn: 'Run supabase/migrations/016 -> 023 sequentially, then activate Super Admin via SQL 017.',
+      detailVi: unifiedSchemaSummary
+        ? unifiedSchemaSummary.ok
+          ? `Đã xác minh đủ ${unifiedSchemaSummary.expectedTables}/52 bảng bật RLS và đầy đủ policy (bao gồm 5 bảng nội bộ).`
+          : `Cần hoàn tất NESTRA_UNIFIED_SETUP.sql (chưa đủ policy trên: ${unifiedSchemaSummary.tablesWithoutPolicies.join(', ') || 'không'}).`
+        : migrationStatus === 'CONNECTED'
+        ? `Đã xác minh đủ bảng, RPC và >=20 vai trò${hasActiveSuperAdmin ? ' (đã có Super Admin hoạt động).' : ' (chưa kích hoạt Super Admin!).'}`
+        : 'Chạy 1 lần NESTRA_UNIFIED_SETUP.sql trên https://drtgwvhwjpqbxyhwxxua.supabase.co để khóa 5 bảng chưa có policy và bật nestra_verify_unified_schema().',
+      detailEn: unifiedSchemaSummary
+        ? unifiedSchemaSummary.ok
+          ? `Verified all ${unifiedSchemaSummary.expectedTables}/52 tables have RLS enabled and explicit policies.`
+          : `Apply NESTRA_UNIFIED_SETUP.sql (missing policies: ${unifiedSchemaSummary.tablesWithoutPolicies.join(', ') || 'none'}).`
+        : migrationStatus === 'CONNECTED'
+        ? `All required tables, RPCs, and >=20 roles verified${hasActiveSuperAdmin ? ' (active Super Admin present).' : ' (no active Super Admin yet!).'}`
+        : 'Run NESTRA_UNIFIED_SETUP.sql once on drtgwvhwjpqbxyhwxxua.supabase.co (strictly additive).',
+      instructionsVi: 'Mở Supabase SQL Editor của drtgwvhwjpqbxyhwxxua và chạy NESTRA_UNIFIED_SETUP.sql 1 lần. Sau đó gọi SELECT public.nestra_verify_unified_schema();',
+      instructionsEn: 'Run NESTRA_UNIFIED_SETUP.sql once in Supabase SQL Editor and verify with SELECT public.nestra_verify_unified_schema();',
       requiredEnvVars: ['SUPABASE_SECRET_KEY'],
     },
     {
@@ -705,15 +776,15 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
         ? 'Tắt tuyệt đối trong DEMO.'
         : !hasPayosKeys
         ? 'Chưa cấu hình bộ khóa payOS (an toàn mặc định).'
-        : `PAYMENT_MODE=${paymentMode} — tách biệt sẵn sàng kỹ thuật và phê duyệt thu tiền thật.`,
+        : `PAYMENT_MODE=${paymentMode} — allowlist kiểm thử=${paymentAllowlistCount} email (thương mại đại trà vẫn tách riêng).`,
       detailEn: isDemo
         ? 'Strictly disabled in DEMO.'
         : !hasPayosKeys
         ? 'payOS keys not configured (safe default).'
-        : `PAYMENT_MODE=${paymentMode} — technical readiness separated from owner commercial approval.`,
-      instructionsVi: 'Hoàn tất 6 bước xác minh payOS Sandbox trước khi xin phê duyệt bật thanh toán thật.',
-      instructionsEn: 'Complete all 6 payOS Sandbox evidence stages before requesting live payment approval.',
-      requiredEnvVars: ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY', 'PAYMENT_MODE'],
+        : `PAYMENT_MODE=${paymentMode} — test allowlist=${paymentAllowlistCount} email(s) (mass commercial kept separate).`,
+      instructionsVi: 'Giữ COMMERCIAL_ENABLED=false. Nếu kiểm thử live có kiểm soát, khai báo PAYMENT_TEST_ALLOWLIST_EMAILS trên Vercel.',
+      instructionsEn: 'Keep COMMERCIAL_ENABLED=false. Optionally set PAYMENT_TEST_ALLOWLIST_EMAILS for controlled live tests.',
+      requiredEnvVars: ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY', 'PAYMENT_MODE', 'PAYMENT_TEST_ALLOWLIST_EMAILS'],
     },
     {
       id: 'webhook_connectivity',
@@ -883,6 +954,9 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     deploymentProfile: profile,
     callerVerifiedAdmin: callerAuthorizedForLiveProbe,
     hasActiveSuperAdmin,
+    unifiedSchema52: unifiedSchemaSummary,
+    paymentTestAllowlistConfigured: !isDemo && paymentAllowlistCount > 0,
+    paymentTestAllowlistCount: isDemo ? 0 : paymentAllowlistCount,
     checkedAt,
     counts,
     services,

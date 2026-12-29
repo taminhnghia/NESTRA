@@ -24,6 +24,12 @@ import {
 import { parsePathname } from '../src/utils/router';
 import { buildRoleMobileNavItems } from '../src/components/MobileBottomNav';
 import { generateSeedSummary } from '../scripts/seed-v4-dataset';
+import {
+  getPayosEnvConfig,
+  getServerPaymentHealthSnapshot,
+  isPaymentTestUserAllowed,
+  parsePaymentTestAllowlist,
+} from '../api/_lib/paymentEnv';
 import { Compass } from 'lucide-react';
 
 let passed = 0;
@@ -300,6 +306,93 @@ await test('V4-06. Route aliases, max-5 role mobile nav, tenant safety copy, and
   assert.equal(full.spec.months, 24);
   assert.equal(full.spec.areas, 34);
   assert.equal(full.spec.rooms, 10000);
+});
+
+await test('V4-07. NESTRA_UNIFIED_SETUP.sql secures 52 tables, 5 unpolicied tables, zero DROP TABLE, and verified-only admin RPC', () => {
+  const setupSql = fs.readFileSync('NESTRA_UNIFIED_SETUP.sql', 'utf8');
+  assert.ok(!/\bDROP\s+TABLE\b/i.test(setupSql), 'Must never DROP TABLE');
+  assert.ok(!/\bTRUNCATE\b/i.test(setupSql), 'Must never TRUNCATE');
+
+  const unpolicied5 = [
+    'user_profiles',
+    'subscription_plans',
+    'rate_limit_buckets',
+    'replay_nonces',
+    'schema_migrations',
+  ];
+  for (const tbl of unpolicied5) {
+    assert.ok(setupSql.includes(`public.${tbl}`), `Missing policy/RLS coverage for ${tbl}`);
+  }
+  assert.ok(setupSql.includes('USING (FALSE)'), 'Internal tables must deny client access');
+  assert.ok(setupSql.includes('email_confirmed_at IS NULL'), 'Super admin bootstrap must require verified email');
+  assert.ok(setupSql.includes('auto_lock_on_debt_forbidden'), 'Must forbid auto-lock on debt');
+  assert.ok(setupSql.includes('REVOKE ALL ON FUNCTION public.nestra_bootstrap_super_admin_verified'), 'Bootstrap RPC must be restricted');
+  assert.ok(setupSql.includes('REVOKE ALL ON FUNCTION public.nestra_verify_unified_schema'), 'Schema audit RPC must be restricted');
+
+  const match = setupSql.match(/v_expected_tables TEXT\[\] := ARRAY\[([\s\S]*?)\];/);
+  assert.ok(match, 'Must list expected 52 tables');
+  const tables = match[1].match(/'([a-z0-9_]+)'/g) ?? [];
+  assert.equal(new Set(tables).size, 52, `Expected exactly 52 unique tables, got ${new Set(tables).size}`);
+});
+
+await test('V4-08. NESTRA_UNIFIED_SEED.sql and CLEANUP.sql stay isolated, valid, and default to ROLLBACK', () => {
+  const seedSql = fs.readFileSync('NESTRA_UNIFIED_SEED.sql', 'utf8');
+  assert.ok(seedSql.includes("v_tier TEXT := 'SMALL'"), 'Default tier must be SMALL for Supabase Free');
+  assert.ok(seedSql.includes("v_batch TEXT := 'EXP_MASTER_V4'"));
+  assert.ok(seedSql.includes('v_props := 1000') && seedSql.includes('v_rooms := 10000') && seedSql.includes('v_listings := 5000'));
+  assert.ok(seedSql.includes('v_contracts := 8000') && seedSql.includes('v_invoices := 50000') && seedSql.includes('v_payments := 30000'));
+  assert.ok(seedSql.includes('v_products := 2000') && seedSql.includes('v_months := 24'));
+  assert.ok(!/INSERT\s+INTO\s+auth\.users/i.test(seedSql), 'Must never insert into auth.users');
+  assert.ok(seedSql.includes("'MANUAL_CONFIRMED'"), 'Must use valid listings.location_source value');
+  assert.ok(!seedSql.includes("'MANUAL_PIN'"), 'MANUAL_PIN violates CHECK constraint');
+  assert.ok(seedSql.includes('idempotency_key'), 'payments insert must include idempotency_key');
+  assert.ok(seedSql.includes('city'), 'organizations insert must include city');
+
+  const cleanupSql = fs.readFileSync('NESTRA_UNIFIED_CLEANUP.sql', 'utf8');
+  assert.ok(cleanupSql.trimEnd().endsWith('ROLLBACK;'), 'Cleanup must default to ROLLBACK;');
+  assert.ok(cleanupSql.includes("experience_batch_id = 'EXP_MASTER_V4'"));
+  assert.ok(!/DELETE\s+FROM\s+public\.[a-z_]+\s*;/i.test(cleanupSql), 'Every DELETE must be strictly scoped');
+});
+
+await test('V4-09. /api/v1/* endpoints use live unifiedSupabaseService instead of fixed-503 placeholders', () => {
+  for (const file of ['api/v1/resource.ts', 'api/v1/commands.ts', 'api/v1/bi.ts', 'api/v1/saas.ts']) {
+    const src = fs.readFileSync(file, 'utf8');
+    assert.ok(src.includes('unifiedSupabaseService'), `${file} must wire unifiedSupabaseService`);
+  }
+});
+
+await test('V4-10. payOS controlled live-test allowlist enforces isolation without leaking raw emails', () => {
+  const baseEnv = {
+    DEPLOYMENT_PROFILE: 'OFFICIAL',
+    PAYMENT_MODE: 'LIVE',
+    REAL_PAYMENT_ENABLED: 'true',
+    COMMERCIAL_ENABLED: 'false',
+    PAYOS_CLIENT_ID: 'cid',
+    PAYOS_API_KEY: 'key',
+    PAYOS_CHECKSUM_KEY: 'chk',
+    APP_BASE_URL: 'https://nestra-jet-eight.vercel.app',
+    PAYMENT_TEST_ALLOWLIST_EMAILS: ' QA1@Nestra.Asia , qa2@nestra.asia, invalid-email ',
+  } as unknown as NodeJS.ProcessEnv;
+
+  assert.deepEqual(parsePaymentTestAllowlist(baseEnv), ['qa1@nestra.asia', 'qa2@nestra.asia']);
+  assert.equal(isPaymentTestUserAllowed('qa1@nestra.asia', baseEnv), true);
+  assert.equal(isPaymentTestUserAllowed('stranger@nestra.asia', baseEnv), false);
+
+  const cfg = getPayosEnvConfig(baseEnv);
+  assert.equal(cfg.enabled, false, 'Mass commercial mode stays locked when COMMERCIAL_ENABLED=false');
+  assert.equal(cfg.controlledLiveTestAllowed, true);
+  assert.equal(cfg.testAllowlistCount, 2);
+
+  const snap = getServerPaymentHealthSnapshot(baseEnv);
+  assert.equal(snap.paymentModeIsolation.liveLinkCreationAllowed, false);
+  assert.equal(snap.paymentModeIsolation.controlledLiveTestAllowed, true);
+  assert.equal(snap.paymentModeIsolation.testAllowlistCount, 2);
+  assert.ok(!JSON.stringify(snap).includes('qa1@nestra.asia'), 'Raw allowlist emails must never be exposed');
+
+  // DEMO profile ALWAYS locks allowlist even if configured
+  const demoSnap = getServerPaymentHealthSnapshot({ ...baseEnv, DEPLOYMENT_PROFILE: 'DEMO' });
+  assert.equal(demoSnap.paymentModeIsolation.controlledLiveTestAllowed, false);
+  assert.equal(demoSnap.paymentModeIsolation.testAllowlistCount, 0);
 });
 
 console.log(`\nALL ${passed}/${passed} NESTRA V4 Unified tests PASSED.`);

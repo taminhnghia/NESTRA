@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   checkClientAuthRateLimit,
   createGoogleOneTapNoncePair,
+  isValidGoogleClientId,
   localizeAuthError,
   signInWithGoogleIdToken,
 } from '../../services/supabaseService';
@@ -74,7 +75,7 @@ function loadGoogleIdentityScript(): Promise<void> {
 interface GoogleOneTapProps {
   clientId: string;
   mode: 'login' | 'register';
-  lang: 'vi' | 'en';
+  lang: string;
   enablePrompt?: boolean;
   onSuccess: () => void;
   onError: (message: string) => void;
@@ -88,6 +89,7 @@ export function GoogleOneTap({
   onSuccess,
   onError,
 }: GoogleOneTapProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLDivElement | null>(null);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
@@ -98,7 +100,10 @@ export function GoogleOneTap({
 
   useEffect(() => {
     const trimmedClientId = clientId.trim();
-    if (!trimmedClientId) return;
+    if (!isValidGoogleClientId(trimmedClientId)) {
+      setReady(false);
+      return;
+    }
 
     let cancelled = false;
     let rawNonce = '';
@@ -121,6 +126,7 @@ export function GoogleOneTap({
           use_fedcm_for_prompt: true,
           context: mode === 'register' ? 'signup' : 'signin',
           callback: async (response: GoogleCredentialResponse) => {
+            if (cancelled) return;
             if (!response?.credential) {
               onErrorRef.current(
                 lang === 'en'
@@ -139,6 +145,7 @@ export function GoogleOneTap({
               return;
             }
             const res = await signInWithGoogleIdToken(response.credential, rawNonce);
+            if (cancelled) return;
             if (!res.ok) {
               onErrorRef.current(localizeAuthError(res.error, lang));
               return;
@@ -149,7 +156,9 @@ export function GoogleOneTap({
 
         if (buttonRef.current) {
           buttonRef.current.replaceChildren();
-          const measuredWidth = Math.max(240, Math.min(400, buttonRef.current.offsetWidth || 340));
+          // Measure container (never display:none) so Google renders at the true card width
+          const measuredRaw = containerRef.current?.clientWidth || buttonRef.current.offsetWidth || 340;
+          const measuredWidth = Math.max(240, Math.min(400, measuredRaw));
           googleId.renderButton(buttonRef.current, {
             theme: 'outline',
             size: 'large',
@@ -182,11 +191,14 @@ export function GoogleOneTap({
     };
   }, [clientId, mode, lang, enablePrompt]);
 
-  if (!clientId.trim()) return null;
+  if (!isValidGoogleClientId(clientId)) return null;
 
   return (
     <div
-      className={`w-full flex justify-center ${ready ? 'min-h-[44px]' : 'hidden'}`}
+      ref={containerRef}
+      className={`w-full flex justify-center transition-opacity ${
+        ready ? 'min-h-[44px] opacity-100' : 'h-0 overflow-hidden opacity-0 pointer-events-none'
+      }`}
       data-testid="google-one-tap-container"
     >
       <div ref={buttonRef} className="w-full flex justify-center" data-testid="google-one-tap-button" />

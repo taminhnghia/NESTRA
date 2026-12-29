@@ -5,10 +5,13 @@ import type { AppLang } from './translations';
 // =========================================================================
 // 1. PURE VI & EN HOMEPAGE SECTIONS
 // =========================================================================
-const SECTIONS_I18N: Record<
+const SECTIONS_I18N: Partial<Record<
   AppLang,
   Record<HomepageSectionConfig['key'], { title: string; description: string }>
-> = {
+>> & {
+  vi: Record<HomepageSectionConfig['key'], { title: string; description: string }>;
+  en: Record<HomepageSectionConfig['key'], { title: string; description: string }>;
+} = {
   vi: {
     categories: {
       title: 'Loại hình chỗ ở',
@@ -195,7 +198,7 @@ export function getLocalizedSectionCopy(
   section: HomepageSectionConfig,
   lang: AppLang
 ): { title: string; description: string } {
-  return SECTIONS_I18N[lang][section.key] || { title: section.title, description: section.description };
+  return (SECTIONS_I18N[lang] ?? SECTIONS_I18N.en)[section.key] || { title: section.title, description: section.description };
 }
 
 // =========================================================================
@@ -440,7 +443,7 @@ export function getLocalizedFaqs(lang: AppLang): Array<{ q: string; a: string }>
 // =========================================================================
 // 6. ROLES (100% pure VI / 100% pure EN)
 // =========================================================================
-const ROLE_LABELS_I18N: Record<AppLang, Record<RoleKey, string>> = {
+const ROLE_LABELS_I18N: Partial<Record<AppLang, Record<RoleKey, string>>> & { vi: Record<RoleKey, string>; en: Record<RoleKey, string> } = {
   vi: {
     guest: 'Khách tham quan',
     seeker: 'Người tìm nhà',
@@ -500,7 +503,7 @@ const ROLE_LABELS_I18N: Record<AppLang, Record<RoleKey, string>> = {
 };
 
 export function getLocalizedRoleLabel(role: RoleKey, lang: AppLang): string {
-  return ROLE_LABELS_I18N[lang][role] || role;
+  return (ROLE_LABELS_I18N[lang] ?? ROLE_LABELS_I18N.en)[role] || role;
 }
 
 // =========================================================================

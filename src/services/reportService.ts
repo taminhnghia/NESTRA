@@ -1,3 +1,4 @@
+import type { AppLang } from '../i18n/translations';
 import type { UnifiedDatabaseState } from '../types/domain';
 import { computeDepositSummary, computePropertyProfitability, PAYABLE_CATEGORY_LABELS } from './financeService';
 import {
@@ -55,10 +56,10 @@ export interface GeneratedReportTable {
 export function generateReport(
   state: UnifiedDatabaseState,
   code: string,
-  options?: { organizationId?: string; lang?: 'vi' | 'en' }
+  options?: { organizationId?: string; lang?: AppLang }
 ): GeneratedReportTable {
   const orgId = options?.organizationId && options.organizationId !== 'all' ? options.organizationId : undefined;
-  const lang: 'vi' | 'en' = options?.lang || 'vi';
+  const lang: AppLang = options?.lang || 'vi';
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
   const def = REPORT_CATALOG.find((r) => r.code === code) || REPORT_CATALOG[0];
   const title = lang === 'en' ? def.title : def.titleVi;

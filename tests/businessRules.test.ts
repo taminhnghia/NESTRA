@@ -2083,7 +2083,7 @@ await test('118. [V1.5] Commute multi-point rounds coords and balances dual-pers
   const { evaluateMultiPointCommuteMatches, roundApproxCoord } = await import('../src/services/commuteService');
   const { buildMarketplaceListings } = await import('../src/services/listingService');
   const db = createV13Seed();
-  const views = buildMarketplaceListings(db);
+  const views = buildMarketplaceListings(db, { nowMs: Date.parse(ANCHOR) });
   assert.equal(roundApproxCoord(10.7702456), 10.77);
   const matches = evaluateMultiPointCommuteMatches(
     views,
@@ -2928,7 +2928,7 @@ await test('167. [V2.0 SmartAlert] Local alert evaluator respects PAUSED status 
   const { evaluateSmartAlertRuleLocally } = await import('../src/services/smartAlertService');
   const { buildMarketplaceListings } = await import('../src/services/listingService');
   const db = createV13Seed();
-  const listings = buildMarketplaceListings(db);
+  const listings = buildMarketplaceListings(db, { nowMs: Date.parse(ANCHOR) });
   const paused = evaluateSmartAlertRuleLocally(
     { id: 'r1', userId: 'u1', name: 'Paused', triggerType: 'NEW_MATCHING_LISTING', frequency: 'PAUSED', enabled: false, matchedCount: 0, createdAt: ANCHOR },
     listings
@@ -3336,7 +3336,7 @@ await test('188. [V2.6] Decision Center weighted scoring returns transparent rea
   const { scoreDecisionCandidates, setSmartWishlistStage } = await import('../src/services/decisionCenterService');
   const { buildMarketplaceListings } = await import('../src/services/listingService');
   const db = createV13Seed();
-  const views = buildMarketplaceListings(db).slice(0, 3);
+  const views = buildMarketplaceListings(db, { nowMs: Date.parse(ANCHOR) }).slice(0, 3);
   const scored = scoreDecisionCandidates(db, views);
   assert.equal(scored.length, 3);
   assert.ok(scored[0].totalScore >= scored[1].totalScore);
@@ -8634,7 +8634,7 @@ await test('335. [Certification Remediation] Email CRLF/RBAC/dedupe guards, Read
     assert.ok(supportSrc.includes("sb.from('support_tickets').insert("));
     assert.ok(supportSrc.includes('isDemoModeAllowed()'));
     const adminSrc = fs.readFileSync('src/components/AdminPortalPage.tsx', 'utf8');
-    assert.ok(adminSrc.includes('015_payment_webhook_strict_p0 → 021'));
+    assert.ok(adminSrc.includes('015_payment_webhook_strict_p0 → 023'));
   } finally {
     for (const [k, v] of Object.entries(saved)) {
       if (v === undefined) delete process.env[k];
@@ -8719,6 +8719,77 @@ await test('336. [Release Closure] SQL 021 remediation, Readiness V2, 12-step Ow
   const emailApiSrc = fs.readFileSync('api/email/send.ts', 'utf8');
   assert.ok(emailApiSrc.includes('TEST_EMAIL_SUPER_ADMIN_ONLY'));
   assert.ok(emailApiSrc.includes('TEST_EMAIL_RATE_LIMITED'));
+});
+
+await test('337. [Google One Tap Hardening] Client ID format guard, stale callback cancellation, width measurement & VI/EN error messages', async () => {
+  const fs = await import('node:fs');
+  const { isValidGoogleClientId, localizeAuthError } = await import('../src/services/supabaseService');
+
+  assert.equal(isValidGoogleClientId('123456-abcdef.apps.googleusercontent.com'), true);
+  assert.equal(isValidGoogleClientId('  123456-abcdef.apps.googleusercontent.com  '), true);
+  assert.equal(isValidGoogleClientId(''), false);
+  assert.equal(isValidGoogleClientId('not-a-google-client-id'), false);
+  assert.equal(isValidGoogleClientId('123 456.apps.googleusercontent.com'), false);
+  assert.equal(isValidGoogleClientId('https://evil.com/.apps.googleusercontent.com'), false);
+
+  assert.ok(localizeAuthError('Passed nonce and nonce in id_token should either both exist or not', 'vi').includes('nonce'));
+  assert.ok(localizeAuthError('Unacceptable audience in id_token', 'vi').includes('Google Client ID'));
+  assert.ok(localizeAuthError('Invalid JWT token', 'en').toLowerCase().includes('google id token'));
+
+  const oneTapSrc = fs.readFileSync('src/components/auth/GoogleOneTap.tsx', 'utf8');
+  assert.ok(oneTapSrc.includes('isValidGoogleClientId'));
+  assert.ok(oneTapSrc.includes('if (cancelled) return;'));
+  assert.ok(oneTapSrc.includes('containerRef.current?.clientWidth'));
+  assert.equal(oneTapSrc.includes("ready ? 'min-h-[44px]' : 'hidden'"), false);
+});
+
+await test('338. [Soft Launch & 30d Ops] SQL 022 additive config/metrics, OFFICIAL empty state, PostListingModal progress/cleanup & isolated /demo', async () => {
+  const fs = await import('node:fs');
+
+  // 1. SQL 022 strictly additive & never stores payment/commercial activation flags
+  const sql022 = fs.readFileSync('supabase/migrations/022_soft_launch_and_30d_ops_snapshot.sql', 'utf8');
+  for (const token of [
+    'platform_soft_launch_config',
+    'soft_launch_enabled BOOLEAN NOT NULL DEFAULT false',
+    'soft_launch_update_super_admin',
+    'nestra_block_suspended_upd_soft_launch',
+    'newAccounts30d',
+    'approvedOwners',
+    'inquiries30d',
+    'appointments30d',
+    'supportTickets30d',
+    'emailFailed30d',
+    'authFailed30d',
+    'uploadFailed30d',
+    'systemErrors30d',
+    "'migrationTarget', '022'",
+  ]) {
+    assert.ok(sql022.includes(token), `SQL 022 missing safeguard/metric: ${token}`);
+  }
+  assert.equal(/DROP TABLE/i.test(sql022), false, 'SQL 022 must be strictly additive');
+  assert.equal(/payment_mode|commercial_enabled|real_payment_enabled/i.test(sql022), false, 'SQL 022 must not store commercial/payment flags');
+
+  // 2. OFFICIAL empty state provides onboarding actions instead of filter-reset copy
+  const appSrc = fs.readFileSync('src/App.tsx', 'utf8');
+  assert.ok(appSrc.includes('data-testid="official-empty-state"'));
+  assert.ok(appSrc.includes("navigatePath('/account/roles')"));
+
+  // 3. PostListingModal tracks batch upload progress, multi-errors & orphan cleanup on close/cancel
+  const postSrc = fs.readFileSync('src/components/PostListingModal.tsx', 'utf8');
+  assert.ok(postSrc.includes('setUploadProgress('));
+  assert.ok(postSrc.includes('cleanupOrphanUploads'));
+  assert.ok(postSrc.includes("errors.join(' · ')"));
+  assert.ok(postSrc.includes('submittedRef.current = true'));
+
+  // 4. BusinessOperationsCenter renders 30d ops strip + Soft Launch panel (never unlocks payments)
+  const opsUiSrc = fs.readFileSync('src/components/admin/BusinessOperationsCenter.tsx', 'utf8');
+  assert.ok(opsUiSrc.includes('data-testid="first-30-day-ops"'));
+  assert.ok(opsUiSrc.includes('data-testid="soft-launch-mode-panel"'));
+  assert.ok(opsUiSrc.includes('PAYMENT_MODE=DISABLED · COMMERCIAL_ENABLED=false'));
+
+  // 5. ProductionReadinessCenter displays last verification timestamp inside wizard steps
+  const readyUiSrc = fs.readFileSync('src/components/admin/ProductionReadinessCenter.tsx', 'utf8');
+  assert.ok(readyUiSrc.includes('Last verification:'));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

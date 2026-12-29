@@ -304,7 +304,7 @@ export function getInternalPrivilegedRoleEntries() {
   return ACCOUNT_MASTER_ROLES.filter((r) => r.isPrivileged);
 }
 
-export function getApplicationStatusLabel(status: ApplicationStatus, lang: 'vi' | 'en'): string {
+export function getApplicationStatusLabel(status: ApplicationStatus, lang: string): string {
   switch (status) {
     case 'APPROVED':
       return lang === 'en' ? 'Approved' : 'Đã duyệt';
@@ -317,7 +317,7 @@ export function getApplicationStatusLabel(status: ApplicationStatus, lang: 'vi' 
   }
 }
 
-export function getAccountStatusLabel(status: AccountStatus, lang: 'vi' | 'en'): string {
+export function getAccountStatusLabel(status: AccountStatus, lang: string): string {
   switch (status) {
     case 'ACTIVE':
       return lang === 'en' ? 'Active' : 'Đang hoạt động';

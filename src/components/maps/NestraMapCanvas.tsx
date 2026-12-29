@@ -1,3 +1,4 @@
+import type { AppLang } from '../../i18n/translations';
 import { useEffect, useRef, useState } from 'react';
 import {
   buildListingsGeoJson,
@@ -25,7 +26,7 @@ export interface NestraMapCanvasProps {
   radiusKm?: number;
   styleKey: MapStyleKey;
   enable3DBuildings: boolean;
-  lang: 'vi' | 'en';
+  lang: AppLang;
   onSelectListingId: (id: string) => void;
   onBoundsChange: (bounds: MapBounds, zoom: number) => void;
   onStateChange?: (info: { provider: MapProviderId; state: MapEngineState }) => void;

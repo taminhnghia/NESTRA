@@ -373,9 +373,17 @@ export function ProductionReadinessCenter() {
                 {expanded && (
                   <div className="p-4 space-y-3 text-xs text-[#374151] bg-white">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <strong className="text-[#123D35]">{tr('Điều kiện tiên quyết:', 'Prerequisite:')}</strong>{' '}
-                        {lang === 'en' ? item.requirementsEn : item.requirementsVi}
+                      <div className="space-y-0.5">
+                        <div>
+                          <strong className="text-[#123D35]">{tr('Điều kiện tiên quyết:', 'Prerequisite:')}</strong>{' '}
+                          {lang === 'en' ? item.requirementsEn : item.requirementsVi}
+                        </div>
+                        {payload?.checkedAt && (
+                          <div className="text-[11px] font-mono text-[#6B7280]">
+                            {tr('Lần kiểm tra gần nhất:', 'Last verification:')}{' '}
+                            {payload.checkedAt.slice(0, 19).replace('T', ' ')} UTC · {status.label}
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center gap-3">
                         <button

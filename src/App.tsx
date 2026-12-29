@@ -1446,6 +1446,50 @@ function NestraShell() {
                     );
                   })}
                 </div>
+              ) : !isDemoModeAllowed() && marketplaceListings.length === 0 && !hasActiveFilters ? (
+                <div
+                  className="py-14 px-6 bg-white border border-[#E2E0D8] rounded-2xl text-center space-y-4"
+                  data-testid="official-empty-state"
+                >
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-[#E4EEE9] text-[#123D35] flex items-center justify-center font-display text-xl font-bold">
+                    N
+                  </div>
+                  <div className="space-y-2 max-w-xl mx-auto">
+                    <h3 className="font-display text-xl font-bold text-[#123D35]">
+                      {lang === 'en'
+                        ? 'NESTRA Official is ready for its first verified listings'
+                        : 'NESTRA Official đã sẵn sàng đón tin đăng xác thực đầu tiên'}
+                    </h3>
+                    <p className="text-sm text-[#58666E] leading-relaxed">
+                      {lang === 'en'
+                        ? 'We never display fictional listings or fake accounts on Official. Register an account, apply as a verified landlord or broker, or post a rental request so our team can assist you.'
+                        : 'NESTRA Official tuyệt đối không hiển thị tin ảo hay tài khoản mẫu. Hãy tạo tài khoản thật, đăng ký vai trò chủ nhà/môi giới xác thực hoặc gửi yêu cầu tìm phòng để đội ngũ hỗ trợ trực tiếp.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => navigatePath('/register')}
+                      className="h-10 px-5 rounded-xl bg-[#123D35] hover:bg-[#167F5E] text-white text-sm font-semibold cursor-pointer transition-colors"
+                    >
+                      {lang === 'en' ? 'Create free account' : 'Đăng ký tài khoản miễn phí'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigatePath('/account/roles')}
+                      className="h-10 px-5 rounded-xl border border-[#C9DBD2] bg-white hover:bg-[#F7F6F2] text-[#123D35] text-sm font-semibold cursor-pointer transition-colors"
+                    >
+                      {lang === 'en' ? 'Apply as Landlord / Broker' : 'Đăng ký Chủ nhà / Môi giới'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigatePath('/yeu-cau-thue')}
+                      className="h-10 px-5 rounded-xl border border-[#E2E0D8] bg-[#F7F6F2] hover:bg-[#EFECE3] text-[#202C33] text-sm font-semibold cursor-pointer transition-colors"
+                    >
+                      {lang === 'en' ? 'Submit rental request' : 'Gửi yêu cầu tìm phòng'}
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <div className="py-16 px-6 bg-white border border-[#E2E0D8] rounded-2xl text-center">
                   <h3 className="font-display text-lg font-semibold text-[#123D35]">

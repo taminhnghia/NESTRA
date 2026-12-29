@@ -54,7 +54,7 @@ function loadTurnstileScript(): Promise<void> {
 interface TurnstileWidgetProps {
   siteKey: string;
   resetSignal?: number;
-  lang?: 'vi' | 'en';
+  lang?: string;
   onTokenChange: (token: string) => void;
 }
 

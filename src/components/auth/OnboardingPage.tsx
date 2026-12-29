@@ -59,7 +59,9 @@ export default function OnboardingPage({ onNavigate }: OnboardingPageProps) {
     profile?.phone || (demoMode ? currentUser.phone : '')
   );
   const [city, setCity] = useState(profile?.city || 'TP. Hồ Chí Minh');
-  const [preferredLang, setPreferredLang] = useState<'vi' | 'en'>(profile?.preferredLanguage || lang);
+  const [preferredLang, setPreferredLang] = useState<'vi' | 'en'>(
+    profile?.preferredLanguage || (lang === 'vi' ? 'vi' : 'en')
+  );
   const [selected, setSelected] = useState<OnboardingActivityId[]>(
     profile?.intendedActivities?.length ? profile.intendedActivities : ['find_rental']
   );

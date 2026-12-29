@@ -38,7 +38,7 @@ const SAMPLE_PROMPTS_EN = [
   'Furnished studio near My Khe Beach Da Nang under 5M',
 ];
 
-function translateMatchReason(text: string, lang: 'vi' | 'en'): string {
+function translateMatchReason(text: string, lang: string): string {
   if (lang === 'vi') return text;
   return text
     .replace(/Trong ngân sách thuê/gi, 'Within rent budget')

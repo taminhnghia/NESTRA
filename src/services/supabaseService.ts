@@ -172,6 +172,12 @@ export function getGoogleClientId(override?: string): string {
   return (env.VITE_GOOGLE_CLIENT_ID || '').trim();
 }
 
+export function isValidGoogleClientId(clientId?: string): boolean {
+  const clean = (clientId ?? '').trim();
+  if (!clean || /\s/.test(clean)) return false;
+  return /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/i.test(clean);
+}
+
 export async function createGoogleOneTapNoncePair(): Promise<{
   rawNonce: string;
   hashedNonce: string;
@@ -287,7 +293,7 @@ export function getCaptchaSiteKey(): string {
  */
 export function requireCaptchaTokenError(
   captchaToken: string | undefined,
-  lang: 'vi' | 'en' = 'vi',
+  lang: string = 'vi',
   siteKeyOverride?: string
 ): string | null {
   const siteKey = (siteKeyOverride ?? getCaptchaSiteKey()).trim();
@@ -327,7 +333,7 @@ export function resetClientAuthRateLimitsForTests(): void {
   CLIENT_RATE_LIMIT_BUCKETS.clear();
 }
 
-export function localizeAuthError(rawError: string | undefined, lang: 'vi' | 'en' = 'vi'): string {
+export function localizeAuthError(rawError: string | undefined, lang: string = 'vi'): string {
   const msg = (rawError || '').trim();
   const lower = msg.toLowerCase();
   if (lower.includes('invalid login credentials')) {
@@ -364,6 +370,31 @@ export function localizeAuthError(rawError: string | undefined, lang: 'vi' | 'en
     return lang === 'en'
       ? 'Google sign-in is not yet activated on this Supabase project.'
       : 'Đăng nhập Google chưa được kích hoạt trên dự án Supabase này.';
+  }
+  if (lower.includes('nonce')) {
+    return lang === 'en'
+      ? 'Google One Tap security check failed (nonce mismatch). Please try again or use the Google OAuth button below.'
+      : 'Kiểm tra bảo mật Google 1 chạm chưa khớp (nonce). Vui lòng thử lại hoặc chọn đăng nhập Google bên dưới.';
+  }
+  if (lower.includes('unacceptable audience') || lower.includes('audience')) {
+    return lang === 'en'
+      ? 'Google Client ID is not registered in Supabase Auth. Please check the authorized Client ID list.'
+      : 'Google Client ID chưa được thêm vào danh sách hợp lệ trên Supabase Auth. Vui lòng thử nút Google OAuth bên dưới.';
+  }
+  if (lower.includes('invalid jwt') || lower.includes('id_token')) {
+    return lang === 'en'
+      ? 'The Google ID token is invalid or expired. Please tap again to continue.'
+      : 'Mã xác thực Google ID không hợp lệ hoặc đã hết hạn. Vui lòng chạm lại để tiếp tục.';
+  }
+  if (lower.includes('origin') && lower.includes('not allowed')) {
+    return lang === 'en'
+      ? 'This domain is not yet allowed in Google Cloud Authorized JavaScript Origins.'
+      : 'Tên miền này chưa được phép trong Google Cloud Authorized JavaScript Origins.';
+  }
+  if (lower.includes('access_denied') || lower.includes('popup_closed')) {
+    return lang === 'en'
+      ? 'Google sign-in was canceled before completion.'
+      : 'Bạn đã hủy đăng nhập Google trước khi hoàn tất.';
   }
   if (lower.includes('network') || lower.includes('failed to fetch')) {
     return lang === 'en'

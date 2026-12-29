@@ -8,7 +8,7 @@
 
 import type { Contract, MasterLease, OwnerSettlement } from '../types/domain';
 
-type Lang = 'vi' | 'en';
+type Lang = 'vi' | 'en' | 'zh-Hans' | 'zh-Hant' | 'ko' | 'ru';
 
 function escapeHtml(value: unknown): string {
   const s = value === null || value === undefined ? '' : String(value);

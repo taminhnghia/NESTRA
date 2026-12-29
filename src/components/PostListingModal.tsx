@@ -45,6 +45,7 @@ export function PostListingModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const storagePathMapRef = useRef<Map<string, string>>(new Map());
+  const submittedRef = useRef(false);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<Exclude<RentalCategory, 'all'>>('phong-tro');
   const [city, setCity] = useState(CITIES[0].name);
@@ -59,6 +60,7 @@ export function PostListingModal({
   const [selectedImage, setSelectedImage] = useState(PRESET_ROOM_IMAGES[0].url);
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [isDraggingImages, setIsDraggingImages] = useState(false);
   const [selectedAmenities, setSelectedAmenities] = useState<AmenityKey[]>([
@@ -72,10 +74,25 @@ export function PostListingModal({
   const [landlordPhone, setLandlordPhone] = useState('');
   const [error, setError] = useState('');
 
+  const cleanupOrphanUploads = () => {
+    if (demoMode || submittedRef.current) return;
+    const orphanPaths = Array.from(storagePathMapRef.current.values());
+    if (orphanPaths.length > 0) {
+      storagePathMapRef.current.clear();
+      void deleteFromSupabaseStorage('listing-images', orphanPaths);
+    }
+  };
+
+  const handleCloseModal = () => {
+    cleanupOrphanUploads();
+    onClose();
+  };
+
   useEffect(() => {
     if (!isOpen) return;
+    submittedRef.current = false;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleCloseModal();
     };
     window.addEventListener('keydown', handleKey);
     document.body.style.overflow = 'hidden';
@@ -126,11 +143,15 @@ export function PostListingModal({
     const errors: string[] = [];
 
     setUploadBusy(true);
+    setUploadProgress({ done: 0, total: batch.length });
     try {
+      let processed = 0;
       for (const file of batch) {
         const validation = await validateImageContent(file, lang);
         if (!validation.ok) {
           errors.push(`${file.name}: ${validation.error}`);
+          processed += 1;
+          setUploadProgress({ done: processed, total: batch.length });
           continue;
         }
         if (demoMode) {
@@ -159,11 +180,15 @@ export function PostListingModal({
             errors.push(
               `${file.name}: ${uploaded.error || tr('Tải ảnh thất bại.', 'Upload failed.')}`
             );
+            processed += 1;
+            setUploadProgress({ done: processed, total: batch.length });
             continue;
           }
           storagePathMapRef.current.set(uploaded.data.publicUrl, uploaded.data.path);
           added.push(uploaded.data.publicUrl);
         }
+        processed += 1;
+        setUploadProgress({ done: processed, total: batch.length });
       }
 
       if (added.length > 0) {
@@ -185,10 +210,11 @@ export function PostListingModal({
         );
       }
       if (errors.length > 0) {
-        setUploadError(errors[0]);
+        setUploadError(errors.join(' · '));
       }
     } finally {
       setUploadBusy(false);
+      setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
@@ -283,6 +309,8 @@ export function PostListingModal({
       isUserPosted: true,
     };
 
+    submittedRef.current = true;
+    storagePathMapRef.current.clear();
     onCreateListing(newListing);
     setTitle('');
     setAddress('');
@@ -300,7 +328,7 @@ export function PostListingModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="post-listing-title"
-      onClick={onClose}
+      onClick={handleCloseModal}
     >
       <div
         className="w-full max-w-2xl h-full sm:h-auto sm:max-h-[92vh] bg-white sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col"
@@ -320,7 +348,7 @@ export function PostListingModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseModal}
             aria-label={tr('Đóng biểu mẫu đăng tin', 'Close listing form')}
             className="w-9 h-9 rounded-lg hover:bg-[#F1F5F9] flex items-center justify-center text-[#334155] cursor-pointer"
           >
@@ -594,11 +622,23 @@ export function PostListingModal({
                   >
                     <Upload className="w-3.5 h-3.5" />
                     {uploadBusy
-                      ? tr('Đang tải...', 'Uploading...')
+                      ? uploadProgress
+                        ? tr(`Đang tải ${uploadProgress.done}/${uploadProgress.total}...`, `Uploading ${uploadProgress.done}/${uploadProgress.total}...`)
+                        : tr('Đang tải...', 'Uploading...')
                       : tr('Tải ảnh lên', 'Upload photos')}
                   </button>
                 </div>
               </div>
+              {uploadProgress && (
+                <div className="mt-2.5 space-y-1">
+                  <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
+                    <div
+                      className="h-full bg-[#167F5E] transition-all"
+                      style={{ width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
               {uploadError && (
                 <p className="text-xs text-rose-600 mt-2.5" role="alert">
                   {uploadError}
@@ -788,7 +828,7 @@ export function PostListingModal({
           <div className="pt-2 flex items-center justify-end gap-3">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseModal}
               className="h-11 px-5 rounded-xl border border-[#E2E8F0] text-sm font-medium text-[#475569] hover:bg-[#F8FAFC] cursor-pointer"
             >
               {tr('Hủy', 'Cancel')}

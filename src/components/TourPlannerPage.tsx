@@ -28,7 +28,7 @@ const CHECKLIST_EN: Record<string, string> = {
   'check-15': 'Existing furniture & wall condition photos',
 };
 
-function getLocalizedChecklistLabel(id: string, fallback: string, lang: 'vi' | 'en'): string {
+function getLocalizedChecklistLabel(id: string, fallback: string, lang: string): string {
   if (lang === 'en' && CHECKLIST_EN[id]) return CHECKLIST_EN[id];
   return fallback;
 }

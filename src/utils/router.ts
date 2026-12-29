@@ -158,6 +158,34 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/account/organizations') return { name: 'account', section: 'organizations', query, path: clean };
   if (clean === '/account/activity') return { name: 'account', section: 'activity', query, path: clean };
 
+  // V4 Unified aliases ported from NESTRA-Pro (preserve deep-links & category filters)
+  if (clean === '/phong-tro') return { name: 'search', query: query || 'category=phong-tro', path: clean };
+  if (clean === '/studio') return { name: 'search', query: query || 'category=can-ho', path: clean };
+  if (clean === '/can-ho') return { name: 'search', query: query || 'category=can-ho', path: clean };
+  if (clean === '/duplex') return { name: 'search', query: query || 'category=can-ho', path: clean };
+  if (clean === '/ky-tuc-xa') return { name: 'search', query: query || 'category=o-ghep', path: clean };
+  if (clean === '/co-living') return { name: 'search', query: query || 'category=o-ghep', path: clean };
+  if (clean === '/nha-nguyen-can') return { name: 'search', query: query || 'category=nha-nguyen-can', path: clean };
+  if (clean === '/video') return { name: 'search', query: query || 'hasVideo=1', path: clean };
+  if (clean === '/bang-gia-thue' || clean === '/bang-gia') return { name: 'plans', query, path: clean };
+  if (clean === '/dang-tin') return { name: 'host', section: 'post', query, path: clean };
+  if (clean === '/auth') return { name: 'auth_login', query, path: '/login' };
+  if (clean === '/partner' || clean.startsWith('/partner/')) {
+    const rest = clean === '/partner' ? ['dashboard'] : clean.slice('/partner/'.length).split('/');
+    return { name: 'partners', section: rest[0] || 'dashboard', slug: rest[1], query, path: clean };
+  }
+  if (clean === '/provider' || clean.startsWith('/provider/')) {
+    const rest = clean === '/provider' ? ['dashboard'] : clean.slice('/provider/'.length).split('/');
+    return { name: 'partners', section: 'provider', slug: rest[1] || rest[0], query, path: clean };
+  }
+  if (clean.startsWith('/qr/')) {
+    const slug = decodeURIComponent(clean.slice('/qr/'.length));
+    return { name: 'listing_detail', slug, section: 'qr', query, path: clean };
+  }
+  if (clean === '/tools/rental-business-simulator') {
+    return { name: 'decision_center', section: 'simulator', query, path: clean };
+  }
+
   // V1.3 Owner Portal routes
   if (clean === '/owner' || clean === '/owner/dashboard') {
     return { name: 'owner', section: 'dashboard', path: clean };
@@ -180,6 +208,16 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean.startsWith('/host/')) {
     const rest = clean.slice('/host/'.length).split('/');
     return { name: 'host_sub', section: rest[0], slug: rest[1], query, path: clean };
+  }
+
+  // V4 tenant/admin deep sub-routes
+  if (clean.startsWith('/tenant/')) {
+    const rest = clean.slice('/tenant/'.length).split('/');
+    return { name: 'tenant', section: rest[0] || 'dashboard', slug: rest[1], query, path: clean };
+  }
+  if (clean.startsWith('/admin/')) {
+    const rest = clean.slice('/admin/'.length).split('/');
+    return { name: 'admin', section: rest[0] || 'dashboard', slug: rest[1], query, path: clean };
   }
 
   const prefixes: { prefix: string; name: RouteName }[] = [

@@ -1,4 +1,10 @@
-export type AppLang = 'vi' | 'en';
+import type { AppLang } from './localeMeta';
+import { ZH_HANS_EXT, ZH_HANS_FLAT } from './locales/zh-Hans';
+import { ZH_HANT_EXT, ZH_HANT_FLAT } from './locales/zh-Hant';
+import { KO_EXT, KO_FLAT } from './locales/ko';
+import { RU_EXT, RU_FLAT } from './locales/ru';
+
+export type { AppLang } from './localeMeta';
 
 export interface Translations {
   // Common
@@ -449,22 +455,199 @@ export const FLAT_TRANSLATIONS: Record<AppLang, Record<string, string>> = {
     adminKpiVerified: 'Verified Listings',
     adminKpiPayments: 'Payment Transactions',
   },
+  'zh-Hans': ZH_HANS_FLAT,
+  'zh-Hant': ZH_HANT_FLAT,
+  ko: KO_FLAT,
+  ru: RU_FLAT,
 };
 
 export const ALL_TRANSLATION_KEYS: string[] = Array.from(
-  new Set([...Object.keys(FLAT_TRANSLATIONS.vi), ...Object.keys(FLAT_TRANSLATIONS.en)])
+  new Set([
+    ...Object.keys(FLAT_TRANSLATIONS.vi),
+    ...Object.keys(FLAT_TRANSLATIONS.en),
+    ...Object.keys(FLAT_TRANSLATIONS['zh-Hans']),
+    ...Object.keys(FLAT_TRANSLATIONS['zh-Hant']),
+    ...Object.keys(FLAT_TRANSLATIONS.ko),
+    ...Object.keys(FLAT_TRANSLATIONS.ru),
+  ])
 ).sort();
 
 export function buildTranslations(
   lang: AppLang,
   overrides: Partial<Record<string, string>> = {}
 ): Translations {
-  const base = FLAT_TRANSLATIONS[lang];
+  const base = FLAT_TRANSLATIONS[lang] ?? FLAT_TRANSLATIONS.vi;
+  const fallbackBase = lang === 'vi' ? FLAT_TRANSLATIONS.vi : FLAT_TRANSLATIONS.en;
   const pick = (key: string): string => {
     const custom = overrides[key];
     if (typeof custom === 'string' && custom.trim().length > 0) return custom;
-    return base[key] ?? '';
+    const localized = base[key];
+    if (typeof localized === 'string' && localized.trim().length > 0) return localized;
+    return fallbackBase[key] ?? '';
   };
+
+  if (lang === 'zh-Hans' || lang === 'zh-Hant' || lang === 'ko' || lang === 'ru') {
+    const ext =
+      lang === 'zh-Hans'
+        ? ZH_HANS_EXT
+        : lang === 'zh-Hant'
+        ? ZH_HANT_EXT
+        : lang === 'ko'
+        ? KO_EXT
+        : RU_EXT;
+    return {
+      loadingPortal: pick('loadingPortal'),
+      loadingMap: pick('loadingMap'),
+      backHome: pick('backHome'),
+      reset: pick('reset'),
+      clearFilters: pick('clearFilters'),
+      navFind: pick('navFind'),
+      navMap: pick('navMap'),
+      navVideo: pick('navVideo'),
+      navRoommate: pick('navRoommate'),
+      navGuide: pick('navGuide'),
+      navHost: pick('navHost'),
+      navOwner: pick('navOwner'),
+      navBroker: pick('navBroker'),
+      navTenant: pick('navTenant'),
+      navBookings: pick('navBookings'),
+      navTourPlanner: pick('navTourPlanner'),
+      navAdmin: pick('navAdmin'),
+      navSaved: pick('navSaved'),
+      navAccount: pick('navAccount'),
+      navExplore: pick('navExplore'),
+      ctaPostListing: pick('ctaPostListing'),
+      menuOpen: pick('menuOpen'),
+      menuClose: pick('menuClose'),
+      heroHeadline: pick('heroHeadline'),
+      heroSubheadline: pick('heroSubheadline'),
+      heroAI: pick('heroAI'),
+      heroMap: pick('heroMap'),
+      heroNearMe: pick('heroNearMe'),
+      heroPlaceholder: pick('heroPlaceholder'),
+      heroRecent: pick('heroRecent'),
+      heroBudgetRent: pick('heroBudgetRent'),
+      heroBudgetTotal: pick('heroBudgetTotal'),
+      heroBudgetPerson: pick('heroBudgetPerson'),
+      heroBudgetPlaceholder: pick('heroBudgetPlaceholder'),
+      heroSearchBtn: pick('heroSearchBtn'),
+      heroPopularAreas: pick('heroPopularAreas'),
+      heroPeople: ext.heroPeople,
+      categories: ext.categories,
+      feedMyListings: pick('feedMyListings'),
+      feedSearchResults: pick('feedSearchResults'),
+      feedLatest: pick('feedLatest'),
+      feedRentIn: ext.feedRentIn,
+      feedSubtitle: ext.feedSubtitle,
+      btnMap: pick('btnMap'),
+      btnFilter: pick('btnFilter'),
+      sortNewest: pick('sortNewest'),
+      sortConfirmed: pick('sortConfirmed'),
+      sortPriceAsc: pick('sortPriceAsc'),
+      sortPriceDesc: pick('sortPriceDesc'),
+      sortTotalCostAsc: pick('sortTotalCostAsc'),
+      sortAreaDesc: pick('sortAreaDesc'),
+      sortDistanceAsc: pick('sortDistanceAsc'),
+      filterVerified: pick('filterVerified'),
+      filterAvailable: pick('filterAvailable'),
+      filterPet: pick('filterPet'),
+      filterCompleteCost: pick('filterCompleteCost'),
+      filterAmenities: pick('filterAmenities'),
+      emptyTitle: pick('emptyTitle'),
+      emptyDesc: pick('emptyDesc'),
+      emptyBtn: pick('emptyBtn'),
+      needsConfirmNotice: pick('needsConfirmNotice'),
+      cardVerified: pick('cardVerified'),
+      cardRemoveCompare: pick('cardRemoveCompare'),
+      cardAddCompare: pick('cardAddCompare'),
+      cardUnsave: pick('cardUnsave'),
+      cardSave: pick('cardSave'),
+      cardNeedsReconfirm: pick('cardNeedsReconfirm'),
+      cardAvailable: pick('cardAvailable'),
+      cardAvailableSoon: pick('cardAvailableSoon'),
+      cardMatchScore: ext.cardMatchScore,
+      cardNextPhoto: pick('cardNextPhoto'),
+      cardIncompleteFees: pick('cardIncompleteFees'),
+      cardTotalEst: ext.cardTotalEst,
+      cardMaxOccupants: ext.cardMaxOccupants,
+      cardBookViewing: pick('cardBookViewing'),
+      compareLabel: ext.compareLabel,
+      compareView: pick('compareView'),
+      footerEcosystem: pick('footerEcosystem'),
+      footerAreas: pick('footerAreas'),
+      footerSupport: pick('footerSupport'),
+      footerGuideCenter: pick('footerGuideCenter'),
+      footerFreePost: pick('footerFreePost'),
+      footerTourPlan: pick('footerTourPlan'),
+      footerEcoHome: pick('footerEcoHome'),
+      footerEcoMaps: pick('footerEcoMaps'),
+      footerEcoAI: pick('footerEcoAI'),
+      footerEcoHost: pick('footerEcoHost'),
+      footerEcoERP: pick('footerEcoERP'),
+      footerEcoOwner: pick('footerEcoOwner'),
+      footerEcoBroker: pick('footerEcoBroker'),
+      footerEcoLiving: pick('footerEcoLiving'),
+      footerDemoNote: pick('footerDemoNote'),
+      hostSubtitle: pick('hostSubtitle'),
+      hostTitle: pick('hostTitle'),
+      hostAllBuildings: ext.hostAllBuildings,
+      hostBtnERP: pick('hostBtnERP'),
+      hostTabOverview: pick('hostTabOverview'),
+      hostTabRooms: ext.hostTabRooms,
+      hostTabBookings: ext.hostTabBookings,
+      hostTabContracts: ext.hostTabContracts,
+      hostTabInvoices: pick('hostTabInvoices'),
+      hostTabMaintenance: ext.hostTabMaintenance,
+      hostSelectBuildingAria: pick('hostSelectBuildingAria'),
+      ownerPortalTitle: pick('ownerPortalTitle'),
+      ownerPortalBadge: pick('ownerPortalBadge'),
+      ownerEmptyDesc: pick('ownerEmptyDesc'),
+      ownerPrivacyBanner: pick('ownerPrivacyBanner'),
+      ownerCodeLabel: pick('ownerCodeLabel'),
+      ownerTabOverview: pick('ownerTabOverview'),
+      ownerTabProperties: ext.ownerTabProperties,
+      ownerTabAgreements: pick('ownerTabAgreements'),
+      ownerTabPayments: pick('ownerTabPayments'),
+      ownerTabSettlements: pick('ownerTabSettlements'),
+      ownerTabDocuments: pick('ownerTabDocuments'),
+      brokerPortalTitle: pick('brokerPortalTitle'),
+      brokerEmptyDesc: pick('brokerEmptyDesc'),
+      brokerTabDashboard: pick('brokerTabDashboard'),
+      brokerTabInventory: ext.brokerTabInventory,
+      brokerTabLeads: ext.brokerTabLeads,
+      brokerTabCommissions: ext.brokerTabCommissions,
+      brokerCopyLink: pick('brokerCopyLink'),
+      brokerCopied: pick('brokerCopied'),
+      erpSubtitle: pick('erpSubtitle'),
+      erpTitle: pick('erpTitle'),
+      erpBackHost: pick('erpBackHost'),
+      erpNavExecutive: pick('erpNavExecutive'),
+      erpNavOwners: pick('erpNavOwners'),
+      erpNavMasterLeases: pick('erpNavMasterLeases'),
+      erpNavBrokers: pick('erpNavBrokers'),
+      erpNavPayables: pick('erpNavPayables'),
+      erpNavFinance: pick('erpNavFinance'),
+      erpNavCapex: pick('erpNavCapex'),
+      erpNavReports: pick('erpNavReports'),
+      erpNavAI: pick('erpNavAI'),
+      erpNavApprovals: pick('erpNavApprovals'),
+      adminTitle: pick('adminTitle'),
+      adminBadge: pick('adminBadge'),
+      adminTabSystem: pick('adminTabSystem'),
+      adminTabMarketplace: pick('adminTabMarketplace'),
+      adminTabVerify: pick('adminTabVerify'),
+      adminTabIntegrity: ext.adminTabIntegrity,
+      adminTabBrand: pick('adminTabBrand'),
+      adminTabLanguages: pick('adminTabLanguages'),
+      adminTabData: pick('adminTabData'),
+      adminFlagHeading: pick('adminFlagHeading'),
+      adminKpiOrgs: pick('adminKpiOrgs'),
+      adminKpiRooms: pick('adminKpiRooms'),
+      adminKpiContracts: pick('adminKpiContracts'),
+      adminKpiVerified: pick('adminKpiVerified'),
+      adminKpiPayments: pick('adminKpiPayments'),
+    };
+  }
 
   if (lang === 'en') {
     return {
@@ -796,4 +979,8 @@ export function buildTranslations(
 export const TRANSLATIONS: Record<AppLang, Translations> = {
   vi: buildTranslations('vi'),
   en: buildTranslations('en'),
+  'zh-Hans': buildTranslations('zh-Hans'),
+  'zh-Hant': buildTranslations('zh-Hant'),
+  ko: buildTranslations('ko'),
+  ru: buildTranslations('ru'),
 };

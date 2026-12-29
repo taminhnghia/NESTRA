@@ -126,15 +126,15 @@ export function evaluateReleaseGates(input: {
     },
     {
       id: 'GATE_C',
-      titleVi: 'Gate C — Vận hành, Migrations 001–021 & Sao lưu',
-      titleEn: 'Gate C — Operations, Migrations 001–021 & Backups',
+      titleVi: 'Gate C — Vận hành, Migrations 001–023 & Sao lưu',
+      titleEn: 'Gate C — Operations, Migrations 001–023 & Backups',
       status: gateCPass ? 'PASS' : 'PENDING',
       reasonVi: gateCPass
-        ? 'Đã xác nhận SQL 001–021, RLS và lịch backup/PITR.'
-        : 'Cần chạy SQL 016–021, kiểm thử RLS thực tế và xác nhận backup trên Supabase.',
+        ? 'Đã xác nhận SQL 001–023, RLS và lịch backup/PITR.'
+        : 'Cần chạy SQL 016–023, kiểm thử RLS thực tế và xác nhận backup trên Supabase.',
       reasonEn: gateCPass
-        ? 'SQL 001–021, RLS, and backups/PITR verified.'
-        : 'Requires applying SQL 016–021, live RLS checks, and Supabase backup verification.',
+        ? 'SQL 001–023, RLS, and backups/PITR verified.'
+        : 'Requires applying SQL 016–023, live RLS checks, and Supabase backup verification.',
     },
     {
       id: 'GATE_D',
@@ -569,7 +569,71 @@ export interface OperationsSnapshot {
   support: { openTickets: number; avgSatisfaction: number | null } | null;
   email: { sentCount: number; failedCount: number } | null;
   security: { auditEvents7d: number } | null;
+  last30d?: {
+    newAccounts30d: number;
+    approvedOwners: number;
+    inquiries30d: number;
+    appointments30d: number;
+    supportTickets30d: number;
+    emailFailed30d: number;
+    authFailed30d: number;
+    uploadFailed30d: number;
+    systemErrors30d: number;
+  } | null;
   error?: string;
+}
+
+export interface SoftLaunchConfig {
+  id: 'global';
+  soft_launch_enabled: boolean;
+  allow_public_registration: boolean;
+  allow_verified_owners: boolean;
+  allow_real_listings: boolean;
+  allow_inquiries: boolean;
+  allow_appointments: boolean;
+  allow_support: boolean;
+  notes: string;
+  updated_at?: string;
+}
+
+export async function fetchSoftLaunchConfig(): Promise<{
+  ok: boolean;
+  config: SoftLaunchConfig | null;
+  error?: string;
+}> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { ok: false, config: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase
+    .from('platform_soft_launch_config')
+    .select(
+      'id, soft_launch_enabled, allow_public_registration, allow_verified_owners, allow_real_listings, allow_inquiries, allow_appointments, allow_support, notes, updated_at'
+    )
+    .eq('id', 'global')
+    .maybeSingle();
+  if (error) return { ok: false, config: null, error: error.message };
+  return { ok: true, config: (data as SoftLaunchConfig) || null };
+}
+
+export async function updateSoftLaunchConfig(
+  patch: Partial<Omit<SoftLaunchConfig, 'id' | 'updated_at'>>
+): Promise<{ ok: boolean; error?: string }> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { ok: false, error: 'Supabase not configured' };
+  const { error } = await supabase
+    .from('platform_soft_launch_config')
+    .update({
+      soft_launch_enabled: patch.soft_launch_enabled,
+      allow_public_registration: patch.allow_public_registration,
+      allow_verified_owners: patch.allow_verified_owners,
+      allow_real_listings: patch.allow_real_listings,
+      allow_inquiries: patch.allow_inquiries,
+      allow_appointments: patch.allow_appointments,
+      allow_support: patch.allow_support,
+      notes: typeof patch.notes === 'string' ? patch.notes.slice(0, 1000) : undefined,
+    })
+    .eq('id', 'global');
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function fetchLiveOperationsSnapshot(): Promise<OperationsSnapshot> {
@@ -634,7 +698,7 @@ export async function fetchEmailDeliveryLogs(): Promise<{ ok: boolean; rows: Ema
 export async function sendSuperAdminTestEmail(params: {
   recipientEmail: string;
   templateKey: string;
-  lang: 'vi' | 'en';
+  lang: string;
 }): Promise<{ ok: boolean; status?: string; messageId?: string | null; error?: string }> {
   const supabase = getSupabaseClient();
   if (!supabase) return { ok: false, error: 'Supabase not configured' };

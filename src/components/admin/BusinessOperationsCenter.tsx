@@ -11,11 +11,14 @@ import {
   fetchEmailDeliveryLogs,
   fetchLiveOperationsSnapshot,
   fetchPaymentRefundRows,
+  fetchSoftLaunchConfig,
   OPERATIONS_EMAIL_TEMPLATES,
   sendSuperAdminTestEmail,
+  updateSoftLaunchConfig,
   type EmailDeliveryLogRow,
   type OperationsSnapshot,
   type RefundReviewRow,
+  type SoftLaunchConfig,
   type SupportTicketAdminRow,
 } from '../../services/operationsService';
 
@@ -40,6 +43,8 @@ export function BusinessOperationsCenter() {
   const [errorNote, setErrorNote] = useState('');
   const [testTemplate, setTestTemplate] = useState('welcome');
   const [testBusy, setTestBusy] = useState(false);
+  const [softLaunch, setSoftLaunch] = useState<SoftLaunchConfig | null>(null);
+  const [softLaunchBusy, setSoftLaunchBusy] = useState(false);
 
   const loadAll = useCallback(async () => {
     setErrorNote('');
@@ -69,16 +74,18 @@ export function BusinessOperationsCenter() {
       setEmailLogs([]);
       setRefunds([]);
       setTickets([]);
+      setSoftLaunch(null);
       return;
     }
 
     setLoading(true);
     try {
-      const [snap, logsRes, refRes, tktRes] = await Promise.all([
+      const [snap, logsRes, refRes, tktRes, slRes] = await Promise.all([
         fetchLiveOperationsSnapshot(),
         fetchEmailDeliveryLogs(),
         fetchPaymentRefundRows(),
         fetchAdminSupportTickets(),
+        fetchSoftLaunchConfig(),
       ]);
       setSnapshot(snap);
       if (snap.source === 'UNAVAILABLE' && snap.error) {
@@ -87,6 +94,7 @@ export function BusinessOperationsCenter() {
       setEmailLogs(logsRes.ok ? logsRes.rows : []);
       setRefunds(refRes.ok ? refRes.rows : []);
       setTickets(tktRes.ok ? tktRes.rows : []);
+      setSoftLaunch(slRes.ok ? slRes.config : null);
     } finally {
       setLoading(false);
     }
@@ -159,6 +167,32 @@ export function BusinessOperationsCenter() {
       void loadAll();
     } finally {
       setTestBusy(false);
+    }
+  };
+
+  const handleToggleSoftLaunchFlag = async (
+    key: keyof Omit<SoftLaunchConfig, 'id' | 'updated_at' | 'notes'>
+  ) => {
+    if (demoMode || !softLaunch) return;
+    setSoftLaunchBusy(true);
+    try {
+      const nextPatch = { ...softLaunch, [key]: !softLaunch[key] };
+      const res = await updateSoftLaunchConfig(nextPatch);
+      if (!res.ok) {
+        showToast(
+          res.error ||
+            tr(
+              'Chỉ Super Admin đang hoạt động mới có quyền đổi cấu hình Soft Launch (cần chạy SQL 022).',
+              'Only an active Super Admin can update Soft Launch config (requires SQL 022).'
+            ),
+          'info'
+        );
+        return;
+      }
+      setSoftLaunch(nextPatch);
+      showToast(tr('Đã cập nhật cấu hình Soft Launch.', 'Soft Launch configuration updated.'), 'success');
+    } finally {
+      setSoftLaunchBusy(false);
     }
   };
 
@@ -297,6 +331,94 @@ export function BusinessOperationsCenter() {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* First 30-Day Operations (real DB records only) */}
+      <section className="rounded-2xl border border-[#E2E0D8] bg-white p-5 sm:p-6 space-y-3" data-testid="first-30-day-ops">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-base font-bold text-[#123D35]">
+            {tr('Giám sát 30 ngày đầu vận hành (Dữ liệu thật)', 'First 30-Day Operations (Live DB Records)')}
+          </h3>
+          <span className="text-[11px] text-[#6B7280]">
+            {tr('Hiển thị "—" nếu chưa chạy SQL 022 hoặc chưa kết nối Supabase', 'Shows "—" when SQL 022 or Supabase is unavailable')}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
+          {[
+            { label: tr('Đăng ký mới (30n)', 'New accounts (30d)'), val: snapshot?.last30d?.newAccounts30d },
+            { label: tr('Chủ nhà đã duyệt', 'Approved owners'), val: snapshot?.last30d?.approvedOwners },
+            { label: tr('Yêu cầu / hỏi thuê (30n)', 'Inquiries (30d)'), val: snapshot?.last30d?.inquiries30d },
+            { label: tr('Lịch xem (30n)', 'Appointments (30d)'), val: snapshot?.last30d?.appointments30d },
+            { label: tr('Ticket hỗ trợ (30n)', 'Support tickets (30d)'), val: snapshot?.last30d?.supportTickets30d },
+            { label: tr('Email lỗi (30n)', 'Email failures (30d)'), val: snapshot?.last30d?.emailFailed30d },
+            { label: tr('Auth lỗi (30n)', 'Auth failures (30d)'), val: snapshot?.last30d?.authFailed30d },
+            { label: tr('Upload lỗi (30n)', 'Upload failures (30d)'), val: snapshot?.last30d?.uploadFailed30d },
+            { label: tr('Lỗi hệ thống (30n)', 'System errors (30d)'), val: snapshot?.last30d?.systemErrors30d },
+          ].map((m) => (
+            <div key={m.label} className="rounded-lg border border-[#E2E0D8] bg-[#F7F6F2]/60 px-3 py-2">
+              <div className="text-[11px] text-[#6B7280] leading-snug">{m.label}</div>
+              <div className="mt-0.5 font-display text-lg font-bold text-[#123D35] tabular-nums">{fmtMetric(m.val)}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Owner-Controlled Soft Launch Mode (never unlocks payments or commercial flags) */}
+      <section className="rounded-2xl border border-[#E2E0D8] bg-white p-5 sm:p-6 space-y-3" data-testid="soft-launch-mode-panel">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base font-bold text-[#123D35]">
+              {tr('Chế độ Soft Launch (Chủ sở hữu kiểm soát)', 'Soft Launch Mode (Owner-Controlled)')}
+            </h3>
+            <p className="text-xs text-[#4B5563] mt-0.5">
+              {tr(
+                'Điều khiển vận hành mềm cho đăng ký, chủ nhà, tin thật và hỗ trợ. Thanh toán thật và cờ thương mại luôn bị khóa ở server.',
+                'Operational controls for signup, verified owners, listings, and support. Live payments and commercial flags remain server-locked.'
+              )}
+            </p>
+          </div>
+          <span className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-900">
+            PAYMENT_MODE=DISABLED · COMMERCIAL_ENABLED=false
+          </span>
+        </div>
+        {demoMode ? (
+          <p className="text-xs text-[#6B7280]">
+            {tr('Chế độ DEMO không kích hoạt cấu hình Soft Launch của Production.', 'DEMO mode never modifies production Soft Launch configuration.')}
+          </p>
+        ) : !softLaunch ? (
+          <p className="text-xs text-[#6B7280]">
+            {tr('Chưa đọc được bảng platform_soft_launch_config (cần chạy SQL 022 và đăng nhập Admin/Super Admin).', 'platform_soft_launch_config not yet available (apply SQL 022 and sign in as Admin/Super Admin).')}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+            {(
+              [
+                ['soft_launch_enabled', tr('Bật Soft Launch', 'Soft Launch active')],
+                ['allow_public_registration', tr('Đăng ký công khai', 'Public signup')],
+                ['allow_verified_owners', tr('Chủ nhà xác thực', 'Verified owners')],
+                ['allow_real_listings', tr('Tin đăng thật', 'Approved listings')],
+                ['allow_inquiries', tr('Hỏi thuê / liên hệ', 'Customer inquiries')],
+                ['allow_appointments', tr('Đặt lịch xem phòng', 'Viewing appointments')],
+                ['allow_support', tr('Trung tâm hỗ trợ', 'Customer support')],
+              ] as Array<[keyof Omit<SoftLaunchConfig, 'id' | 'updated_at' | 'notes'>, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                disabled={softLaunchBusy}
+                onClick={() => void handleToggleSoftLaunchFlag(key)}
+                className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-60 ${
+                  softLaunch[key]
+                    ? 'border-[#A7F3D0] bg-[#E5F8F2] text-[#0D6B4F]'
+                    : 'border-[#E2E0D8] bg-[#F7F6F2] text-[#4B5563]'
+                }`}
+              >
+                <span className="font-semibold">{label}</span>
+                <span className="text-[10px] font-bold">{softLaunch[key] ? 'ON' : 'OFF'}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Email Center (11 templates + Super Admin self-only test + logs) */}

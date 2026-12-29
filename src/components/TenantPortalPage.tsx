@@ -195,6 +195,17 @@ export function TenantPortalPage({ onGoHome }: { onGoHome: () => void }) {
           </div>
         </div>
 
+        {/* Safety & simulated smart-device disclosure */}
+        <div
+          role="note"
+          className="rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed"
+        >
+          {tr(
+            'Thông báo an toàn: Mọi trạng thái khóa/thiết bị IoT chưa liên kết phần cứng thật đều ở chế độ MÔ PHỎNG. NESTRA nghiêm cấm tự động khóa cửa hoặc ngắt quyền ra vào của cư dân vì công nợ.',
+            'Safety notice: Any smart lock or IoT device not paired to real hardware is labeled SIMULATED. NESTRA strictly prohibits auto-locking doors or denying resident access over overdue balances.'
+          )}
+        </div>
+
         {/* Summary KPI Strip (2-col on mobile so invoices stay visible) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           <div className="min-w-0 bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-5">

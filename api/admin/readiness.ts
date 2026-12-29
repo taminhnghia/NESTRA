@@ -517,8 +517,8 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     },
     {
       id: 'database_migrations',
-      labelVi: 'Trạng thái Migrations (001–021)',
-      labelEn: 'Database Migration Status (001–021)',
+      labelVi: 'Trạng thái Migrations (001–023)',
+      labelEn: 'Database Migration Status (001–023)',
       status: migrationStatus,
       configPresent: validSupabaseUrl && Boolean(secretKey),
       connectivity: dbConnectivity,
@@ -532,13 +532,13 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       detailVi:
         migrationStatus === 'CONNECTED'
           ? `Đã xác minh đủ bảng, RPC và >=20 vai trò${hasActiveSuperAdmin ? ' (đã có Super Admin hoạt động).' : ' (chưa kích hoạt Super Admin!).'}`
-          : 'Cần chạy nối tiếp SQL 001 -> 021 trong Supabase SQL Editor (chỉ bổ sung, không reset dữ liệu).',
+          : 'Cần chạy nối tiếp SQL 001 -> 023 trong Supabase SQL Editor (chỉ bổ sung, không reset dữ liệu).',
       detailEn:
         migrationStatus === 'CONNECTED'
           ? `All required tables, RPCs, and >=20 roles verified${hasActiveSuperAdmin ? ' (active Super Admin present).' : ' (no active Super Admin yet!).'}`
-          : 'Apply additive SQL migrations 001 -> 021 sequentially in Supabase SQL Editor.',
-      instructionsVi: 'Chạy supabase/migrations/016 -> 021 theo đúng thứ tự. Kích hoạt Super Admin qua SQL 017 sau khi đăng nhập thật 1 lần.',
-      instructionsEn: 'Run supabase/migrations/016 -> 021 sequentially, then activate Super Admin via SQL 017.',
+          : 'Apply additive SQL migrations 001 -> 023 sequentially in Supabase SQL Editor.',
+      instructionsVi: 'Chạy supabase/migrations/016 -> 023 theo đúng thứ tự. Kích hoạt Super Admin qua SQL 017 sau khi đăng nhập thật 1 lần.',
+      instructionsEn: 'Run supabase/migrations/016 -> 023 sequentially, then activate Super Admin via SQL 017.',
       requiredEnvVars: ['SUPABASE_SECRET_KEY'],
     },
     {

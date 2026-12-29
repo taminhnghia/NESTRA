@@ -75,7 +75,7 @@ export function detectImageMimeFromMagicBytes(bytes: Uint8Array): (typeof ALLOWE
 
 export function validateImageFile(
   file: { type: string; size: number },
-  lang: 'vi' | 'en' = 'vi'
+  lang: string = 'vi'
 ): { ok: true } | { ok: false; error: string } {
   const mime = (file.type || '').toLowerCase();
   if (!(ALLOWED_UPLOAD_IMAGE_TYPES as readonly string[]).includes(mime)) {
@@ -101,7 +101,7 @@ export function validateImageFile(
 
 export async function validateImageContent(
   file: Blob & { type: string; size: number },
-  lang: 'vi' | 'en' = 'vi'
+  lang: string = 'vi'
 ): Promise<{ ok: true; detectedMime: string } | { ok: false; error: string }> {
   const basic = validateImageFile(file, lang);
   if (!basic.ok) return basic;

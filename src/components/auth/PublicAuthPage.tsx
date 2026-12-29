@@ -22,6 +22,7 @@ import {
   DEMO_CANONICAL_DOMAIN,
   getCaptchaSiteKey,
   getGoogleClientId,
+  isValidGoogleClientId,
   isValidSafeRedirectPath,
   localizeAuthError,
   OFFICIAL_CANONICAL_DOMAIN,
@@ -54,6 +55,7 @@ export default function PublicAuthPage({
   const demoMode = isDemoModeAllowed();
   const captchaSiteKey = getCaptchaSiteKey();
   const googleClientId = getGoogleClientId();
+  const googleOneTapReady = isSupabaseReady && isValidGoogleClientId(googleClientId);
 
   const nextPath = useMemo(() => {
     const params = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
@@ -493,7 +495,7 @@ export default function PublicAuthPage({
 
           {!demoMode && mode !== 'forgot' && (
             <>
-              {isSupabaseReady && googleClientId && (
+              {googleOneTapReady && (
                 <GoogleOneTap
                   clientId={googleClientId}
                   mode={mode}
@@ -523,7 +525,7 @@ export default function PublicAuthPage({
                     <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
                   </svg>
                 )}
-                {isSupabaseReady && googleClientId
+                {googleOneTapReady
                   ? tr('Hoặc tiếp tục qua Google OAuth (PKCE)', 'Or continue via Google OAuth (PKCE)')
                   : tr('Tiếp tục với Google', 'Continue with Google')}
               </button>
@@ -738,8 +740,16 @@ export default function PublicAuthPage({
           {!isSupabaseReady && !demoMode && (
             <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               {tr(
-                'Lưu ý vận hành: dự án này cần biến môi trường VITE_SUPABASE_URL và VITE_SUPABASE_PUBLISHABLE_KEY để kích hoạt đăng nhập thật trên Supabase.',
-                'Operator note: VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY are required to activate live Supabase authentication.'
+                'Lưu ý vận hành: cần biến môi trường VITE_SUPABASE_URL và VITE_SUPABASE_PUBLISHABLE_KEY để kích hoạt đăng nhập thật, và thêm VITE_GOOGLE_CLIENT_ID (Web Client ID công khai) để bật Google ID 1 chạm.',
+                'Operator note: VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY are required for live Supabase auth. Add public VITE_GOOGLE_CLIENT_ID to enable Google One Tap.'
+              )}
+            </p>
+          )}
+          {isSupabaseReady && !googleOneTapReady && !demoMode && mode !== 'forgot' && (
+            <p className="text-[11px] text-[#58666E] bg-[#F7F6F2] border border-[#E2E0D8] rounded-lg px-3 py-2">
+              {tr(
+                'Đăng ký Google OAuth (PKCE) đã sẵn sàng. Thêm biến công khai VITE_GOOGLE_CLIENT_ID trên Vercel để bật thêm nút Google ID 1 chạm (One Tap).',
+                'Google OAuth (PKCE) is ready. Set public VITE_GOOGLE_CLIENT_ID on Vercel to also enable Google One Tap.'
               )}
             </p>
           )}

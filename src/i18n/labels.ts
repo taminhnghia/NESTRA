@@ -1,7 +1,7 @@
 import type { AmenityKey, RentalCategory } from '../types/rental';
 import type { AppLang } from './translations';
 
-export const CATEGORY_LABELS_I18N: Record<AppLang, Record<RentalCategory, string>> = {
+export const CATEGORY_LABELS_I18N: Partial<Record<AppLang, Record<RentalCategory, string>>> & { vi: Record<RentalCategory, string>; en: Record<RentalCategory, string> } = {
   vi: {
     all: 'Tất cả',
     'phong-tro': 'Phòng trọ',
@@ -18,7 +18,7 @@ export const CATEGORY_LABELS_I18N: Record<AppLang, Record<RentalCategory, string
   },
 };
 
-export const AMENITY_LABELS_I18N: Record<AppLang, Record<AmenityKey, string>> = {
+export const AMENITY_LABELS_I18N: Partial<Record<AppLang, Record<AmenityKey, string>>> & { vi: Record<AmenityKey, string>; en: Record<AmenityKey, string> } = {
   vi: {
     'dieu-hoa': 'Điều hòa',
     'gac-lung': 'Gác lửng',
@@ -54,7 +54,7 @@ const CITY_MAP_EN: Record<string, string> = {
   'Huế': 'Hue',
 };
 
-const ROOM_STATUS_I18N: Record<AppLang, Record<string, string>> = {
+const ROOM_STATUS_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     ALL: 'Tất cả',
     AVAILABLE: 'Còn trống',
@@ -165,7 +165,7 @@ const ROOM_STATUS_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const OPERATING_MODEL_I18N: Record<AppLang, Record<string, string>> = {
+const OPERATING_MODEL_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     DIRECT_RENTAL: 'Cho thuê trực tiếp',
     MASTER_LEASE: 'Thuê lại nguyên căn',
@@ -180,7 +180,7 @@ const OPERATING_MODEL_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const COMMISSION_TYPE_I18N: Record<AppLang, Record<string, string>> = {
+const COMMISSION_TYPE_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     COM01_FIXED: 'Mức cố định',
     COM02_PERCENT_FIRST_MONTH: '% tiền thuê tháng đầu',
@@ -211,7 +211,7 @@ const COMMISSION_TYPE_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const CALCULATION_BASIS_I18N: Record<AppLang, Record<string, string>> = {
+const CALCULATION_BASIS_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     FIRST_MONTH_RENT: 'Tiền thuê tháng đầu',
     CONTRACT_VALUE: 'Tổng giá trị hợp đồng',
@@ -226,7 +226,7 @@ const CALCULATION_BASIS_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const SCOPE_TYPE_I18N: Record<AppLang, Record<string, string>> = {
+const SCOPE_TYPE_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     ORGANIZATION: 'Toàn tổ chức',
     AGENCY: 'Đại lý môi giới',
@@ -247,7 +247,7 @@ const SCOPE_TYPE_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const PAYMENT_CYCLE_I18N: Record<AppLang, Record<string, string>> = {
+const PAYMENT_CYCLE_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     MONTHLY: 'Hàng tháng',
     BIMONTHLY: '2 tháng / lần',
@@ -266,7 +266,7 @@ const PAYMENT_CYCLE_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const ESCALATION_TYPE_I18N: Record<AppLang, Record<string, string>> = {
+const ESCALATION_TYPE_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     NONE: 'Không tăng giá',
     PERCENTAGE: 'Tăng theo tỷ lệ %',
@@ -281,7 +281,7 @@ const ESCALATION_TYPE_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const APPROVAL_ENTITY_I18N: Record<AppLang, Record<string, string>> = {
+const APPROVAL_ENTITY_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     MASTER_LEASE: 'Hợp đồng thuê gốc',
     COMMISSION: 'Hoa hồng môi giới',
@@ -300,7 +300,7 @@ const APPROVAL_ENTITY_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const FEE_TYPE_I18N: Record<AppLang, Record<string, string>> = {
+const FEE_TYPE_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     FIXED_MONTHLY: 'Phí cố định hàng tháng',
     PERCENT_REVENUE: '% doanh thu',
@@ -319,7 +319,7 @@ const FEE_TYPE_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const REVENUE_BASIS_I18N: Record<AppLang, Record<string, string>> = {
+const REVENUE_BASIS_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     GROSS_REVENUE: 'Tổng doanh thu',
     ACTUAL_COLLECTION: 'Thực thu',
@@ -332,7 +332,7 @@ const REVENUE_BASIS_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const FORECAST_SCENARIO_I18N: Record<AppLang, Record<string, string>> = {
+const FORECAST_SCENARIO_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     CONSERVATIVE: 'Thận trọng',
     BASE: 'Cơ sở',
@@ -345,7 +345,7 @@ const FORECAST_SCENARIO_I18N: Record<AppLang, Record<string, string>> = {
   },
 };
 
-const ROLE_LABEL_I18N: Record<AppLang, Record<string, string>> = {
+const ROLE_LABEL_I18N: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     operations_manager: 'Quản lý vận hành',
     accountant: 'Kế toán trưởng',
@@ -386,11 +386,11 @@ const PAYABLE_CATEGORY_EN: Record<string, string> = {
 };
 
 export function getCategoryLabel(category: RentalCategory, lang: AppLang): string {
-  return CATEGORY_LABELS_I18N[lang][category] || category;
+  return (CATEGORY_LABELS_I18N[lang] ?? CATEGORY_LABELS_I18N.en)[category] || category;
 }
 
 export function getAmenityLabel(key: AmenityKey, lang: AppLang): string {
-  return AMENITY_LABELS_I18N[lang][key] || key;
+  return (AMENITY_LABELS_I18N[lang] ?? AMENITY_LABELS_I18N.en)[key] || key;
 }
 
 export function getCityLabel(city: string, lang: AppLang, compact = false): string {
@@ -405,51 +405,51 @@ export function getCityLabel(city: string, lang: AppLang, compact = false): stri
 }
 
 export function getRoomStatusLabel(status: string, lang: AppLang): string {
-  return ROOM_STATUS_I18N[lang][status] || status;
+  return (ROOM_STATUS_I18N[lang] ?? ROOM_STATUS_I18N.en)[status] || status;
 }
 
 export function getOperatingModelLabel(model: string, lang: AppLang): string {
-  return OPERATING_MODEL_I18N[lang][model] || model;
+  return (OPERATING_MODEL_I18N[lang] ?? OPERATING_MODEL_I18N.en)[model] || model;
 }
 
 export function getCommissionTypeLabel(type: string, lang: AppLang): string {
-  return COMMISSION_TYPE_I18N[lang][type] || type;
+  return (COMMISSION_TYPE_I18N[lang] ?? COMMISSION_TYPE_I18N.en)[type] || type;
 }
 
 export function getCalculationBasisLabel(basis: string, lang: AppLang): string {
-  return CALCULATION_BASIS_I18N[lang][basis] || basis;
+  return (CALCULATION_BASIS_I18N[lang] ?? CALCULATION_BASIS_I18N.en)[basis] || basis;
 }
 
 export function getScopeTypeLabel(scope: string, lang: AppLang): string {
-  return SCOPE_TYPE_I18N[lang][scope] || scope;
+  return (SCOPE_TYPE_I18N[lang] ?? SCOPE_TYPE_I18N.en)[scope] || scope;
 }
 
 export function getPaymentCycleLabel(cycle: string, lang: AppLang): string {
-  return PAYMENT_CYCLE_I18N[lang][cycle] || cycle;
+  return (PAYMENT_CYCLE_I18N[lang] ?? PAYMENT_CYCLE_I18N.en)[cycle] || cycle;
 }
 
 export function getEscalationTypeLabel(type: string, lang: AppLang): string {
-  return ESCALATION_TYPE_I18N[lang][type] || type;
+  return (ESCALATION_TYPE_I18N[lang] ?? ESCALATION_TYPE_I18N.en)[type] || type;
 }
 
 export function getApprovalEntityLabel(type: string, lang: AppLang): string {
-  return APPROVAL_ENTITY_I18N[lang][type] || type;
+  return (APPROVAL_ENTITY_I18N[lang] ?? APPROVAL_ENTITY_I18N.en)[type] || type;
 }
 
 export function getManagementFeeTypeLabel(type: string, lang: AppLang): string {
-  return FEE_TYPE_I18N[lang][type] || type;
+  return (FEE_TYPE_I18N[lang] ?? FEE_TYPE_I18N.en)[type] || type;
 }
 
 export function getRevenueBasisLabel(basis: string, lang: AppLang): string {
-  return REVENUE_BASIS_I18N[lang][basis] || basis;
+  return (REVENUE_BASIS_I18N[lang] ?? REVENUE_BASIS_I18N.en)[basis] || basis;
 }
 
 export function getForecastScenarioLabel(scenario: string, lang: AppLang): string {
-  return FORECAST_SCENARIO_I18N[lang][scenario] || scenario;
+  return (FORECAST_SCENARIO_I18N[lang] ?? FORECAST_SCENARIO_I18N.en)[scenario] || scenario;
 }
 
 export function getApprovalRoleLabel(role: string, lang: AppLang): string {
-  return ROLE_LABEL_I18N[lang][role] || role;
+  return (ROLE_LABEL_I18N[lang] ?? ROLE_LABEL_I18N.en)[role] || role;
 }
 
 export function getPayableCategoryLabelLocalized(code: string, viFallback: string, lang: AppLang): string {
@@ -458,7 +458,7 @@ export function getPayableCategoryLabelLocalized(code: string, viFallback: strin
 }
 
 export function getInvoiceStatusLabel(status: string, lang: AppLang): string {
-  const map: Record<AppLang, Record<string, string>> = {
+  const map: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
     vi: {
       PAID: 'Đã thanh toán',
       PARTIAL: 'Thanh toán một phần',
@@ -476,11 +476,11 @@ export function getInvoiceStatusLabel(status: string, lang: AppLang): string {
       CANCELLED: 'Cancelled',
     },
   };
-  return map[lang][status] || getRoomStatusLabel(status, lang);
+  return (map[lang] ?? map.en)[status] || getRoomStatusLabel(status, lang);
 }
 
 export function getAppointmentStatusLabel(status: string, lang: AppLang): string {
-  const map: Record<AppLang, Record<string, string>> = {
+  const map: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
     vi: {
       PENDING: 'Chờ xác nhận',
       CONFIRMED: 'Đã xác nhận',
@@ -500,11 +500,11 @@ export function getAppointmentStatusLabel(status: string, lang: AppLang): string
       CANCELLED: 'Cancelled',
     },
   };
-  return map[lang][status] || getRoomStatusLabel(status, lang);
+  return (map[lang] ?? map.en)[status] || getRoomStatusLabel(status, lang);
 }
 
 export function getTicketStatusLabel(status: string, lang: AppLang): string {
-  const map: Record<AppLang, Record<string, string>> = {
+  const map: Partial<Record<AppLang, Record<string, string>>> & { vi: Record<string, string>; en: Record<string, string> } = {
     vi: {
       OPEN: 'Mới tạo',
       IN_PROGRESS: 'Đang xử lý',
@@ -518,7 +518,7 @@ export function getTicketStatusLabel(status: string, lang: AppLang): string {
       CLOSED: 'Closed',
     },
   };
-  return map[lang][status] || getRoomStatusLabel(status, lang);
+  return (map[lang] ?? map.en)[status] || getRoomStatusLabel(status, lang);
 }
 
 export function getTicketCategoryLabel(cat: string, lang: AppLang): string {

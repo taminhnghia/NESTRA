@@ -1,4 +1,5 @@
 import { ALL_TRANSLATION_KEYS, FLAT_TRANSLATIONS, type AppLang } from '../i18n/translations';
+import { ALL_APP_LANGS } from '../i18n/localeMeta';
 
 export const TRANSLATION_OVERRIDES_KEY = 'nestra_i18n_overrides_v1';
 
@@ -34,7 +35,7 @@ export const AUTO_TRANSLATE_ADAPTER_STATUS: AutoTranslateAdapterStatus = {
 };
 
 export function createEmptyOverrides(): TranslationOverrides {
-  return { vi: {}, en: {} };
+  return { vi: {}, en: {}, 'zh-Hans': {}, 'zh-Hant': {}, ko: {}, ru: {} };
 }
 
 export function loadTranslationOverrides(): TranslationOverrides {
@@ -42,10 +43,14 @@ export function loadTranslationOverrides(): TranslationOverrides {
     const raw = window.localStorage.getItem(TRANSLATION_OVERRIDES_KEY);
     if (!raw) return createEmptyOverrides();
     const parsed = JSON.parse(raw) as Partial<TranslationOverrides>;
-    return {
-      vi: parsed?.vi && typeof parsed.vi === 'object' ? { ...parsed.vi } : {},
-      en: parsed?.en && typeof parsed.en === 'object' ? { ...parsed.en } : {},
-    };
+    const result = createEmptyOverrides();
+    for (const code of ALL_APP_LANGS) {
+      const slice = parsed?.[code];
+      if (slice && typeof slice === 'object') {
+        result[code] = { ...slice };
+      }
+    }
+    return result;
   } catch {
     return createEmptyOverrides();
   }
@@ -83,9 +88,10 @@ export function computeTranslationCoverage(
   const totalKeys = ALL_TRANSLATION_KEYS.length;
   const viCount = totalKeys - missingViKeys.length;
   const enCount = totalKeys - missingEnKeys.length;
-  const overrideCount =
-    Object.values(overrides.vi).filter((v) => v.trim().length > 0).length +
-    Object.values(overrides.en).filter((v) => v.trim().length > 0).length;
+  const overrideCount = ALL_APP_LANGS.reduce(
+    (sum, code) => sum + Object.values(overrides[code] ?? {}).filter((v) => v.trim().length > 0).length,
+    0
+  );
 
   return {
     totalKeys,
@@ -210,18 +216,19 @@ export function autoTranslateMissingLocal(
 }
 
 export function exportTranslationPackJson(overrides: TranslationOverrides): string {
+  const catalog = Object.fromEntries(
+    ALL_APP_LANGS.map((code) => [
+      code,
+      Object.fromEntries(
+        ALL_TRANSLATION_KEYS.map((k) => [k, resolveTranslationValue(code, k, overrides)])
+      ),
+    ])
+  );
   const merged = {
-    version: '1.3.0',
+    version: '4.0.0',
     exportedAt: new Date().toISOString(),
     overrides,
-    catalog: {
-      vi: Object.fromEntries(
-        ALL_TRANSLATION_KEYS.map((k) => [k, resolveTranslationValue('vi', k, overrides)])
-      ),
-      en: Object.fromEntries(
-        ALL_TRANSLATION_KEYS.map((k) => [k, resolveTranslationValue('en', k, overrides)])
-      ),
-    },
+    catalog,
   };
   return JSON.stringify(merged, null, 2);
 }
@@ -230,36 +237,22 @@ export function parseTranslationPackJson(
   raw: string
 ): { ok: true; overrides: TranslationOverrides } | { ok: false; error: string } {
   try {
-    const parsed = JSON.parse(raw) as {
+    const parsed = JSON.parse(raw) as Partial<Record<AppLang, Record<string, string>>> & {
       overrides?: Partial<TranslationOverrides>;
-      vi?: Record<string, string>;
-      en?: Record<string, string>;
     };
     const next = createEmptyOverrides();
-    if (parsed.overrides && typeof parsed.overrides === 'object') {
-      if (parsed.overrides.vi && typeof parsed.overrides.vi === 'object') {
-        for (const [k, v] of Object.entries(parsed.overrides.vi)) {
-          if (typeof v === 'string') next.vi[k] = v;
+    const source = parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : parsed;
+    let foundAny = false;
+    for (const code of ALL_APP_LANGS) {
+      const slice = source[code];
+      if (slice && typeof slice === 'object') {
+        foundAny = true;
+        for (const [k, v] of Object.entries(slice)) {
+          if (typeof v === 'string') next[code][k] = v;
         }
       }
-      if (parsed.overrides.en && typeof parsed.overrides.en === 'object') {
-        for (const [k, v] of Object.entries(parsed.overrides.en)) {
-          if (typeof v === 'string') next.en[k] = v;
-        }
-      }
-      return { ok: true, overrides: next };
     }
-    if (parsed.vi || parsed.en) {
-      if (parsed.vi && typeof parsed.vi === 'object') {
-        for (const [k, v] of Object.entries(parsed.vi)) {
-          if (typeof v === 'string') next.vi[k] = v;
-        }
-      }
-      if (parsed.en && typeof parsed.en === 'object') {
-        for (const [k, v] of Object.entries(parsed.en)) {
-          if (typeof v === 'string') next.en[k] = v;
-        }
-      }
+    if (foundAny) {
       return { ok: true, overrides: next };
     }
     return { ok: false, error: 'Định dạng JSON gói ngôn ngữ không hợp lệ.' };

@@ -22,7 +22,7 @@ export function answerOperatorAIQuestion(
   state: UnifiedDatabaseState,
   actor: DemoUser,
   rawQuestion: string,
-  lang: 'vi' | 'en' = 'vi'
+  lang: string = 'vi'
 ): OperatorAIAnswer {
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
   const q = rawQuestion.toLowerCase();

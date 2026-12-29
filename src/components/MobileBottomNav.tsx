@@ -1,6 +1,98 @@
-import { Compass, MapPin, Sparkles, Heart, User } from 'lucide-react';
+import { Compass, MapPin, Sparkles, Heart, User, Building2, Briefcase, ShieldCheck, Home, Handshake } from 'lucide-react';
 import type { RouteName } from '../utils/router';
 import { useLanguage } from '../contexts/LanguageContext';
+
+export interface MobileNavItemSpec {
+  key: string;
+  label: string;
+  path: string;
+  active: boolean;
+  icon: typeof Compass;
+  badgeCount?: number;
+}
+
+/**
+ * Pure helper exported for unit testing: guarantees max 5 primary bottom nav items per role.
+ */
+export function buildRoleMobileNavItems(
+  currentRoute: RouteName,
+  savedCount: number,
+  labels: {
+    explore: string;
+    map: string;
+    saved: string;
+    account: string;
+    host: string;
+    owner: string;
+    broker: string;
+    tenant: string;
+    admin: string;
+    partner: string;
+  }
+): MobileNavItemSpec[] {
+  if (currentRoute === 'host' || currentRoute === 'host_sub') {
+    return [
+      { key: 'host', label: labels.host, path: '/host', active: currentRoute === 'host', icon: Building2 },
+      { key: 'erp', label: 'ERP', path: '/host/executive', active: currentRoute === 'host_sub', icon: Briefcase },
+      { key: 'map', label: labels.map, path: '/ban-do', active: false, icon: MapPin },
+      { key: 'saved', label: labels.saved, path: '/da-luu', active: false, icon: Heart, badgeCount: savedCount },
+      { key: 'account', label: labels.account, path: '/account', active: false, icon: User },
+    ];
+  }
+  if (currentRoute === 'owner') {
+    return [
+      { key: 'owner', label: labels.owner, path: '/owner/dashboard', active: true, icon: Home },
+      { key: 'explore', label: labels.explore, path: '/', active: false, icon: Compass },
+      { key: 'map', label: labels.map, path: '/ban-do', active: false, icon: MapPin },
+      { key: 'saved', label: labels.saved, path: '/da-luu', active: false, icon: Heart, badgeCount: savedCount },
+      { key: 'account', label: labels.account, path: '/account', active: false, icon: User },
+    ];
+  }
+  if (currentRoute === 'broker') {
+    return [
+      { key: 'broker', label: labels.broker, path: '/broker/dashboard', active: true, icon: Briefcase },
+      { key: 'explore', label: labels.explore, path: '/', active: false, icon: Compass },
+      { key: 'map', label: labels.map, path: '/ban-do', active: false, icon: MapPin },
+      { key: 'saved', label: labels.saved, path: '/da-luu', active: false, icon: Heart, badgeCount: savedCount },
+      { key: 'account', label: labels.account, path: '/account', active: false, icon: User },
+    ];
+  }
+  if (currentRoute === 'tenant') {
+    return [
+      { key: 'tenant', label: labels.tenant, path: '/tenant', active: true, icon: Home },
+      { key: 'explore', label: labels.explore, path: '/', active: false, icon: Compass },
+      { key: 'map', label: labels.map, path: '/ban-do', active: false, icon: MapPin },
+      { key: 'saved', label: labels.saved, path: '/da-luu', active: false, icon: Heart, badgeCount: savedCount },
+      { key: 'account', label: labels.account, path: '/account', active: false, icon: User },
+    ];
+  }
+  if (currentRoute === 'admin') {
+    return [
+      { key: 'admin', label: labels.admin, path: '/admin', active: true, icon: ShieldCheck },
+      { key: 'host', label: labels.host, path: '/host', active: false, icon: Building2 },
+      { key: 'explore', label: labels.explore, path: '/', active: false, icon: Compass },
+      { key: 'partner', label: labels.partner, path: '/partner', active: false, icon: Handshake },
+      { key: 'account', label: labels.account, path: '/account', active: false, icon: User },
+    ];
+  }
+  return [
+    { key: 'explore', label: labels.explore, path: '/', active: currentRoute === 'home' || currentRoute === 'search', icon: Compass },
+    { key: 'map', label: labels.map, path: '/ban-do', active: currentRoute === 'map', icon: MapPin },
+    { key: 'ai', label: 'NESTRA AI', path: '/tim-bang-ai', active: currentRoute === 'ai', icon: Sparkles },
+    { key: 'saved', label: labels.saved, path: '/da-luu', active: currentRoute === 'saved', icon: Heart, badgeCount: savedCount },
+    {
+      key: 'account',
+      label: labels.account,
+      path: '/account',
+      active:
+        currentRoute === 'account' ||
+        currentRoute === 'auth_login' ||
+        currentRoute === 'auth_register' ||
+        currentRoute === 'onboarding',
+      icon: User,
+    },
+  ];
+}
 
 interface MobileBottomNavProps {
   currentRoute: RouteName;
@@ -10,48 +102,51 @@ interface MobileBottomNavProps {
 
 export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: MobileBottomNavProps) {
   const { t, tr } = useLanguage();
-  const items = [
-    { label: t.navExplore, path: '/', active: currentRoute === 'home' || currentRoute === 'search', icon: Compass },
-    { label: t.navMap, path: '/ban-do', active: currentRoute === 'map', icon: MapPin },
-    { label: 'NESTRA AI', path: '/tim-bang-ai', active: currentRoute === 'ai', icon: Sparkles },
-    {
-      label: savedCount > 0 ? `${t.navSaved} (${savedCount})` : t.navSaved,
-      path: '/da-luu',
-      active: currentRoute === 'saved',
-      icon: Heart,
-    },
-    {
-      label: t.navAccount,
-      path: '/account',
-      active:
-        currentRoute === 'account' ||
-        currentRoute === 'auth_login' ||
-        currentRoute === 'auth_register' ||
-        currentRoute === 'onboarding' ||
-        currentRoute === 'tenant' ||
-        currentRoute === 'host' ||
-        currentRoute === 'admin',
-      icon: User,
-    },
-  ];
+  const items = buildRoleMobileNavItems(currentRoute, savedCount, {
+    explore: t.navExplore,
+    map: t.navMap,
+    saved: t.navSaved,
+    account: t.navAccount,
+    host: t.navHost,
+    owner: t.navOwner,
+    broker: t.navBroker,
+    tenant: t.navTenant,
+    admin: t.navAdmin,
+    partner: tr('Đối tác', 'Partners'),
+  });
 
   return (
     <nav
       aria-label={tr('Điều hướng di động', 'Mobile navigation')}
-      className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 h-14 pb-[env(safe-area-inset-bottom)]"
+      className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 h-[60px] pb-[env(safe-area-inset-bottom)] print:hidden"
     >
       {items.map((item) => {
         const Icon = item.icon;
+        const count = item.badgeCount ?? 0;
         return (
           <button
-            key={item.path}
+            key={item.key}
             type="button"
             onClick={() => onNavigate(item.path)}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors min-w-0 ${
+            aria-current={item.active ? 'page' : undefined}
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] text-[10px] font-medium cursor-pointer transition-colors duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00A982] ${
               item.active ? 'text-[#007F64] font-semibold' : 'text-[#64748B]'
             }`}
           >
-            <Icon className="w-[18px] h-[18px] shrink-0" />
+            <span
+              aria-hidden="true"
+              className={`absolute top-0 inset-x-4 h-[2px] rounded-b-full transition-opacity duration-150 ${
+                item.active ? 'bg-[#00A982] opacity-100' : 'opacity-0'
+              }`}
+            />
+            <span className="relative flex items-center justify-center">
+              <Icon className="w-5 h-5 shrink-0" />
+              {count > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 text-[10px] font-mono font-bold tabular-nums leading-none px-1 py-0.5 rounded-full bg-[#102A43] text-white">
+                  {count > 99 ? '99+' : count}
+                </span>
+              )}
+            </span>
             <span className="truncate max-w-full px-0.5">{item.label}</span>
           </button>
         );

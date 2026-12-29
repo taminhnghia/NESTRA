@@ -66,6 +66,15 @@ export function buildRoleMobileNavItems(
       { key: 'account', label: labels.account, path: '/account', active: false, icon: User },
     ];
   }
+  if (currentRoute === 'partners') {
+    return [
+      { key: 'partner', label: labels.partner, path: '/partner', active: true, icon: Handshake },
+      { key: 'explore', label: labels.explore, path: '/', active: false, icon: Compass },
+      { key: 'map', label: labels.map, path: '/ban-do', active: false, icon: MapPin },
+      { key: 'saved', label: labels.saved, path: '/da-luu', active: false, icon: Heart, badgeCount: savedCount },
+      { key: 'account', label: labels.account, path: '/account', active: false, icon: User },
+    ];
+  }
   if (currentRoute === 'admin') {
     return [
       { key: 'admin', label: labels.admin, path: '/admin', active: true, icon: ShieldCheck },
@@ -101,7 +110,15 @@ interface MobileBottomNavProps {
 }
 
 export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: MobileBottomNavProps) {
-  const { t, tr } = useLanguage();
+  const { t, tr, lang } = useLanguage();
+  const localized = {
+    'zh-Hans': ['合作伙伴', '移动导航'],
+    'zh-Hant': ['合作夥伴', '行動導覽'],
+    ko: ['파트너', '모바일 탐색'],
+    ru: ['Партнёры', 'Мобильная навигация'],
+    vi: [tr('Đối tác', 'Partners'), tr('Điều hướng di động', 'Mobile navigation')],
+    en: [tr('Đối tác', 'Partners'), tr('Điều hướng di động', 'Mobile navigation')],
+  }[lang];
   const items = buildRoleMobileNavItems(currentRoute, savedCount, {
     explore: t.navExplore,
     map: t.navMap,
@@ -112,13 +129,13 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
     broker: t.navBroker,
     tenant: t.navTenant,
     admin: t.navAdmin,
-    partner: tr('Đối tác', 'Partners'),
+    partner: localized[0],
   });
 
   return (
     <nav
-      aria-label={tr('Điều hướng di động', 'Mobile navigation')}
-      className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 h-[60px] pb-[env(safe-area-inset-bottom)] print:hidden"
+      aria-label={localized[1]}
+      className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 pt-0 pb-[env(safe-area-inset-bottom)] print:hidden"
     >
       {items.map((item) => {
         const Icon = item.icon;
@@ -129,7 +146,7 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
             type="button"
             onClick={() => onNavigate(item.path)}
             aria-current={item.active ? 'page' : undefined}
-            className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] text-[10px] font-medium cursor-pointer transition-colors duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00A982] ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[60px] min-w-0 text-[10px] font-medium cursor-pointer transition-colors duration-150 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00A982] ${
               item.active ? 'text-[#007F64] font-semibold' : 'text-[#64748B]'
             }`}
           >
@@ -147,7 +164,7 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
                 </span>
               )}
             </span>
-            <span className="truncate max-w-full px-0.5">{item.label}</span>
+            <span className="max-w-full px-0.5 leading-3 [overflow-wrap:anywhere]">{item.label}</span>
           </button>
         );
       })}

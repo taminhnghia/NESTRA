@@ -792,7 +792,7 @@ function NestraShell() {
   const showMarketplaceFeed = route.name === 'home' || route.name === 'search' || route.name === 'compare';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F6F2] pb-16 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[#F7F6F2] pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <OfflineIndicator />
 
       <Header
@@ -1146,6 +1146,7 @@ function NestraShell() {
         ) : route.name === 'partners' || route.name === 'plans' ? (
           <Suspense fallback={<RouteFallback />}>
             <PartnerCenterPage
+              key={route.path}
               initialSection={route.name === 'plans' ? 'plans' : route.section || 'overview'}
               onNavigate={navigatePath}
             />

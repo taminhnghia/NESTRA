@@ -113,3 +113,75 @@ FROM auth.users u
 LEFT JOIN public.organization_memberships m ON m.user_id = u.id
 LEFT JOIN public.organizations o ON o.id = m.organization_id
 WHERE lower(u.email) = 'taminhnghia.com@gmail.com';
+
+-- 8. Confirm user_profiles column-level UPDATE privileges & guard trigger
+SELECT
+  cp.grantee,
+  cp.column_name,
+  cp.privilege_type
+FROM information_schema.column_privileges cp
+WHERE cp.table_schema = 'public'
+  AND cp.table_name = 'user_profiles'
+  AND cp.grantee IN ('anon', 'authenticated')
+  AND cp.privilege_type = 'UPDATE'
+ORDER BY cp.grantee, cp.column_name;
+
+-- 9. Confirm safety triggers exist (user_profiles guard + invoices/ledger closed-period locks)
+SELECT
+  c.relname AS table_name,
+  t.tgname AS trigger_name,
+  pg_get_triggerdef(t.oid) AS trigger_definition
+FROM pg_trigger t
+JOIN pg_class c ON c.oid = t.tgrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND NOT t.tgisinternal
+  AND t.tgname IN (
+    'trg_nestra_guard_user_profile_update',
+    'trg_nestra_invoices_period_lock',
+    'trg_nestra_ledger_period_lock'
+  )
+ORDER BY c.relname, t.tgname;
+
+-- 10. Confirm SECURITY DEFINER functions lock search_path & least-privilege EXECUTE grants
+SELECT
+  p.proname AS function_name,
+  p.prosecdef AS security_definer,
+  p.proconfig AS function_config,
+  has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_can_execute,
+  has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_can_execute,
+  has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_role_can_execute
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.proname IN (
+    'nestra_is_platform_admin',
+    'nestra_guard_user_profile_update',
+    'nestra_block_closed_period_edits',
+    'nestra_bootstrap_super_admin_verified',
+    'nestra_verify_unified_schema',
+    'nestra_process_payos_webhook'
+  )
+ORDER BY p.proname;
+
+-- 11. Confirm subscription_plans is strictly read-only for anon/authenticated
+SELECT
+  grantee,
+  privilege_type
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public'
+  AND table_name = 'subscription_plans'
+  AND grantee IN ('anon', 'authenticated')
+ORDER BY grantee, privilege_type;
+
+-- 12. Confirm payment_transactions enforces UNIQUE (provider_reference, direction)
+SELECT
+  con.conname AS constraint_name,
+  pg_get_constraintdef(con.oid) AS constraint_definition
+FROM pg_constraint con
+JOIN pg_class c ON c.oid = con.conrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relname = 'payment_transactions'
+  AND con.contype = 'u';
+

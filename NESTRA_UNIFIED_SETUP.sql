@@ -1,88 +1,153 @@
 -- ============================================================================
--- NESTRA V4 UNIFIED — ONE-TIME ADDITIVE SETUP SQL (Target: 52-Table Schema)
+-- NESTRA V4 UNIFIED — HARDENED ONE-TIME ADDITIVE SETUP SQL (52-Table Schema)
 -- Supabase Project: https://drtgwvhwjpqbxyhwxxua.supabase.co
 --
--- PRINCIPLES:
---   * Strictly ADDITIVE — NEVER drops tables, NEVER truncates or overwrites data.
---   * Preserves all 52 existing NESTRA-Pro tables and existing 47 RLS policies.
---   * Adds strict, least-privilege RLS policies for the 5 tables lacking policies:
---       1. public.user_profiles
---       2. public.subscription_plans
---       3. public.rate_limit_buckets
---       4. public.replay_nonces
---       5. public.schema_migrations
---   * Tags experience/master data via nullable `experience_batch_id TEXT` columns.
---   * Zero secrets, zero hardcoded passwords, zero demo auth accounts.
+-- SAFETY & HARDENING GUARANTEES:
+--   1. Wrapped in a single atomic transaction (`BEGIN; ... COMMIT;`) — any
+--      error rolls back every single change cleanly.
+--   2. Strictly ADDITIVE — preserves all 52 existing NESTRA-Pro tables and
+--      never drops tables, truncates data, or overwrites existing rows.
+--   3. Locks down `user_profiles` with column-level UPDATE grants + trigger
+--      guard blocking modification of id/email/mfa_enabled/last_sign_in_at/
+--      deleted_at/created_at/experience_batch_id by clients.
+--   4. Hardens ALL SECURITY DEFINER and trigger functions with explicit
+--      `SET search_path = public, pg_temp` (or `public, auth, pg_temp`) and
+--      least-privilege `REVOKE ALL` / `GRANT EXECUTE`.
+--   5. Restricts Super Admin bootstrap RPC strictly to verified email
+--      `taminhnghia.com@gmail.com` (`email_confirmed_at IS NOT NULL`) and
+--      `service_role` / DB owner only.
+--   6. Fixes payOS webhook idempotency to BLOCK reusing the same
+--      `provider_reference` across multiple orders (returns 409 MANUAL_REVIEW).
+--   7. Checks closed accounting periods against BOTH `OLD` and `NEW` rows on
+--      `INSERT`, `UPDATE`, and `DELETE` for both `invoices` and `ledger_entries`.
+--   8. Preserves existing `subscription_plans` rows (`ON CONFLICT DO NOTHING`).
+--   9. Zero secrets, zero hardcoded passwords, zero demo auth accounts.
 --
 -- HOW TO RUN:
---   Paste into Supabase SQL Editor -> Run ONCE. Re-running is 100% idempotent.
---   Then run: SELECT public.nestra_verify_unified_schema();
+--   1. Run `NESTRA_UNIFIED_PREFLIGHT.sql` (read-only).
+--   2. Run this file (`NESTRA_UNIFIED_SETUP.sql`) ONCE in Supabase SQL Editor.
+--   3. Run `NESTRA_UNIFIED_VERIFY.sql` (read-only).
 -- ============================================================================
+
+BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ----------------------------------------------------------------------------
--- 1. ENSURE CORE HELPER FUNCTIONS (safe idempotent CREATE OR REPLACE)
+-- 1. CORE HELPER FUNCTION (hardened search_path & least-privilege grants)
+--    Checks `organization_memberships.role = 'platform_admin'` (matches
+--    NESTRA-Pro migration 001 CHECK constraint verbatim).
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.nestra_is_platform_admin()
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
   SELECT EXISTS (
     SELECT 1
     FROM public.organization_memberships m
     WHERE m.user_id = auth.uid()
       AND m.status = 'ACTIVE'
-      AND m.role IN ('platform_admin')
+      AND m.role = 'platform_admin'
   );
 $$;
 
--- ----------------------------------------------------------------------------
--- 2. EXPLICIT RLS POLICIES FOR THE 5 TABLES THAT PREVIOUSLY HAD NO POLICY
---    All 5 tables remain RLS-enabled; internal tables stay DENIED to clients.
--- ----------------------------------------------------------------------------
-ALTER TABLE IF EXISTS public.user_profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE IF EXISTS public.subscription_plans ENABLE ROW LEVEL SECURITY;
-ALTER TABLE IF EXISTS public.rate_limit_buckets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE IF EXISTS public.replay_nonces ENABLE ROW LEVEL SECURITY;
-ALTER TABLE IF EXISTS public.schema_migrations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON FUNCTION public.nestra_is_platform_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.nestra_is_platform_admin() TO authenticated, service_role;
 
--- 2a. user_profiles: owner reads/updates self only; platform_admin reads all
+-- ----------------------------------------------------------------------------
+-- 2. EXPLICIT RLS, POLICIES & TABLE/COLUMN GRANTS FOR THE 5 TABLES
+--    THAT PREVIOUSLY HAD NO POLICY
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subscription_plans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rate_limit_buckets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.replay_nonces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+
+-- 2a. user_profiles: strict self read/update ONLY on safe non-admin columns
+CREATE OR REPLACE FUNCTION public.nestra_guard_user_profile_update()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  -- Always enforce immutable identity & server-managed attributes for non-service callers
+  IF current_user IN ('anon', 'authenticated')
+     OR session_user IN ('anon', 'authenticated')
+     OR COALESCE(current_setting('role', true), '') IN ('anon', 'authenticated')
+     OR COALESCE(current_setting('request.jwt.claim.role', true), '') IN ('anon', 'authenticated')
+     OR COALESCE(auth.role(), '') IN ('anon', 'authenticated') THEN
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.email IS DISTINCT FROM OLD.email
+       OR NEW.mfa_enabled IS DISTINCT FROM OLD.mfa_enabled
+       OR NEW.last_sign_in_at IS DISTINCT FROM OLD.last_sign_in_at
+       OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'FORBIDDEN_PROFILE_FIELD: Không được phép tự sửa các trường định danh hoặc bảo mật.';
+    END IF;
+    IF to_jsonb(NEW)->'experience_batch_id' IS DISTINCT FROM to_jsonb(OLD)->'experience_batch_id' THEN
+      RAISE EXCEPTION 'FORBIDDEN_PROFILE_FIELD: Không được phép tự sửa experience_batch_id.';
+    END IF;
+  END IF;
+  NEW.updated_at := NOW();
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nestra_guard_user_profile_update() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_nestra_guard_user_profile_update ON public.user_profiles;
+CREATE TRIGGER trg_nestra_guard_user_profile_update
+  BEFORE UPDATE ON public.user_profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.nestra_guard_user_profile_update();
+
+REVOKE ALL ON TABLE public.user_profiles FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.user_profiles TO authenticated;
+GRANT UPDATE (full_name, phone_masked, updated_at) ON TABLE public.user_profiles TO authenticated;
+
 DROP POLICY IF EXISTS nestra_user_profiles_self_select ON public.user_profiles;
 CREATE POLICY nestra_user_profiles_self_select
   ON public.user_profiles
   FOR SELECT
   TO authenticated
-  USING (id = auth.uid() OR public.nestra_is_platform_admin());
+  USING ((id = auth.uid() AND deleted_at IS NULL) OR public.nestra_is_platform_admin());
 
 DROP POLICY IF EXISTS nestra_user_profiles_self_update ON public.user_profiles;
 CREATE POLICY nestra_user_profiles_self_update
   ON public.user_profiles
   FOR UPDATE
   TO authenticated
-  USING (id = auth.uid())
-  WITH CHECK (id = auth.uid());
+  USING (id = auth.uid() AND deleted_at IS NULL)
+  WITH CHECK (id = auth.uid() AND deleted_at IS NULL);
 
--- 2b. subscription_plans: active plans readable by public/authenticated; writes server/admin only
+-- 2b. subscription_plans: split anon & authenticated SELECT (no anon call to admin fn),
+--     read-only from all clients (writes server/service_role only)
+REVOKE ALL ON TABLE public.subscription_plans FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.subscription_plans TO anon, authenticated;
+
 DROP POLICY IF EXISTS nestra_subscription_plans_read ON public.subscription_plans;
-CREATE POLICY nestra_subscription_plans_read
+DROP POLICY IF EXISTS nestra_subscription_plans_admin_write ON public.subscription_plans;
+DROP POLICY IF EXISTS nestra_subscription_plans_public_read ON public.subscription_plans;
+CREATE POLICY nestra_subscription_plans_public_read
   ON public.subscription_plans
   FOR SELECT
-  TO anon, authenticated
+  TO anon
+  USING (active = TRUE);
+
+DROP POLICY IF EXISTS nestra_subscription_plans_auth_read ON public.subscription_plans;
+CREATE POLICY nestra_subscription_plans_auth_read
+  ON public.subscription_plans
+  FOR SELECT
+  TO authenticated
   USING (active = TRUE OR public.nestra_is_platform_admin());
 
-DROP POLICY IF EXISTS nestra_subscription_plans_admin_write ON public.subscription_plans;
-CREATE POLICY nestra_subscription_plans_admin_write
-  ON public.subscription_plans
-  FOR ALL
-  TO authenticated
-  USING (public.nestra_is_platform_admin())
-  WITH CHECK (public.nestra_is_platform_admin());
-
--- 2c. rate_limit_buckets: STRICT INTERNAL (deny anon & authenticated; service_role bypasses RLS)
+-- 2c. rate_limit_buckets: STRICT INTERNAL (deny anon & authenticated)
+REVOKE ALL ON TABLE public.rate_limit_buckets FROM PUBLIC, anon, authenticated;
 DROP POLICY IF EXISTS nestra_rate_limit_buckets_deny_clients ON public.rate_limit_buckets;
 CREATE POLICY nestra_rate_limit_buckets_deny_clients
   ON public.rate_limit_buckets
@@ -91,7 +156,8 @@ CREATE POLICY nestra_rate_limit_buckets_deny_clients
   USING (FALSE)
   WITH CHECK (FALSE);
 
--- 2d. replay_nonces: STRICT INTERNAL (deny anon & authenticated; prevents replay enumeration)
+-- 2d. replay_nonces: STRICT INTERNAL (deny anon & authenticated)
+REVOKE ALL ON TABLE public.replay_nonces FROM PUBLIC, anon, authenticated;
 DROP POLICY IF EXISTS nestra_replay_nonces_deny_clients ON public.replay_nonces;
 CREATE POLICY nestra_replay_nonces_deny_clients
   ON public.replay_nonces
@@ -100,7 +166,8 @@ CREATE POLICY nestra_replay_nonces_deny_clients
   USING (FALSE)
   WITH CHECK (FALSE);
 
--- 2e. schema_migrations: STRICT INTERNAL (deny anon & authenticated; server tooling only)
+-- 2e. schema_migrations: STRICT INTERNAL (deny anon & authenticated)
+REVOKE ALL ON TABLE public.schema_migrations FROM PUBLIC, anon, authenticated;
 DROP POLICY IF EXISTS nestra_schema_migrations_deny_clients ON public.schema_migrations;
 CREATE POLICY nestra_schema_migrations_deny_clients
   ON public.schema_migrations
@@ -143,13 +210,21 @@ BEGIN
 END;
 $$;
 
--- Also add explicit `is_simulated` flag on smart_devices (NEVER auto-lock doors on debt)
+-- Explicit `is_simulated` flag & hard prohibition of auto-lock on debt
 DO $$
 BEGIN
   IF to_regclass('public.smart_devices') IS NOT NULL THEN
     ALTER TABLE public.smart_devices ADD COLUMN IF NOT EXISTS is_simulated BOOLEAN NOT NULL DEFAULT TRUE;
-    ALTER TABLE public.smart_devices ADD COLUMN IF NOT EXISTS auto_lock_on_debt_forbidden BOOLEAN NOT NULL DEFAULT TRUE
-      CHECK (auto_lock_on_debt_forbidden = TRUE);
+    ALTER TABLE public.smart_devices ADD COLUMN IF NOT EXISTS auto_lock_on_debt_forbidden BOOLEAN NOT NULL DEFAULT TRUE;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conname = 'chk_smart_devices_no_auto_lock_debt'
+        AND conrelid = 'public.smart_devices'::regclass
+    ) THEN
+      ALTER TABLE public.smart_devices
+        ADD CONSTRAINT chk_smart_devices_no_auto_lock_debt
+        CHECK (auto_lock_on_debt_forbidden = TRUE);
+    END IF;
   END IF;
 END;
 $$;
@@ -165,37 +240,53 @@ CREATE INDEX IF NOT EXISTS idx_payments_exp_batch ON public.payments (experience
 CREATE INDEX IF NOT EXISTS idx_minimart_exp_batch ON public.minimart_products (experience_batch_id) WHERE experience_batch_id IS NOT NULL;
 
 -- ----------------------------------------------------------------------------
--- 4. CLOSED ACCOUNTING PERIOD IMMUTABILITY GUARD (Invoices & Ledger)
+-- 4. CLOSED ACCOUNTING PERIOD IMMUTABILITY GUARD (CHECKS BOTH OLD AND NEW)
+--    Prevents inserting backdated docs, deleting closed docs, OR moving a
+--    document out of a closed period into an open period via UPDATE.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.nestra_block_closed_period_edits()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
-DECLARE
-  target_org UUID;
-  target_period TEXT;
 BEGIN
-  target_org := COALESCE(NEW.organization_id, OLD.organization_id);
-  target_period := COALESCE(NEW.period, OLD.period);
-  IF EXISTS (
-    SELECT 1
-    FROM public.accounting_periods ap
-    WHERE ap.organization_id = target_org
-      AND ap.period = target_period
-      AND ap.status IN ('CLOSED', 'LOCKED')
-  ) THEN
-    RAISE EXCEPTION 'PERIOD_CLOSED: Không được phép sửa hoặc xóa chứng từ trong kỳ kế toán đã khóa (%).', target_period;
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public.accounting_periods ap
+      WHERE ap.organization_id = OLD.organization_id
+        AND ap.period = OLD.period
+        AND ap.status IN ('CLOSED', 'LOCKED')
+    ) THEN
+      RAISE EXCEPTION 'PERIOD_CLOSED: Không được phép sửa hoặc xóa chứng từ trong kỳ kế toán đã khóa (OLD=%).', OLD.period;
+    END IF;
   END IF;
+
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public.accounting_periods ap
+      WHERE ap.organization_id = NEW.organization_id
+        AND ap.period = NEW.period
+        AND ap.status IN ('CLOSED', 'LOCKED')
+    ) THEN
+      RAISE EXCEPTION 'PERIOD_CLOSED: Không được phép tạo hoặc chuyển chứng từ vào kỳ kế toán đã khóa (NEW=%).', NEW.period;
+    END IF;
+  END IF;
+
   RETURN COALESCE(NEW, OLD);
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.nestra_block_closed_period_edits() FROM PUBLIC, anon, authenticated;
 
 DO $$
 BEGIN
   IF to_regclass('public.invoices') IS NOT NULL THEN
     DROP TRIGGER IF EXISTS trg_nestra_invoices_period_lock ON public.invoices;
     CREATE TRIGGER trg_nestra_invoices_period_lock
-      BEFORE UPDATE OR DELETE ON public.invoices
+      BEFORE INSERT OR UPDATE OR DELETE ON public.invoices
       FOR EACH ROW
       EXECUTE FUNCTION public.nestra_block_closed_period_edits();
   END IF;
@@ -211,7 +302,8 @@ END;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 5. SUBSCRIPTION PLAN CATALOG (Commercial prices remain NULL until approved)
+-- 5. SUBSCRIPTION PLAN CATALOG (NEVER OVERWRITES EXISTING ROWS)
+--    Commercial prices remain NULL until approved by owner.
 -- ----------------------------------------------------------------------------
 INSERT INTO public.subscription_plans (code, display_name, monthly_price_vnd, max_buildings, max_rooms, max_staff, max_storage_mb, entitlements, active)
 VALUES
@@ -219,52 +311,60 @@ VALUES
   ('professional', 'Professional (Beta)', NULL, 10, 300, 25, 10240, '{"marketplace":true,"bi":true,"connect":false}'::jsonb, TRUE),
   ('business', 'Business (Beta)', NULL, 50, 2000, 100, 51200, '{"marketplace":true,"bi":true,"connect":true}'::jsonb, TRUE),
   ('enterprise', 'Enterprise (Beta)', NULL, 200, 10000, 250, 204800, '{"marketplace":true,"bi":true,"connect":true}'::jsonb, TRUE)
-ON CONFLICT (code) DO UPDATE SET
-  display_name = EXCLUDED.display_name,
-  max_buildings = EXCLUDED.max_buildings,
-  max_rooms = EXCLUDED.max_rooms,
-  max_staff = EXCLUDED.max_staff,
-  max_storage_mb = EXCLUDED.max_storage_mb,
-  entitlements = EXCLUDED.entitlements,
-  active = EXCLUDED.active;
+ON CONFLICT (code) DO NOTHING;
 
 -- ----------------------------------------------------------------------------
--- 6. SAFE SUPER ADMIN BOOTSTRAP RPC (Server/Owner SQL ONLY)
---    Grants `platform_admin` ONLY if `auth.users.email_confirmed_at IS NOT NULL`.
---    Example after verified login:
---      SELECT public.nestra_bootstrap_super_admin_verified('taminhnghia.com@gmail.com');
+-- 6. SAFE SUPER ADMIN BOOTSTRAP RPC (Hard-locked to owner verified email)
+--    ONLY allows `taminhnghia.com@gmail.com` with `email_confirmed_at IS NOT NULL`.
+--    Restricted strictly to `service_role` / postgres owner.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.nestra_bootstrap_super_admin_verified(target_email TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public, auth, pg_temp
 AS $$
 DECLARE
+  v_allowed_email CONSTANT TEXT := 'taminhnghia.com@gmail.com';
+  v_normalized TEXT := lower(trim(coalesce(target_email, '')));
   v_user_id UUID;
   v_confirmed_at TIMESTAMPTZ;
   v_org_id UUID;
 BEGIN
+  IF v_normalized <> v_allowed_email THEN
+    RETURN jsonb_build_object(
+      'ok', FALSE,
+      'code', 'EMAIL_NOT_ALLOWED',
+      'message', 'Từ chối cấp quyền: bootstrap Super Admin chỉ cho phép email chủ sở hữu đã chỉ định.'
+    );
+  END IF;
+
   SELECT u.id, u.email_confirmed_at
     INTO v_user_id, v_confirmed_at
   FROM auth.users u
-  WHERE lower(u.email) = lower(trim(target_email))
+  WHERE lower(u.email) = v_allowed_email
   LIMIT 1;
 
   IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('ok', FALSE, 'code', 'USER_NOT_FOUND', 'message', 'Chưa có tài khoản đăng nhập với email này trong Supabase Auth.');
+    RETURN jsonb_build_object(
+      'ok', FALSE,
+      'code', 'USER_NOT_FOUND',
+      'message', 'Chưa có tài khoản đăng nhập với email chủ sở hữu trong Supabase Auth.'
+    );
   END IF;
 
   IF v_confirmed_at IS NULL THEN
-    RETURN jsonb_build_object('ok', FALSE, 'code', 'EMAIL_NOT_VERIFIED', 'message', 'Từ chối cấp quyền: email chưa được xác minh (email_confirmed_at IS NULL).');
+    RETURN jsonb_build_object(
+      'ok', FALSE,
+      'code', 'EMAIL_NOT_VERIFIED',
+      'message', 'Từ chối cấp quyền: email chưa được xác minh (email_confirmed_at IS NULL).'
+    );
   END IF;
 
-  -- Upsert user_profiles row safely
   INSERT INTO public.user_profiles (id, email, full_name)
-  VALUES (v_user_id, lower(trim(target_email)), split_part(lower(trim(target_email)), '@', 1))
+  VALUES (v_user_id, v_allowed_email, 'NESTRA Super Admin')
   ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, updated_at = NOW();
 
-  -- Ensure primary platform organization exists
   INSERT INTO public.organizations (name, slug, org_type, city)
   VALUES ('NESTRA Platform HQ', 'nestra-platform-hq', 'property_management', 'TP. Hồ Chí Minh')
   ON CONFLICT (slug) DO UPDATE SET name = public.organizations.name
@@ -284,17 +384,17 @@ BEGIN
 END;
 $$;
 
--- Restrict RPC strictly to service_role / postgres owner (NEVER anon or authenticated)
 REVOKE ALL ON FUNCTION public.nestra_bootstrap_super_admin_verified(TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.nestra_bootstrap_super_admin_verified(TEXT) TO service_role;
 
 -- ----------------------------------------------------------------------------
--- 7. UNIFIED 52-TABLE SCHEMA, RLS & POLICY AUDIT RPC
+-- 7. UNIFIED 52-TABLE SCHEMA, RLS & POLICY AUDIT RPC (server/owner only)
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.nestra_verify_unified_schema()
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_expected_tables TEXT[] := ARRAY[
@@ -354,10 +454,13 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.nestra_verify_unified_schema() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.nestra_verify_unified_schema() TO service_role;
+
 -- ----------------------------------------------------------------------------
--- 8. ADDITIVE payOS BRIDGE TABLES & ATOMIC WEBHOOK RPC (idempotent)
---    Guarantees /api/payment/{create,status,cancel,webhook} work natively
---    on the 52-table NESTRA-Pro database without altering existing tables.
+-- 8. ADDITIVE payOS BRIDGE TABLES & HARDENED ATOMIC WEBHOOK RPC
+--    Explicitly blocks reusing the same `provider_reference` across multiple
+--    orders (never silently swallows cross-order reference collisions!).
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.payment_orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -440,6 +543,7 @@ CREATE TABLE IF NOT EXISTS public.payment_audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_orders_user ON public.payment_orders(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_tx_order ON public.payment_transactions(payment_order_id, direction);
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_order_code ON public.payment_webhook_events(order_code);
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_sec_order ON public.payment_webhook_security_logs(order_code, received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_payment_audit_order ON public.payment_audit_logs(payment_order_id, created_at DESC);
@@ -477,10 +581,14 @@ DROP POLICY IF EXISTS nestra_payment_audit_admin_read ON public.payment_audit_lo
 CREATE POLICY nestra_payment_audit_admin_read ON public.payment_audit_logs
   FOR SELECT TO authenticated USING (public.nestra_is_platform_admin());
 
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.payment_orders, public.payment_transactions,
+REVOKE ALL ON TABLE public.payment_orders, public.payment_transactions,
   public.payment_webhook_events, public.payment_webhook_security_logs,
   public.payment_reconciliations, public.payment_audit_logs
 FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.payment_orders, public.payment_transactions,
+  public.payment_webhook_events, public.payment_webhook_security_logs,
+  public.payment_reconciliations, public.payment_audit_logs
+TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.nestra_process_payos_webhook(
   p_event_key TEXT,
@@ -497,15 +605,17 @@ CREATE OR REPLACE FUNCTION public.nestra_process_payos_webhook(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_order public.payment_orders%ROWTYPE;
   v_existing_event public.payment_webhook_events%ROWTYPE;
+  v_existing_tx public.payment_transactions%ROWTYPE;
   v_norm_currency TEXT := upper(coalesce(trim(p_currency), ''));
   v_norm_env_code TEXT := coalesce(trim(p_envelope_code), '');
   v_norm_data_code TEXT := coalesce(trim(p_data_code), '');
-  v_ref TEXT := coalesce(nullif(trim(p_reference), ''), p_event_key);
+  v_raw_ref TEXT := nullif(trim(p_reference), '');
+  v_ref TEXT := coalesce(v_raw_ref, trim(p_event_key));
   v_status TEXT;
   v_http_status INTEGER;
   v_recon_status TEXT := NULL;
@@ -515,26 +625,40 @@ BEGIN
   IF coalesce(trim(p_event_key), '') = '' THEN
     RAISE EXCEPTION 'event_key is required';
   END IF;
+
+  -- Never allow reserved registration sample orderCode to mutate real orders
   IF p_order_code IS NULL OR p_order_code <= 0 OR p_order_code = 123 THEN
     RETURN jsonb_build_object(
       'httpStatus', 422, 'processingStatus', 'REJECTED_STATUS', 'duplicate', false,
       'reconciliationStatus', 'MANUAL_REVIEW', 'message', 'Invalid or reserved sample order_code rejected.'
     );
   END IF;
-  SELECT * INTO v_existing_event FROM public.payment_webhook_events WHERE event_key = p_event_key;
+
+  -- Fast idempotency check for already-committed webhook event_key
+  SELECT * INTO v_existing_event
+  FROM public.payment_webhook_events
+  WHERE event_key = p_event_key;
   IF FOUND THEN
     RETURN jsonb_build_object(
       'httpStatus', 200, 'processingStatus', 'DUPLICATE', 'duplicate', true,
       'message', 'Duplicate webhook delivery acknowledged idempotently.'
     );
   END IF;
-  SELECT * INTO v_order FROM public.payment_orders WHERE order_code = p_order_code FOR UPDATE;
+
+  -- Lock order row to serialize concurrent webhooks for this order
+  SELECT * INTO v_order
+  FROM public.payment_orders
+  WHERE order_code = p_order_code
+  FOR UPDATE;
+
   IF NOT FOUND THEN
     INSERT INTO public.payment_webhook_events (provider, event_key, order_code, signature_valid, is_sample, processing_status, payload_json)
     VALUES ('PAYOS', p_event_key, p_order_code, true, false, 'ORDER_NOT_FOUND', coalesce(p_minimized_payload, '{}'::jsonb))
     ON CONFLICT (event_key) DO NOTHING;
     RETURN jsonb_build_object('httpStatus', 404, 'processingStatus', 'ORDER_NOT_FOUND', 'duplicate', false, 'message', format('Order %s not found.', p_order_code));
   END IF;
+
+  -- Protect PAID_VERIFIED from downgrade or replay
   IF v_order.status = 'PAID_VERIFIED' THEN
     INSERT INTO public.payment_webhook_events (provider, event_key, order_code, signature_valid, is_sample, processing_status, payload_json)
     VALUES ('PAYOS', p_event_key, p_order_code, true, false, 'DUPLICATE', coalesce(p_minimized_payload, '{}'::jsonb))
@@ -543,6 +667,28 @@ BEGIN
     VALUES (v_order.id, NULL, 'WEBHOOK_DUPLICATE_PAID_PROTECTED', 'Order already PAID_VERIFIED; ignored.', jsonb_build_object('event_key', p_event_key, 'reference', v_ref));
     RETURN jsonb_build_object('httpStatus', 200, 'processingStatus', 'DUPLICATE', 'duplicate', true, 'nextOrderStatus', 'PAID_VERIFIED', 'message', 'Order already marked PAID_VERIFIED.');
   END IF;
+
+  -- Cross-order provider_reference collision guard (MUST run BEFORE updating order!)
+  SELECT * INTO v_existing_tx
+  FROM public.payment_transactions
+  WHERE provider_reference = v_ref
+    AND direction = 'CHARGE';
+
+  IF FOUND THEN
+    IF v_existing_tx.payment_order_id <> v_order.id OR v_existing_tx.order_code <> p_order_code THEN
+      v_message := format('provider_reference %s already bound to order %s (rejected for order %s).', v_ref, v_existing_tx.order_code, p_order_code);
+      INSERT INTO public.payment_webhook_events (provider, event_key, order_code, signature_valid, is_sample, processing_status, payload_json)
+      VALUES ('PAYOS', p_event_key, p_order_code, true, false, 'REJECTED_STATUS', coalesce(p_minimized_payload, '{}'::jsonb));
+      INSERT INTO public.payment_reconciliations (payment_order_id, expected_amount_vnd, received_amount_vnd, status, note, reconciled_at)
+      VALUES (v_order.id, v_order.amount_vnd, coalesce(p_received_amount_vnd, 0), 'MANUAL_REVIEW', v_message, p_now);
+      INSERT INTO public.payment_audit_logs (payment_order_id, actor_user_id, action, summary, metadata_json)
+      VALUES (v_order.id, NULL, 'WEBHOOK_REFERENCE_CONFLICT', v_message, jsonb_build_object('event_key', p_event_key, 'reference', v_ref, 'existing_order_code', v_existing_tx.order_code));
+      RETURN jsonb_build_object('httpStatus', 409, 'processingStatus', 'REJECTED_STATUS', 'duplicate', false, 'reconciliationStatus', 'MANUAL_REVIEW', 'message', v_message);
+    ELSE
+      RETURN jsonb_build_object('httpStatus', 200, 'processingStatus', 'DUPLICATE', 'duplicate', true, 'nextOrderStatus', v_order.status, 'message', 'Duplicate provider_reference for same order acknowledged.');
+    END IF;
+  END IF;
+
   IF v_norm_data_code <> '00' OR p_success IS FALSE OR (v_norm_env_code <> '' AND v_norm_env_code <> '00') THEN
     v_http_status := 422; v_status := 'REJECTED_STATUS'; v_recon_status := 'MANUAL_REVIEW'; v_next_order_status := 'FAILED';
     v_message := format('Payment status not explicitly successful (dataCode=%s).', coalesce(nullif(v_norm_data_code, ''), 'MISSING'));
@@ -559,24 +705,54 @@ BEGIN
     v_http_status := 200; v_status := 'PROCESSED'; v_recon_status := 'MATCHED'; v_next_order_status := 'PAID_VERIFIED';
     v_message := 'Webhook verified and reconciled atomically.';
   END IF;
+
   INSERT INTO public.payment_webhook_events (provider, event_key, order_code, signature_valid, is_sample, processing_status, payload_json)
   VALUES ('PAYOS', p_event_key, p_order_code, true, false, v_status, coalesce(p_minimized_payload, '{}'::jsonb));
-  IF v_next_order_status IS NOT NULL THEN
-    UPDATE public.payment_orders SET status = v_next_order_status, paid_at = CASE WHEN v_next_order_status = 'PAID_VERIFIED' THEN p_now ELSE paid_at END, updated_at = p_now
-    WHERE id = v_order.id AND status <> 'PAID_VERIFIED';
-  END IF;
-  INSERT INTO public.payment_reconciliations (payment_order_id, expected_amount_vnd, received_amount_vnd, status, note, reconciled_at)
-  VALUES (v_order.id, v_order.amount_vnd, coalesce(p_received_amount_vnd, 0), v_recon_status, v_message, p_now);
+
+  -- Insert transaction BEFORE marking PAID_VERIFIED so a concurrent cross-order
+  -- provider_reference race rolls back cleanly via unique_violation instead of
+  -- silently marking two orders PAID_VERIFIED!
   IF v_next_order_status = 'PAID_VERIFIED' THEN
     INSERT INTO public.payment_transactions (payment_order_id, order_code, provider_reference, amount_vnd, direction, verified_by_webhook, raw_code)
-    VALUES (v_order.id, p_order_code, v_ref, v_order.amount_vnd, 'CHARGE', true, v_norm_data_code)
-    ON CONFLICT (provider_reference, direction) DO NOTHING;
+    VALUES (v_order.id, p_order_code, v_ref, v_order.amount_vnd, 'CHARGE', true, v_norm_data_code);
   END IF;
+
+  IF v_next_order_status IS NOT NULL THEN
+    UPDATE public.payment_orders
+    SET status = v_next_order_status,
+        paid_at = CASE WHEN v_next_order_status = 'PAID_VERIFIED' THEN p_now ELSE paid_at END,
+        updated_at = p_now
+    WHERE id = v_order.id AND status <> 'PAID_VERIFIED';
+  END IF;
+
+  INSERT INTO public.payment_reconciliations (payment_order_id, expected_amount_vnd, received_amount_vnd, status, note, reconciled_at)
+  VALUES (v_order.id, v_order.amount_vnd, coalesce(p_received_amount_vnd, 0), v_recon_status, v_message, p_now);
+
   INSERT INTO public.payment_audit_logs (payment_order_id, actor_user_id, action, summary, metadata_json)
   VALUES (v_order.id, NULL, 'WEBHOOK_' || v_status, v_message, jsonb_build_object('event_key', p_event_key, 'reference', v_ref, 'reconciliation_status', v_recon_status));
+
   RETURN jsonb_build_object('httpStatus', v_http_status, 'processingStatus', v_status, 'duplicate', false, 'reconciliationStatus', v_recon_status, 'nextOrderStatus', v_next_order_status, 'message', v_message);
+
 EXCEPTION WHEN unique_violation THEN
-  RETURN jsonb_build_object('httpStatus', 200, 'processingStatus', 'DUPLICATE', 'duplicate', true, 'message', 'Concurrent duplicate webhook delivery acknowledged idempotently.');
+  -- Distinguish event_key replay from cross-order provider_reference collision
+  SELECT * INTO v_existing_tx
+  FROM public.payment_transactions
+  WHERE provider_reference = v_ref AND direction = 'CHARGE';
+  IF FOUND AND (v_existing_tx.payment_order_id <> v_order.id OR v_existing_tx.order_code <> p_order_code) THEN
+    RETURN jsonb_build_object(
+      'httpStatus', 409,
+      'processingStatus', 'REJECTED_STATUS',
+      'duplicate', false,
+      'reconciliationStatus', 'MANUAL_REVIEW',
+      'message', format('Concurrent provider_reference %s conflict with order %s.', v_ref, v_existing_tx.order_code)
+    );
+  END IF;
+  RETURN jsonb_build_object(
+    'httpStatus', 200,
+    'processingStatus', 'DUPLICATE',
+    'duplicate', true,
+    'message', 'Concurrent duplicate webhook delivery acknowledged idempotently.'
+  );
 END;
 $$;
 
@@ -587,12 +763,11 @@ GRANT EXECUTE ON FUNCTION public.nestra_process_payos_webhook(
   TEXT, BIGINT, TEXT, BIGINT, TEXT, TEXT, TEXT, BOOLEAN, JSONB, TIMESTAMPTZ
 ) TO service_role;
 
--- Restrict schema audit RPC strictly to service_role / postgres owner
-REVOKE ALL ON FUNCTION public.nestra_verify_unified_schema() FROM PUBLIC, anon, authenticated;
-
 INSERT INTO public.schema_migrations (version)
 VALUES ('008_v4_unified_setup')
 ON CONFLICT (version) DO NOTHING;
 
--- Run verification immediately at end of setup
+-- Run audit immediately before committing transaction
 SELECT public.nestra_verify_unified_schema();
+
+COMMIT;

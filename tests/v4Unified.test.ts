@@ -435,4 +435,63 @@ await test('V4-12. Supabase publishable/secret key compatibility guard and V4 Un
   assert.ok(healthSrc.includes("edition: 'V4 Unified'") && healthSrc.includes("unifiedVersion: '4.0.0-pilot.1'"));
 });
 
+await test('V4-13. NESTRA_UNIFIED_SETUP.sql passes all 8 final SQL safety hardening checks & VERIFY checks them', () => {
+  const setupSql = fs.readFileSync('NESTRA_UNIFIED_SETUP.sql', 'utf8');
+  const verifySql = fs.readFileSync('NESTRA_UNIFIED_VERIFY.sql', 'utf8');
+
+  // 1. Atomic transaction wrap
+  assert.ok(/^\s*BEGIN;\s*$/m.test(setupSql), 'SETUP must wrap migration in BEGIN;');
+  assert.ok(setupSql.trimEnd().endsWith('COMMIT;'), 'SETUP must end with COMMIT;');
+
+  // 2. user_profiles anti-escalation: column-level UPDATE grant + guard trigger checking immutable fields
+  assert.ok(setupSql.includes('GRANT UPDATE (full_name, phone_masked, updated_at) ON TABLE public.user_profiles TO authenticated;'));
+  assert.ok(setupSql.includes('trg_nestra_guard_user_profile_update'));
+  assert.ok(setupSql.includes('FORBIDDEN_PROFILE_FIELD'));
+  assert.ok(setupSql.includes("current_setting('role', true)"), 'Guard trigger must check role GUC inside SECURITY DEFINER');
+
+  // 3. Every SECURITY DEFINER function pins search_path ending in pg_temp and has REVOKE ALL
+  const secDefBlocks = setupSql.match(/CREATE OR REPLACE FUNCTION\s+public\.([a-z0-9_]+)[\s\S]*?SECURITY DEFINER[\s\S]*?SET search_path = ([^\n]+)/g) ?? [];
+  assert.equal(secDefBlocks.length, 6, `Expected 6 SECURITY DEFINER functions, got ${secDefBlocks.length}`);
+  for (const blk of secDefBlocks) {
+    const fnName = blk.match(/public\.([a-z0-9_]+)/)?.[1] ?? '';
+    assert.ok(blk.includes('pg_temp'), `Function ${fnName} search_path must include pg_temp`);
+    assert.ok(
+      new RegExp(`REVOKE ALL ON FUNCTION public\\.${fnName}\\b`).test(setupSql),
+      `Function ${fnName} must explicitly REVOKE ALL`
+    );
+  }
+  assert.ok(setupSql.includes('REVOKE ALL ON FUNCTION public.nestra_is_platform_admin() FROM PUBLIC, anon;'));
+
+  // 4. Super Admin bootstrap strictly locked to verified owner email
+  assert.ok(setupSql.includes("v_allowed_email CONSTANT TEXT := 'taminhnghia.com@gmail.com';"));
+  assert.ok(setupSql.includes('EMAIL_NOT_ALLOWED'));
+  assert.ok(setupSql.includes('EMAIL_NOT_VERIFIED'));
+
+  // 5. payOS webhook cross-order provider_reference collision guard (no silent ON CONFLICT DO NOTHING)
+  assert.ok(setupSql.includes('WEBHOOK_REFERENCE_CONFLICT'));
+  assert.ok(setupSql.includes('MANUAL_REVIEW'));
+  assert.ok(setupSql.includes("'httpStatus', 409"));
+  assert.ok(!/INSERT INTO public\.payment_transactions[^;]*ON CONFLICT[^;]*DO NOTHING/i.test(setupSql));
+  const checkIdx = setupSql.indexOf('WEBHOOK_REFERENCE_CONFLICT');
+  const updatePaidIdx = setupSql.indexOf('UPDATE public.payment_orders');
+  assert.ok(checkIdx > 0 && updatePaidIdx > checkIdx, 'Cross-order provider_reference check must run before UPDATE payment_orders');
+
+  // 6. Closed accounting period checks BOTH OLD and NEW on INSERT OR UPDATE OR DELETE
+  assert.ok(setupSql.includes('OLD.period') && setupSql.includes('NEW.period'));
+  assert.ok(setupSql.includes('BEFORE INSERT OR UPDATE OR DELETE ON public.invoices'));
+  assert.ok(setupSql.includes('BEFORE INSERT OR UPDATE OR DELETE ON public.ledger_entries'));
+
+  // 7. subscription_plans never overwritten + split anon/authenticated read-only policies
+  assert.ok(setupSql.includes('ON CONFLICT (code) DO NOTHING;'));
+  assert.ok(!/INSERT INTO public\.subscription_plans[^;]*DO UPDATE/i.test(setupSql));
+  assert.ok(setupSql.includes('nestra_subscription_plans_public_read'));
+  assert.ok(setupSql.includes('nestra_subscription_plans_auth_read'));
+
+  // 8. VERIFY.sql covers the new hardening checks (still strictly read-only)
+  for (const marker of ['column_privileges', 'trg_nestra_guard_user_profile_update', 'trg_nestra_invoices_period_lock', 'trg_nestra_ledger_period_lock', 'has_function_privilege', 'proconfig', 'role_table_grants']) {
+    assert.ok(verifySql.includes(marker), `VERIFY.sql missing check: ${marker}`);
+  }
+});
+
 console.log(`\nALL ${passed}/${passed} NESTRA V4 Unified tests PASSED.`);
+

@@ -104,12 +104,13 @@ export function buildRoleMobileNavItems(
 }
 
 interface MobileBottomNavProps {
+  provider?: boolean;
   currentRoute: RouteName;
   savedCount: number;
   onNavigate: (path: string) => void;
 }
 
-export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: MobileBottomNavProps) {
+export function MobileBottomNav({ provider, currentRoute, savedCount, onNavigate }: MobileBottomNavProps) {
   const { t, tr, lang } = useLanguage();
   const localized = {
     'zh-Hans': ['合作伙伴', '移动导航'],
@@ -131,6 +132,13 @@ export function MobileBottomNav({ currentRoute, savedCount, onNavigate }: Mobile
     admin: t.navAdmin,
     partner: localized[0],
   });
+
+  if (provider && currentRoute === 'partners') {
+    items[0] = {
+      key: 'provider', path: '/provider', icon: Briefcase, active: true,
+      label: { vi: 'Công việc', en: 'My jobs', ru: 'Задания', ko: '작업', 'zh-Hans': '任务', 'zh-Hant': '任務' }[lang],
+    };
+  }
 
   return (
     <nav

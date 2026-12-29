@@ -71,6 +71,7 @@ const NotificationsCenterPage = lazy(() => import('./components/NotificationsCen
 const BrokerProfilePage = lazy(() => import('./components/BrokerProfilePage').then((m) => ({ default: m.BrokerProfilePage })));
 const OperatorProfilePage = lazy(() => import('./components/OperatorProfilePage'));
 const BrokerAgencyProfilePage = lazy(() => import('./components/BrokerAgencyProfilePage'));
+const ProviderWorkOrders = lazy(() => import('./components/ProviderWorkOrders'));
 const PartnerCenterPage = lazy(() => import('./components/PartnerCenterPage'));
 const DemoCenterModal = lazy(() => import('./components/DemoCenterModal').then((m) => ({ default: m.DemoCenterModal })));
 const HousingHubPage = lazy(() => import('./components/HousingHubPage'));
@@ -1143,6 +1144,10 @@ function NestraShell() {
           <Suspense fallback={<RouteFallback />}>
             <BrokerAgencyProfilePage slug={route.slug} onNavigate={navigatePath} />
           </Suspense>
+        ) : route.name === 'partners' && route.section === 'provider' ? (
+          <Suspense fallback={<RouteFallback />}>
+            <ProviderWorkOrders onNavigate={navigatePath} />
+          </Suspense>
         ) : route.name === 'partners' || route.name === 'plans' ? (
           <Suspense fallback={<RouteFallback />}>
             <PartnerCenterPage
@@ -1667,7 +1672,7 @@ function NestraShell() {
         </div>
       )}
 
-      <MobileBottomNav currentRoute={route.name} savedCount={db.savedListingIds.length} onNavigate={(path) => navigatePath(path)} />
+      <MobileBottomNav provider={route.section === 'provider'} currentRoute={route.name} savedCount={db.savedListingIds.length} onNavigate={(path) => navigatePath(path)} />
 
       {compareModalOpen && (
         <Suspense fallback={null}>
